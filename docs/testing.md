@@ -11,7 +11,7 @@ xcodebuild -project LCAppManager.xcodeproj -scheme LCAppManager \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
-The simulator suite covers explicit demo mode, name/identifier filtering via the package tests, UI search, details, refresh, diagnostics, default disconnection and an environment-only host hint. The package suite uses disposable temporary directories for filesystem checks. Malformed app metadata in a fixture is left opaque to the diagnostics probe.
+The UI test runner targets iOS 17 or later. The simulator suite covers explicit demo mode, UI search, details, refresh, diagnostics, default disconnection and an environment-only host hint. The package suite covers name/identifier filtering and uses disposable temporary directories for filesystem checks. Malformed app metadata in a fixture is left opaque to the diagnostics probe.
 
 For a manual Simulator run, enable `--demo` in the shared scheme's Run arguments or install the built simulator app and launch it with `xcrun simctl launch booted com.boa-z.LCAppManager --demo`. Search for `example.atlas`, open the private and shared sample copies and compare their versions. Use Refresh and Host diagnostics. Relaunch without `--demo` and verify the screen shows **Disconnected** with no sample entries.
 

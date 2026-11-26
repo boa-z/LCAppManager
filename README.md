@@ -12,9 +12,20 @@ swift test --package-path LCManagerKit
 bash Scripts/build.sh
 ```
 
-The script verifies and writes `build/LCAppManager.ipa`, an unsigned arm64 iPhoneOS build intended for import into a disposable LiveContainer installation. A signing/provisioning workflow is required for direct installation. Set your development team and override `PRODUCT_BUNDLE_IDENTIFIER` in the app target for a separate Xcode-signed local build. The packaging script uses the provisional `com.boa-z.LCAppManager` ID.
+The script verifies and writes `build/LCAppManager.ipa`, an unsigned arm64 iPhoneOS build intended for import into a disposable LiveContainer installation. It uses the provisional `com.boa-z.LCAppManager` ID.
 
 Open `LCAppManager.xcodeproj` and run the shared `LCAppManager` scheme on an iPhone or iPad simulator. Enable `--demo` under **Edit Scheme → Run → Arguments** to use the sample catalog. The argument is disabled by default.
+
+## Local developer account
+
+Like [LiveContainer's source build](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/README.md#building), a local signed build uses the developer's Xcode account and `DEVELOPMENT_TEAM` in an xcconfig. Sign in under **Xcode → Settings → Accounts**, then add an ignored `Config/LocalSigning.xcconfig` containing your team ID and an optional unique bundle identifier.
+
+```xcconfig
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+PRODUCT_BUNDLE_IDENTIFIER = com.example.LCAppManager
+```
+
+Xcode manages signing for a direct device build with the selected team. CI and `Scripts/build.sh` produce unsigned Guest IPA artifacts independently of your developer account. For Guest testing, use LiveContainer's existing import and signing configuration.
 
 - [Architecture](docs/architecture.md)
 - [Host integration findings and Phase 1 proposal](docs/host-bridge.md)

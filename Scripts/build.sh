@@ -11,7 +11,8 @@ trap 'rm -rf "$staging"' EXIT
 xcodebuild -project "$repo/LCAppManager.xcodeproj" -scheme LCAppManager \
     -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
     -derivedDataPath "$staging/DerivedData" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-    CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO build
+    CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM= PRODUCT_BUNDLE_IDENTIFIER=com.boa-z.LCAppManager \
+    ENABLE_DEBUG_DYLIB=NO build
 
 mkdir "$staging/Payload"
 app="$staging/Payload/LCAppManager.app"

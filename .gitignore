@@ -8,3 +8,4 @@ xcuserdata/
 *.ipa
 *.mobileprovision
 *.p12
+/Config/LocalSigning.xcconfig

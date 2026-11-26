@@ -9,6 +9,12 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Demo mode · Sample data"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Field Notes"].exists)
 
+        app.buttons["refresh"].tap()
+        app.buttons["host-diagnostics"].tap()
+        XCTAssertTrue(app.navigationBars["Host diagnostics"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Demo only")).firstMatch.exists)
+        app.buttons["Done"].tap()
+
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("example.atlas")
@@ -17,14 +23,6 @@ final class AppsUITests: XCTestCase {
         app.staticTexts["Private · 2.4"].tap()
         XCTAssertTrue(app.navigationBars["Atlas Reader"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Atlas.app")).firstMatch.exists)
-        app.navigationBars.buttons.firstMatch.tap()
-        let cancel = app.buttons["Cancel"]
-        if cancel.exists { cancel.tap() }
-
-        app.buttons["refresh"].tap()
-        app.buttons["host-diagnostics"].tap()
-        XCTAssertTrue(app.navigationBars["Host diagnostics"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Demo only")).firstMatch.exists)
     }
 
     @MainActor
