@@ -1,0 +1,60 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Record environment
+        run: |
+          mkdir -p build/logs
+          {
+            xcodebuild -version
+            swift --version
+            xcrun simctl list runtimes
+            xcodebuild -list -project LCAppManager.xcodeproj
+          } 2>&1 | tee build/logs/environment.log
+      - name: Test LCManagerKit
+        run: swift test --package-path LCManagerKit 2>&1 | tee build/logs/package-tests.log
+      - name: Build and verify device IPA
+        run: bash Scripts/build.sh 2>&1 | tee build/logs/device-build.log
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: LCAppManager-unsigned-arm64
+          path: build/LCAppManager.ipa
+          if-no-files-found: error
+      - name: Build and test on Simulator
+        run: |
+          simulator=$(xcrun simctl create LCAppManager-CI \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+            com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          xcrun simctl boot "$simulator"
+          xcodebuild -project LCAppManager.xcodeproj -scheme LCAppManager \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            -derivedDataPath build/Simulator \
+            -parallel-testing-enabled NO \
+            -resultBundlePath build/SimulatorTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/logs/simulator-tests.log
+      - name: Upload build and test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-and-test-logs
+          path: |
+            build/logs
+            build/SimulatorTests.xcresult

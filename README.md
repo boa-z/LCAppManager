@@ -1,0 +1,23 @@
+# LCAppManager
+
+Independent SwiftUI Guest IPA prototype for LiveContainer. Phase 0 implements an app browser with search, detail, refresh, and read-only host diagnostics. Demo mode displays sample apps, including copies with the same bundle identifier in different storage scopes. The normal launch reports a disconnected or unsupported host until a filtered catalog is available.
+
+## Build
+
+Use macOS and Xcode 26.2 or later with the iOS SDK. Simulator tests also require an installed iOS Simulator runtime. The app deployment target is iOS/iPadOS 15.0.
+
+```sh
+xcodebuild -list -project LCAppManager.xcodeproj
+swift test --package-path LCManagerKit
+bash Scripts/build.sh
+```
+
+The script verifies and writes `build/LCAppManager.ipa`, an unsigned arm64 iPhoneOS build intended for import into a disposable LiveContainer installation. A signing/provisioning workflow is required for direct installation. Set your development team and override `PRODUCT_BUNDLE_IDENTIFIER` in the app target for a separate Xcode-signed local build. The packaging script uses the provisional `com.boa-z.LCAppManager` ID.
+
+Open `LCAppManager.xcodeproj` and run the shared `LCAppManager` scheme on an iPhone or iPad simulator. Enable `--demo` under **Edit Scheme → Run → Arguments** to use the sample catalog. The argument is disabled by default.
+
+- [Architecture](docs/architecture.md)
+- [Host integration findings and Phase 1 proposal](docs/host-bridge.md)
+- [Simulator, CI, and disposable-device test procedures](docs/testing.md)
+
+The project is licensed under [AGPL-3.0-only](LICENSE). Application and test code are original. The GNU license text is identical to the license in the LiveContainer reference commit recorded in the host integration notes.
