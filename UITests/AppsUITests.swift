@@ -2,6 +2,23 @@ import XCTest
 
 final class AppsUITests: XCTestCase {
     @MainActor
+    func testSourcesRejectInsecureURL() {
+        let app = XCUIApplication()
+        app.launch()
+        app.descendants(matching: .any).matching(identifier: "Sources").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
+        app.buttons["Add Source"].tap()
+        let field = app.textFields["source-url"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("http://example.com/source.json")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["source-add-error"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testDemoSearchDetailRefreshAndHostStatus() {
         let app = XCUIApplication()
         app.launchArguments = ["--demo"]

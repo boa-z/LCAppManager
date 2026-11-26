@@ -32,3 +32,9 @@ On November 26, 2026, the project owner reported importing and launching the Gue
 5. Verify on a disposable host with distinct private/shared roots, aliases, duplicate bundle IDs, missing or legacy visibility metadata, locked/hidden entries, and visibility changes during refresh. Keep launch as a later capability with its own host verification.
 
 The in-process bridge is a data minimization contract. LiveContainer's existing sandbox and Guest runtime determine what the process itself can access.
+
+## Source catalog and installation handoff
+
+LCAppManager can fetch and display a software source with ordinary HTTPS in standalone mode. In the pinned LiveContainer source, Guest bootstrap replaces the standard defaults with a Guest-identifier domain in [`NSUserDefaults.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/Tweaks/NSUserDefaults.m). Guest subscription persistence still needs a device check.
+
+The host's [`LCAppListView.handleURL`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift#L1164) handles an `install` route with a `url` query argument. The route starts the host install flow and exposes no completion result to the caller. Before adding a Guest handoff, verify which host receives the request, whether the Guest can return, and how the host handles replacement and cancellation on a disposable installation. The current Sources tab exposes shareable HTTPS download URLs for a manual handoff.

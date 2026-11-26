@@ -11,11 +11,17 @@ struct LCAppManagerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
-            AppsView(repository: AppRepository(host: host)) {
-                isDemo.toggle()
+            TabView {
+                let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
+                AppsView(repository: AppRepository(host: host)) {
+                    isDemo.toggle()
+                }
+                .id(isDemo)
+                .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
+
+                SourcesView()
+                    .tabItem { Label("Sources", systemImage: "tray.full") }
             }
-            .id(isDemo)
         }
     }
 }

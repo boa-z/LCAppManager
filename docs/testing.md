@@ -15,6 +15,10 @@ The UI test runner targets iOS 17 or later. The simulator suite covers explicit 
 
 For a manual Simulator run, open **Host diagnostics → Browse Sample Apps**, or enable `--demo` in the shared scheme's Run arguments. Search for `example.atlas`, open the private and shared sample copies and compare their versions. Use Refresh and Host diagnostics. Select **Exit Demo Mode** to verify the screen shows **Disconnected** with no sample entries in a standalone simulator.
 
+For a source smoke test, add `https://apps.altstore.io` in **Sources**, open the AltStore catalog, search for `com.rileytestut.Delta`, and expand a version. Check that refresh works, the source remains after relaunch, and removing it requires confirmation. On iOS 16 and later, open the share sheet for an HTTPS download URL and dismiss it. The automated tests exercise modern and legacy catalogs, invalid input, and rejection of an HTTP subscription in the Simulator. The public-feed smoke test is separate from CI.
+
+To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=1` before the `xcodebuild … test` command. Use a disposable simulator with no saved sources. The test adds the public feed, relaunches the app, inspects a catalog entry, and removes the subscription.
+
 ## Device IPA and CI
 
 Run `bash Scripts/build.sh` to build an unsigned IPA. The script follows the archive-to-`Payload` layout used by [LiveContainer's build script](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/.github/build_github.sh). It checks the plist, iOS deployment target, executable name, arm64 slice, Mach-O platform, signing state, and the archived plist and executable. It also checks for an unencrypted device executable with `LC_MAIN` and at least 256 bytes of available header space for LiveContainer's import-time patching. The host handles patching and signing during import under its existing configuration.
@@ -30,5 +34,6 @@ Local validation used Xcode 27.2 and Apple Swift 6.4.2. The package tests and th
 3. Start LCAppManager without demo mode. Open **Host diagnostics**. Record only selector-presence and directory-status labels. If the runtime is detected, verify the catalog says it is unavailable and shows no app entries.
 4. Return using the host's Guest exit control if present, or close the Guest and reopen LiveContainer. Confirm the existing LiveContainer UI and sample apps remain available.
 5. Actual private/shared catalog comparison is deferred until the host exposes a filtered list capability. Record Guest execution, diagnostic observations, and catalog capability separately.
+6. In the disposable Guest, repeat the source smoke test to verify HTTPS, subscription persistence across Guest relaunch, and the system share sheet. Treat these as separate from direct Simulator verification.
 
 Physical-device import and Guest execution were confirmed by the project owner on November 26, 2026. The Guest detected all runtime hints and found both directory candidates. Actual catalog access and the return-to-host smoke check were not confirmed. See [the host integration findings](host-bridge.md#phase-0-poc-result).
