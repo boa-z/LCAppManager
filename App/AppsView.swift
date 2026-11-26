@@ -107,6 +107,7 @@ struct AppsView: View {
         switch connection {
         case .disconnected: "Disconnected"
         case .unsupported: "LiveContainer runtime hints detected"
+        case .connected: "Connected to LiveContainer"
         case .demo: "Demo mode · Sample data"
         }
     }

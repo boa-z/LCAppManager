@@ -19,7 +19,7 @@ struct LCAppManagerApp: App {
                 .id(isDemo)
                 .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
 
-                SourcesView()
+                SourcesView(repository: AppRepository(host: LiveContainerHostClient()))
                     .tabItem { Label("Sources", systemImage: "tray.full") }
             }
         }

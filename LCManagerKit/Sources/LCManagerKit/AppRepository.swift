@@ -14,16 +14,7 @@ public struct AppRepository: Sendable {
     }
 
     public func refresh() async -> Snapshot {
-        let info = await host.hostInfo()
-        guard info.capabilities.contains(.listApps) else {
-            let error: HostError = info.connection == .disconnected ? .disconnected : .visibilityUnavailable
-            return Snapshot(host: info, apps: [], error: error)
-        }
-        do {
-            return Snapshot(host: info, apps: try await host.listApps(), error: nil)
-        } catch {
-            return Snapshot(host: info, apps: [], error: error)
-        }
+        await host.catalogSnapshot()
     }
 
     public static func filter(_ apps: [LCManagedApp], query: String) -> [LCManagedApp] {

@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+    printf 'Usage: bash %s <LiveContainer checkout> <new output directory>\n' "$0" >&2
+    exit 2
+fi
+
+integration="$(cd "$(dirname "$0")" && pwd)"
+source_checkout="$(cd "$1" && pwd)"
+revision=b0f53e8934df325970e9b6ff52932a43b585c424
+litehook_revision="$(git -C "$source_checkout" rev-parse "$revision:litehook")"
+git -C "$source_checkout/litehook" cat-file -e "$litehook_revision^{commit}"
+test -d "$source_checkout/Dependencies/OpenSSL.xcframework"
+mkdir "$2"
+output="$(cd "$2" && pwd)"
+git -C "$source_checkout" archive "$revision" | tar -x -C "$output"
+git -C "$source_checkout/litehook" archive "$litehook_revision" | tar -x -C "$output/litehook"
+ditto "$source_checkout/Dependencies/OpenSSL.xcframework" "$output/Dependencies/OpenSSL.xcframework"
+cp "$integration/LCManagerHostBridge.inc" "$output/LiveContainer/"
+(
+    cd "$output"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/bridge.patch"
+)
+grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
+printf 'Prepared isolated LiveContainer PoC at %s\n' "$output"

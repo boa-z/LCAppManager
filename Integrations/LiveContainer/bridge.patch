@@ -1,0 +1,27 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -19,3 +19,6 @@
++#include "LCManagerHostBridge.inc"
++static NSString *lcmHostHome;
++
+ extern char **environ;
+ static int (*appMain)(int, char**, char**);
+ NSUserDefaults *lcUserDefaults;
+@@ -41,3 +44,10 @@
+++(NSData *)lcVisibleAppCatalogV1 {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
++}
++
+ + (instancetype)lcSharedDefaults {
+     if(!lcSharedDefaults) {
+         lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
+@@ -749,3 +759,5 @@
+ int LiveContainerMain(int argc, char *argv[]) {
++    const char *home = getenv("HOME");
++    lcmHostHome = home ? [NSString stringWithUTF8String:home] : nil;
+     lcMainBundle = [NSBundle mainBundle];
+     lcUserDefaults = NSUserDefaults.standardUserDefaults;

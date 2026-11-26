@@ -1,18 +1,39 @@
+import Foundation
+
 public struct LiveContainerHostClient: LCHostClient {
     private let probe = LiveContainerProbe()
+    private let readCatalog: @Sendable () -> Data?
 
-    public init() {}
+    public init() {
+        readCatalog = RuntimeCatalogProvider.read
+    }
+
+    init(readCatalog: @escaping @Sendable () -> Data?) {
+        self.readCatalog = readCatalog
+    }
 
     public func hostInfo() async -> HostInfo {
-        let diagnostics = probe.inspect()
-        return HostInfo(
-            connection: diagnostics.hasRuntimeHints ? .unsupported : .disconnected,
-            capabilities: [], diagnostics: diagnostics
-        )
+        await catalogSnapshot().host
     }
 
     public func listApps() async throws(HostError) -> [LCManagedApp] {
-        let info = await hostInfo()
-        throw info.connection == .disconnected ? .disconnected : .visibilityUnavailable
+        let snapshot = await catalogSnapshot()
+        if let error = snapshot.error { throw error }
+        return snapshot.apps
+    }
+
+    public func catalogSnapshot() async -> AppRepository.Snapshot {
+        let diagnostics = probe.inspect()
+        if let data = readCatalog(), let apps = try? VisibleAppCatalog.decode(data) {
+            let host = HostInfo(connection: .connected, capabilities: [.listApps], diagnostics: diagnostics)
+            return AppRepository.Snapshot(host: host, apps: apps, error: nil)
+        }
+        let host = HostInfo(
+            connection: diagnostics.hasRuntimeHints ? .unsupported : .disconnected,
+            capabilities: [], diagnostics: diagnostics
+        )
+        return AppRepository.Snapshot(
+            host: host, apps: [], error: diagnostics.hasRuntimeHints ? .visibilityUnavailable : .disconnected
+        )
     }
 }

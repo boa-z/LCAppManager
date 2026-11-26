@@ -2,6 +2,7 @@ public struct HostInfo: Sendable, Equatable {
     public enum Connection: Sendable {
         case disconnected
         case unsupported
+        case connected
         case demo
     }
 

@@ -33,6 +33,24 @@ On November 26, 2026, the project owner reported importing and launching the Gue
 
 The in-process bridge is a data minimization contract. LiveContainer's existing sandbox and Guest runtime determine what the process itself can access.
 
+## Implemented classic-mode experiment
+
+`Integrations/LiveContainer` contains an isolated patch for the pinned source revision. The Manager calls `+[NSUserDefaults lcVisibleAppCatalogV1]` and validates a bounded UTF-8 JSON response with schema `version: 1`. The method returns `nil` outside the PoC Guest bundle identifier `com.boa-z.LCAppManager` or inside LiveProcess.
+
+The host derives roots from its bootstrap context. It opens app directories and bounded plist files without following entry symlinks. It exports only bundles with a managed `LCAppInfo.plist` revision and excludes true or malformed visibility flags, unknown records, and legacy unmigrated manifests. Absent flags within a valid modern record use the pinned host's visible/unlocked defaults. The result covers the classic host's private root and a validated app-group root when present. Store-specific fallback roots and launch actions are outside this experiment.
+
+Prepare an isolated source copy with the pinned `litehook` object and the upstream build's `Dependencies/OpenSSL.xcframework` already available in the reference checkout:
+
+```sh
+bash Integrations/LiveContainer/prepare.sh /path/to/LiveContainer build/LiveContainer-bridge
+xcodebuild -project build/LiveContainer-bridge/LiveContainer.xcodeproj \
+  -scheme LiveContainer -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$PWD/build/LiveContainer-bridge.xcarchive" \
+  CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM= archive
+```
+
+The unsigned host archive compiles and links the provider. The provider fixture and Swift consumer tests cover the file filtering and response contract separately. End-to-end invocation from a Guest on an isolated device remains a separate verification step.
+
 ## Source catalog and installation handoff
 
 LCAppManager can fetch and display a software source with ordinary HTTPS in standalone mode. In the pinned LiveContainer source, Guest bootstrap replaces the standard defaults with a Guest-identifier domain in [`NSUserDefaults.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/Tweaks/NSUserDefaults.m). Guest subscription persistence still needs a device check.

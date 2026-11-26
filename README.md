@@ -1,12 +1,14 @@
 # LCAppManager
 
-Independent SwiftUI Guest IPA prototype for LiveContainer. Phase 0 implements an app browser with search, detail, refresh, and read-only host diagnostics. Demo mode displays sample apps, including copies with the same bundle identifier in different storage scopes. The normal launch reports a disconnected or unsupported host until a filtered catalog is available.
+Independent SwiftUI Guest IPA for LiveContainer. The Apps tab supports search, details, refresh, and host diagnostics. The experimental Host Bridge adds a read-only catalog for a compatible LiveContainer build. Stock hosts still show connection diagnostics. Demo mode displays sample apps, including copies with the same bundle identifier in different storage scopes.
 
 ## Software sources
 
 Open **Sources → Add Source** and enter an HTTPS AltStore source URL. Select a saved source to refresh and search its catalog, inspect version details, or share a release's download URL on iOS 16 and later. Swipe a source row or open its context menu to remove the subscription. Catalog browsing works in standalone mode. The source feature reads publisher-provided metadata and leaves installation to the existing LiveContainer UI.
 
 Use **Manage Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your current subscriptions as a text file. Review the new URLs before saving. Import contacts a publisher only after you open its catalog. Exports include the original source URLs, including query parameters, so review the file before sharing it.
+
+With a compatible read-only Host Bridge, source app details show installed copies with the same bundle identifier and flag newer dotted numeric versions. Install and update operations stay in LiveContainer.
 
 ## Build
 

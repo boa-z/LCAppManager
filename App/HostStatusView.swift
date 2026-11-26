@@ -10,7 +10,7 @@ struct HostStatusView: View {
         NavigationView {
             List {
                 Section("Capabilities") {
-                    DetailField(label: "App list", value: host.capabilities.contains(.listApps) ? "Demo only" : "Unavailable")
+                    DetailField(label: "App list", value: appListStatus)
                     if host.connection == .unsupported {
                         Text("Browsing installed apps requires a catalog from LiveContainer that excludes hidden and locked apps.")
                             .font(.footnote)
@@ -52,5 +52,13 @@ struct HostStatusView: View {
 
     private func presence(_ found: Bool) -> String {
         found ? "Present" : "Unavailable"
+    }
+
+    private var appListStatus: String {
+        switch host.connection {
+        case .connected: "Read only"
+        case .demo: "Demo only"
+        case .disconnected, .unsupported: "Unavailable"
+        }
     }
 }

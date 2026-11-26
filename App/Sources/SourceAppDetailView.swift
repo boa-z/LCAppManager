@@ -3,6 +3,8 @@ import SwiftUI
 
 struct SourceAppDetailView: View {
     let app: SourceApp
+    let repository: AppRepository
+    @State private var installed: [LCManagedApp] = []
 
     var body: some View {
         List {
@@ -13,6 +15,22 @@ struct SourceAppDetailView: View {
                 }
                 if let description = app.localizedDescription, !description.isEmpty {
                     Text(description)
+                }
+            }
+            if !installed.isEmpty {
+                Section("Installed Copies") {
+                    ForEach(installed) { copy in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(copy.id.scope.rawValue) · \(copy.version)")
+                            Text(copy.id.relativeBundleDirectory)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if let release = SourceUpdateMatcher.newerRelease(for: copy, in: app) {
+                                Text("Newer source version: \(release.version)")
+                                    .font(.subheadline)
+                            }
+                        }
+                    }
                 }
             }
             Section("Versions") {
@@ -52,5 +70,11 @@ struct SourceAppDetailView: View {
             }
         }
         .navigationTitle(app.name)
+        .task {
+            let snapshot = await repository.refresh()
+            if !Task.isCancelled {
+                installed = snapshot.apps.filter { $0.bundleIdentifier == app.bundleIdentifier }
+            }
+        }
     }
 }
