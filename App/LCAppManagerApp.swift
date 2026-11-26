@@ -3,16 +3,19 @@ import SwiftUI
 
 @main
 struct LCAppManagerApp: App {
-    private let repository: AppRepository
+    @State private var isDemo: Bool
 
     init() {
-        let demo = CommandLine.arguments.contains("--demo")
-        repository = AppRepository(host: demo ? MockHostClient() : LiveContainerHostClient())
+        _isDemo = State(initialValue: CommandLine.arguments.contains("--demo"))
     }
 
     var body: some Scene {
         WindowGroup {
-            AppsView(repository: repository)
+            let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
+            AppsView(repository: AppRepository(host: host)) {
+                isDemo.toggle()
+            }
+            .id(isDemo)
         }
     }
 }

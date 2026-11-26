@@ -46,4 +46,21 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["The host cannot supply a filtered app list."].exists)
         XCTAssertFalse(app.staticTexts["Atlas Reader"].exists)
     }
+
+    @MainActor
+    func testExplicitDemoToggleRestoresHostMode() {
+        let app = XCUIApplication()
+        app.launchEnvironment["LC_HOME_PATH"] = "/"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["LiveContainer runtime hints detected"].waitForExistence(timeout: 10))
+        app.buttons["host-diagnostics"].tap()
+        app.buttons["switch-demo-mode"].tap()
+        XCTAssertTrue(app.staticTexts["Demo mode · Sample data"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Atlas Reader"].firstMatch.exists)
+
+        app.buttons["host-diagnostics"].tap()
+        app.buttons["switch-demo-mode"].tap()
+        XCTAssertTrue(app.staticTexts["LiveContainer runtime hints detected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Atlas Reader"].exists)
+    }
 }

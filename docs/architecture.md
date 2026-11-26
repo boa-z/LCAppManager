@@ -7,9 +7,9 @@
 | `LCManagerKit/Tests/` | In-memory catalog and temporary filesystem fixtures |
 | `UITests/` | Standalone iOS Simulator behavior through the shared scheme |
 | `Scripts/build.sh` | Unsigned arm64 iPhoneOS build and IPA validation |
-| `.github/workflows/build.yml` | Package tests, simulator tests, device build, and artifacts |
+| `.github/workflows/build.yml` | Package tests, Simulator compilation, device archive, and artifacts |
 
-The application composition root selects `MockHostClient` only when it receives `--demo`. `AppRepository.refresh()` reads host capabilities before requesting a catalog. It returns one snapshot containing the connection state, entries, and any typed error. A failed request returns an empty catalog so the UI has no stale or substituted entries to display. Search matches display name and bundle identifier using locale-aware comparison.
+The application composition root selects `MockHostClient` through an explicit in-app demo action or the `--demo` launch argument. Switching mode creates a fresh Apps view and repository so the previous catalog, search, and navigation state are cleared. `AppRepository.refresh()` reads host capabilities before requesting a catalog. It returns one snapshot containing the connection state, entries, and any typed error. A failed request returns an empty catalog so the UI has no stale or substituted entries to display. Search matches display name and bundle identifier using locale-aware comparison.
 
 `LCAppID` combines storage scope and a single relative `.app` directory component. Two differently named bundle directories can have the same CFBundleIdentifier and are still distinct. A shared and private app with the same directory name also have distinct IDs. A future Host Bridge would canonicalize its roots before assigning identities so aliases of one directory do not manufacture duplicate apps.
 

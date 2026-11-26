@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppsView: View {
     let repository: AppRepository
+    let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
     @State private var isRefreshing = false
@@ -66,7 +67,7 @@ struct AppsView: View {
         }
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
-                HostStatusView(host: host)
+                HostStatusView(host: host, switchMode: switchMode)
             }
         }
     }

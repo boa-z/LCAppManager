@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HostStatusView: View {
     let host: HostInfo
+    let switchMode: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -10,6 +11,20 @@ struct HostStatusView: View {
             List {
                 Section("Capabilities") {
                     DetailField(label: "App list", value: host.capabilities.contains(.listApps) ? "Demo only" : "Unavailable")
+                    if host.connection == .unsupported {
+                        Text("Browsing installed apps requires a catalog from LiveContainer that excludes hidden and locked apps.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    Button(host.connection == .demo ? "Exit Demo Mode" : "Browse Sample Apps") {
+                        dismiss()
+                        switchMode()
+                    }
+                    .accessibilityIdentifier("switch-demo-mode")
+                } footer: {
+                    Text("Demo mode uses sample data for this session.")
                 }
                 if let diagnostics = host.diagnostics {
                     Section("Runtime hints") {

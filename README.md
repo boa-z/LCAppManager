@@ -14,7 +14,7 @@ bash Scripts/build.sh
 
 The script verifies and writes `build/LCAppManager.ipa`, an unsigned arm64 iPhoneOS build intended for import into a disposable LiveContainer installation. It uses the provisional `com.boa-z.LCAppManager` ID.
 
-Open `LCAppManager.xcodeproj` and run the shared `LCAppManager` scheme on an iPhone or iPad simulator. Enable `--demo` under **Edit Scheme → Run → Arguments** to use the sample catalog. The argument is disabled by default.
+Open `LCAppManager.xcodeproj` and run the shared `LCAppManager` scheme on an iPhone or iPad simulator. Open **Host diagnostics → Browse Sample Apps** to enter demo mode for the current session, including when running as a Guest. **Exit Demo Mode** restores normal host detection. Use the optional `--demo` argument under **Edit Scheme → Run → Arguments** to start in demo mode.
 
 ## Local developer account
 
