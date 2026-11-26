@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   validate:
-    runs-on: macos-15
-    timeout-minutes: 35
+    runs-on: macos-26
+    timeout-minutes: 25
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     defaults:
       run:
         shell: bash
@@ -38,18 +38,30 @@ jobs:
           name: LCAppManager-unsigned-arm64
           path: build/LCAppManager.ipa
           if-no-files-found: error
-      - name: Build and test on Simulator
+      - name: Build for Simulator testing
+        timeout-minutes: 6
         run: |
-          simulator=$(xcrun simctl create LCAppManager-CI \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
-            com.apple.CoreSimulator.SimRuntime.iOS-26-2)
-          xcrun simctl boot "$simulator"
+          simulator=$(xcrun simctl list devices available -j | jq -er \
+            '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"]
+             | first(.[] | select(.name == "iPhone 17")) | .udid')
+          echo "SIMULATOR_ID=$simulator" >> "$GITHUB_ENV"
           xcodebuild -project LCAppManager.xcodeproj -scheme LCAppManager \
             -destination "platform=iOS Simulator,id=$simulator" \
             -derivedDataPath build/Simulator \
+            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee build/logs/simulator-build.log
+      - name: Boot Simulator
+        timeout-minutes: 5
+        run: xcrun simctl bootstatus "$SIMULATOR_ID" -b 2>&1 | tee build/logs/simulator-boot.log
+      - name: Run Simulator UI tests
+        timeout-minutes: 8
+        run: |
+          xcodebuild -project LCAppManager.xcodeproj -scheme LCAppManager \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -derivedDataPath build/Simulator \
             -parallel-testing-enabled NO \
             -resultBundlePath build/SimulatorTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/logs/simulator-tests.log
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120 \
+            CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | tee build/logs/simulator-tests.log
       - name: Upload build and test evidence
         if: always()
         uses: actions/upload-artifact@v6
