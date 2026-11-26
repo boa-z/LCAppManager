@@ -10,13 +10,14 @@ trap 'rm -rf "$staging"' EXIT
 
 xcodebuild -project "$repo/LCAppManager.xcodeproj" -scheme LCAppManager \
     -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-    -derivedDataPath "$staging/DerivedData" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+    -derivedDataPath "$staging/DerivedData" -archivePath "$staging/LCAppManager.xcarchive" \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
     CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM= PRODUCT_BUNDLE_IDENTIFIER=com.boa-z.LCAppManager \
-    ENABLE_DEBUG_DYLIB=NO build
+    ENABLE_DEBUG_DYLIB=NO archive
 
 mkdir "$staging/Payload"
 app="$staging/Payload/LCAppManager.app"
-ditto "$staging/DerivedData/Build/Products/Release-iphoneos/LCAppManager.app" "$app"
+ditto "$staging/LCAppManager.xcarchive/Products/Applications/LCAppManager.app" "$app"
 
 plist="$app/Info.plist"
 plist_buddy=/usr/libexec/PlistBuddy
@@ -31,6 +32,23 @@ test -x "$app/$executable"
 test "$(xcrun lipo -archs "$app/$executable")" = arm64
 xcrun vtool -show-build "$app/$executable" | tee "$staging/macho.txt"
 grep -Eq '^[[:space:]]*platform IOS$' "$staging/macho.txt"
+xcrun otool -hv "$app/$executable" > "$staging/header.txt"
+xcrun otool -l "$app/$executable" > "$staging/load-commands.txt"
+command_size=$(awk '$1 == "MH_MAGIC_64" && $5 == "EXECUTE" {print $7}' "$staging/header.txt")
+test -n "$command_size"
+awk -v header_end="$((32 + command_size))" '
+    $1 == "cmd" && $2 == "LC_MAIN" { entry = 1 }
+    $1 == "cryptid" && $2 != 0 { encrypted = 1 }
+    $1 == "sectname" { in_text = ($2 == "__text") }
+    in_text && $1 == "offset" { padding = $2 - header_end; in_text = 0 }
+    END {
+        if (!entry || encrypted || padding < 256) {
+            print "Expected an unencrypted Mach-O entry point and at least 256 bytes of header padding." > "/dev/stderr"
+            exit 1
+        }
+        print "Guest Mach-O preflight passed; header padding: " padding " bytes"
+    }
+' "$staging/load-commands.txt"
 test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"
 if codesign -dv "$app/$executable" &>/dev/null; then
