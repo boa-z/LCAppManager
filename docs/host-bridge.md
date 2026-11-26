@@ -19,7 +19,9 @@ The source establishes plausible paths for Guest discovery. It does not provide 
 
 On iOS the probe checks `LC_HOME_PATH` and the three host-specific defaults selectors. It never invokes the two defaults getters. When the defaults selector and an object-returning `lcAppGroupPath` class method are present, it reads the group path through that getter. It checks only directory attributes at the two derived `Applications` roots, rejects relative/traversal paths and resolved escapes, and detects shared/private aliases by canonical directory URL. Missing hosts, groups, and roots are represented explicitly. Diagnostic output contains no path values or app names. The probe performs no directory listing, app metadata reads, group lookups through hooked FileManager, or preference writes. Presence of a selector or directory is a compatibility hint.
 
-Temporary filesystem fixtures verify missing roots, relative paths, symlink escapes and aliases. Standalone Simulator tests exercise the disconnected state and a synthetic `LC_HOME_PATH` hint with no capability. Physical-device Guest execution, runtime selector behavior in a loaded Guest, and the accessibility of actual private/shared roots remain unverified.
+Temporary filesystem fixtures verify missing roots, relative paths, symlink escapes and aliases. Standalone Simulator tests exercise the disconnected state and a synthetic `LC_HOME_PATH` hint with no capability.
+
+On November 26, 2026, the project owner reported importing and launching the Guest IPA in LiveContainer. The Guest displayed **LiveContainer runtime hints detected** and **The host cannot supply a filtered app list**. All four runtime hints were **Present** and both storage candidates were **Directory found**. This verifies Guest execution and directory-level diagnostics for that installation. The exact host version, iOS version and launch mode were not reported. App bundle listing and metadata reads remained disabled.
 
 ## Phase 1 proposal
 

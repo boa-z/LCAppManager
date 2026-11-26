@@ -21,7 +21,7 @@ Run `bash Scripts/build.sh` to build an unsigned IPA. The script follows the arc
 
 The workflow runs on GitHub's `macos-15` arm64 image with Xcode 26.2 and uses the iOS 26.2 iPhone 17 simulator. It uploads `LCAppManager-unsigned-arm64` and `build-and-test-logs` to the workflow run.
 
-Local validation used Xcode 27.2 and Apple Swift 6.4.2. All 10 package tests and all 3 UI tests on the iOS 27.2 iPhone 17 simulator passed. The device archive produced a verified arm64 IPA with an iOS 15.0 minimum deployment version and 11,648 bytes of Mach-O header space.
+Local validation used Xcode 27.2 and Apple Swift 6.4.2. All 10 package tests passed. All 3 UI tests passed on both the iOS 27.2 iPhone 17 and iPad (A16) simulators. The device archive produced a verified arm64 IPA with an iOS 15.0 minimum deployment version and 11,648 bytes of Mach-O header space.
 
 ## Physical device procedure
 
@@ -31,4 +31,4 @@ Local validation used Xcode 27.2 and Apple Swift 6.4.2. All 10 package tests and
 4. Return using the host's Guest exit control if present, or close the Guest and reopen LiveContainer. Confirm the existing LiveContainer UI and sample apps remain available.
 5. Actual private/shared catalog comparison is deferred until the host exposes a filtered list capability. Record Guest execution, diagnostic observations, and catalog capability separately.
 
-Physical-device import and Guest execution are currently unverified. A successful Simulator run and a valid device IPA cover the build and standalone behavior.
+Physical-device import and Guest execution were confirmed by the project owner on November 26, 2026. The Guest detected all runtime hints and found both directory candidates. Actual catalog access and the return-to-host smoke check were not confirmed. See [the host integration findings](host-bridge.md#phase-0-poc-result).
