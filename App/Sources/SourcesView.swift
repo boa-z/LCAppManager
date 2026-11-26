@@ -4,6 +4,9 @@ import SwiftUI
 struct SourcesView: View {
     @AppStorage("LCAppManager.sourceSubscriptions.v1") private var stored = Data("[]".utf8)
     @State private var showsAddSource = false
+    @State private var showsImport = false
+    @State private var showsExporter = false
+    @State private var exportDocument: SourceListDocument?
     @State private var removal: SourceSubscription?
     @State private var showsSaveError = false
 
@@ -26,11 +29,13 @@ struct SourcesView: View {
                 }
                 ForEach(subscriptions) { source in
                     NavigationLink {
-                        SourceCatalogView(source: source)
+                        SourceCatalogView(source: source) { name in
+                            updateName(name, for: source.url)
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(source.name).font(.headline)
-                            Text(source.url.host ?? "")
+                            Text(source.displayName).font(.headline)
+                            Text((source.url.host ?? "") + source.url.path)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -53,7 +58,19 @@ struct SourcesView: View {
         }
         .navigationTitle("Sources")
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Menu {
+                    Button { showsImport = true } label: {
+                        Label("Import Sources", systemImage: "square.and.arrow.down")
+                    }
+                    Button { exportSources() } label: {
+                        Label("Export Sources", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(subscriptions?.isEmpty != false)
+                } label: {
+                    Label("Manage Sources", systemImage: "ellipsis.circle")
+                }
+                .disabled(subscriptions == nil)
                 Button { showsAddSource = true } label: {
                     Label("Add Source", systemImage: "plus")
                 }
@@ -62,6 +79,20 @@ struct SourcesView: View {
         }
         .sheet(isPresented: $showsAddSource) {
             AddSourceView(save: add)
+        }
+        .sheet(isPresented: $showsImport) {
+            ImportSourcesView(existingURLs: Set((subscriptions ?? []).map(\.url))) { urls in
+                _ = try merge(urls.map { SourceSubscription(url: $0, name: nil) })
+            }
+        }
+        .fileExporter(
+            isPresented: $showsExporter,
+            document: exportDocument,
+            contentType: .plainText,
+            defaultFilename: "LCAppManager-Sources.txt"
+        ) { result in
+            exportDocument = nil
+            if case .failure = result { showsSaveError = true }
         }
         .confirmationDialog(
             "Remove Source?",
@@ -81,17 +112,46 @@ struct SourcesView: View {
                 }
             }
         } message: { source in
-            Text(source.name)
+            Text(source.displayName)
         }
         .alert("Could Not Save Sources", isPresented: $showsSaveError) {}
     }
 
     private func add(_ source: SourceSubscription) throws {
-        var current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
-        guard !current.contains(where: { $0.id == source.id }) else {
+        guard try merge([source]) else {
             throw SourceError.duplicateURL
         }
-        current.append(source)
-        stored = try JSONEncoder().encode(current)
+    }
+
+    private func merge(_ sources: [SourceSubscription]) throws -> Bool {
+        let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
+        var seen = Set(current.map(\.url))
+        let additions = sources.filter { seen.insert($0.url).inserted }
+        guard !additions.isEmpty else { return false }
+        let merged = current + additions
+        _ = try SourceURLList.encode(merged.map(\.url))
+        stored = try JSONEncoder().encode(merged)
+        return true
+    }
+
+    private func updateName(_ name: String, for url: URL) {
+        do {
+            var current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
+            guard let index = current.firstIndex(where: { $0.url == url }), current[index].name != name else { return }
+            current[index] = SourceSubscription(url: url, name: name)
+            stored = try JSONEncoder().encode(current)
+        } catch {
+            showsSaveError = true
+        }
+    }
+
+    private func exportSources() {
+        do {
+            let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
+            exportDocument = SourceListDocument(data: try SourceURLList.encode(current.map(\.url)))
+            showsExporter = true
+        } catch {
+            showsSaveError = true
+        }
     }
 }

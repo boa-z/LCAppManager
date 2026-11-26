@@ -19,6 +19,8 @@ For a source smoke test, add `https://apps.altstore.io` in **Sources**, open the
 
 To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=1` before the `xcodebuild … test` command. Use a disposable simulator with no saved sources. The test adds the public feed, relaunches the app, inspects a catalog entry, and removes the subscription.
 
+To test portable subscriptions, open **Sources → Manage Sources → Import Sources**, paste a valid HTTPS URL, a repeated URL and an HTTP URL on separate lines, and tap **Review**. Confirm that only new HTTPS URLs appear, then save. Export from the same menu into Files and re-import the exported `.txt` file. Review should report duplicates for subscriptions already saved. Package tests cover BOM, mixed line endings, order, duplicate filtering, malformed input and file round-trip.
+
 ## Device IPA and CI
 
 Run `bash Scripts/build.sh` to build an unsigned IPA. The script follows the archive-to-`Payload` layout used by [LiveContainer's build script](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/.github/build_github.sh). It checks the plist, iOS deployment target, executable name, arm64 slice, Mach-O platform, signing state, and the archived plist and executable. It also checks for an unencrypted device executable with `LC_MAIN` and at least 256 bytes of available header space for LiveContainer's import-time patching. The host handles patching and signing during import under its existing configuration.

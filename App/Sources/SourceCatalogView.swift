@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SourceCatalogView: View {
     let source: SourceSubscription
+    let updateName: (String) -> Void
     @State private var catalog: SourceCatalog?
     @State private var query = ""
     @State private var isRefreshing = false
@@ -35,7 +36,7 @@ struct SourceCatalogView: View {
                 ProgressView("Loading catalog…")
             }
         }
-        .navigationTitle(catalog?.name ?? source.name)
+        .navigationTitle(catalog?.name ?? source.displayName)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "App, developer, or bundle identifier")
         .refreshable { await refresh() }
@@ -63,6 +64,7 @@ struct SourceCatalogView: View {
             let updated = try await SourceClient().fetch(source.url)
             try Task.checkCancellation()
             catalog = updated
+            updateName(updated.name)
             errorMessage = nil
         } catch let error as SourceError {
             errorMessage = error.localizedDescription

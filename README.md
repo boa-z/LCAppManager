@@ -6,6 +6,8 @@ Independent SwiftUI Guest IPA prototype for LiveContainer. Phase 0 implements an
 
 Open **Sources → Add Source** and enter an HTTPS AltStore source URL. Select a saved source to refresh and search its catalog, inspect version details, or share a release's download URL on iOS 16 and later. Swipe a source row or open its context menu to remove the subscription. Catalog browsing works in standalone mode. The source feature reads publisher-provided metadata and leaves installation to the existing LiveContainer UI.
 
+Use **Manage Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your current subscriptions as a text file. Review the new URLs before saving. Import contacts a publisher only after you open its catalog. Exports include the original source URLs, including query parameters, so review the file before sharing it.
+
 ## Build
 
 Use macOS and Xcode 26.2 or later with the iOS SDK. Simulator tests also require an installed iOS Simulator runtime. The app deployment target is iOS/iPadOS 15.0.

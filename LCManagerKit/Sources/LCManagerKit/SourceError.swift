@@ -7,6 +7,8 @@ public enum SourceError: LocalizedError, Equatable {
     case httpStatus(Int)
     case catalogTooLarge
     case invalidCatalog
+    case sourceListTooLarge
+    case invalidSourceListEncoding
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +18,8 @@ public enum SourceError: LocalizedError, Equatable {
         case .httpStatus(let status): String(localized: "The source server returned HTTP \(status).")
         case .catalogTooLarge: String(localized: "The source catalog exceeds the 5 MB limit.")
         case .invalidCatalog: String(localized: "The source contains invalid or duplicate catalog entries.")
+        case .sourceListTooLarge: String(localized: "The source URL list exceeds the 1 MB limit.")
+        case .invalidSourceListEncoding: String(localized: "The source URL list must be UTF-8 text.")
         }
     }
 }

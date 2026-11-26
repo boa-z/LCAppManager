@@ -2,6 +2,52 @@ import XCTest
 
 final class AppsUITests: XCTestCase {
     @MainActor
+    func testBulkSourceReviewRequiresConfirmation() {
+        let app = XCUIApplication()
+        app.launch()
+        let sourcesTab = app.descendants(matching: .any).matching(identifier: "Sources").firstMatch
+        sourcesTab.tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
+        let host = "test-\(UUID().uuidString.prefix(8).lowercased()).invalid"
+        let url = "https://\(host)/feed"
+
+        func review(_ input: String) {
+            app.buttons["Manage Sources"].tap()
+            app.buttons["Import Sources"].tap()
+            let editor = app.textViews["bulk-source-urls"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            editor.tap()
+            editor.typeText(input)
+            app.buttons["Review"].tap()
+            XCTAssertTrue(app.staticTexts[url].waitForExistence(timeout: 5))
+        }
+
+        review("\(url)\nhttp://\(host)/")
+        XCTAssertTrue(app.staticTexts["Invalid URLs: 1"].exists)
+        app.buttons["Edit"].tap()
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts[host].exists)
+
+        review("\(url)\n\(url)")
+        XCTAssertTrue(app.staticTexts["Duplicate URLs: 1"].exists)
+        app.buttons["Add Sources"].tap()
+        XCTAssertTrue(app.staticTexts[host].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
+        sourcesTab.tap()
+        let subscription = app.staticTexts[host]
+        XCTAssertTrue(subscription.waitForExistence(timeout: 5))
+        subscription.press(forDuration: 1)
+        let remove = app.buttons["Remove Source"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(subscription.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testSourcesRejectInsecureURL() {
         let app = XCUIApplication()
         app.launch()
