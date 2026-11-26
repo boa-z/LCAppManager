@@ -13,7 +13,7 @@ The application composition root selects `MockHostClient` through an explicit in
 
 `LCAppID` combines storage scope and a single relative `.app` directory component. Two differently named bundle directories can have the same CFBundleIdentifier and are still distinct. A shared and private app with the same directory name also have distinct IDs. A future Host Bridge would canonicalize its roots before assigning identities so aliases of one directory do not manufacture duplicate apps.
 
-`LiveContainerHostClient` delegates runtime inspection to `LiveContainerProbe`. A separate adapter checks for the versioned `lcVisibleAppCatalogV1` provider and validates its response before enabling `.listApps`. Outside a compatible runtime the client returns `.disconnected`. Runtime hints without valid catalog data yield `.unsupported` and `.visibilityUnavailable`. The bridge exposes a read-only catalog.
+`LiveContainerHostClient` delegates runtime inspection to `LiveContainerProbe`. A separate adapter checks for the versioned `lcVisibleAppCatalogV1` provider and validates its response before enabling `.listApps`. Outside a compatible runtime the client returns `.disconnected`. Runtime hints without valid catalog data yield `.unsupported` and `.visibilityUnavailable`. `HostActionClient` independently discovers `lcQueueManagerRequestV1:`. An accepted request is pending Host approval. The app does not report it as executed.
 
 SwiftUI uses `NavigationStack` starting on iOS 16 and `NavigationView` on iOS 15. Swift 6 language mode is used with the tools bundled in Xcode. The package has no external dependencies.
 

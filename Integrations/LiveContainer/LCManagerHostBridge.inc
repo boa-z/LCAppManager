@@ -121,3 +121,52 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
                                                       options:0 error:NULL];
     return catalog.length <= 1000000 ? catalog : nil;
 }
+
+static BOOL LCMQueueManagerRequest(NSUserDefaults *defaults, NSData *data, NSString *hostHome, NSString *hostGroup) {
+    if (!defaults || ![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return NO;
+    }
+    id decoded = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![decoded isKindOfClass:NSDictionary.class]) {
+        return NO;
+    }
+    NSDictionary *request = decoded;
+    NSMutableDictionary *pending = [NSMutableDictionary dictionary];
+    if ([request[@"kind"] isEqual:@"install"]) {
+        NSString *value = [request[@"url"] isKindOfClass:NSString.class] ? request[@"url"] : nil;
+        NSURLComponents *parts = value.length <= 4096 && value ? [NSURLComponents componentsWithString:value] : nil;
+        if (![parts.scheme.lowercaseString isEqual:@"https"] || !parts.host.length || parts.user || parts.password || !parts.URL) {
+            return NO;
+        }
+        pending[@"kind"] = @"install";
+        pending[@"url"] = parts.URL.absoluteString;
+    } else if ([request[@"kind"] isEqual:@"launch"]) {
+        NSData *catalog = LCMVisibleAppCatalog(hostHome, hostGroup);
+        NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
+        for (NSDictionary *app in response[@"apps"]) {
+            if ([app[@"scope"] isEqual:request[@"scope"]] &&
+                [app[@"directory"] isEqual:request[@"directory"]] &&
+                [app[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
+                [pending addEntriesFromDictionary:app];
+                pending[@"kind"] = @"launch";
+                break;
+            }
+        }
+        if (!pending.count) {
+            return NO;
+        }
+    } else {
+        return NO;
+    }
+    @synchronized (defaults) {
+        NSString *key = @"LCManagerPendingRequestV1";
+        id issuedAt = [defaults dictionaryForKey:key][@"issuedAt"];
+        NSTimeInterval age = [issuedAt isKindOfClass:NSDate.class] ? -[issuedAt timeIntervalSinceNow] : -1;
+        if (age >= 0 && age < 600) {
+            return NO;
+        }
+        pending[@"issuedAt"] = NSDate.date;
+        [defaults setObject:pending forKey:key];
+    }
+    return YES;
+}

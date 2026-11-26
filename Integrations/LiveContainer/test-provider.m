@@ -50,6 +50,23 @@ int main(int argc, char *argv[]) {
               @"Wrong scopes exported");
         Check(LCMVisibleAppCatalog([base.path stringByAppendingString:@"/missing"], group.path) == nil,
               @"Missing private root advertised a catalog");
+        NSString *suite = [@"LCManagerBridgeFixture." stringByAppendingString:NSUUID.UUID.UUIDString];
+        NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        NSData *locked = [@"{\"kind\":\"launch\",\"scope\":\"shared\",\"directory\":\"Locked.app\",\"bundleIdentifier\":\"test.reader\"}"
+                          dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *visible = [@"{\"kind\":\"launch\",\"scope\":\"shared\",\"directory\":\"Reader.app\",\"bundleIdentifier\":\"test.reader\"}"
+                           dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *insecure = [@"{\"kind\":\"install\",\"url\":\"http://example.com/app.ipa\"}" dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *install = [@"{\"kind\":\"install\",\"url\":\"https://example.com/app.ipa\"}" dataUsingEncoding:NSUTF8StringEncoding];
+        Check(!LCMQueueManagerRequest(defaults, locked, home.path, group.path), @"Locked app request accepted");
+        Check(!LCMQueueManagerRequest(defaults, insecure, home.path, group.path), @"Insecure install request accepted");
+        Check(LCMQueueManagerRequest(defaults, visible, home.path, group.path), @"Visible launch request rejected");
+        NSDictionary *pending = [defaults dictionaryForKey:@"LCManagerPendingRequestV1"];
+        Check([pending[@"scope"] isEqual:@"shared"], @"Launch request lost storage scope");
+        Check(!LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Unconsumed request overwritten");
+        [defaults setObject:@{@"issuedAt": [NSDate dateWithTimeIntervalSinceNow:-601]} forKey:@"LCManagerPendingRequestV1"];
+        Check(LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Expired slot did not accept a new request");
+        [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];
     }
 }

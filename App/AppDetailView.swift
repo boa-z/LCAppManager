@@ -13,6 +13,13 @@ struct AppDetailView: View {
                 DetailField(label: "Storage", value: app.id.scope.rawValue)
                 DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
             }
+            if !isDemo && HostActionClient().isAvailable {
+                Section("Actions") {
+                    HostActionButton(label: "Request Launch in LiveContainer", systemImage: "play.circle") {
+                        HostActionClient().requestLaunch(of: app)
+                    }
+                }
+            }
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)

@@ -20,5 +20,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.buttons["host-diagnostics"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Read only"))
             .firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.staticTexts["Shared · 2"].tap()
+        app.buttons["Request Launch in LiveContainer"].tap()
+        XCTAssertTrue(app.alerts["Request Queued"].waitForExistence(timeout: 5))
     }
 }

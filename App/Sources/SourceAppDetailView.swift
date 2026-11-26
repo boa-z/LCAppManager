@@ -63,6 +63,11 @@ struct SourceAppDetailView: View {
                                 Label("Share Download URL", systemImage: "square.and.arrow.up")
                             }
                         }
+                        if let url = release.httpsDownloadURL, HostActionClient().isAvailable {
+                            HostActionButton(label: "Request Install in LiveContainer", systemImage: "arrow.down.circle") {
+                                HostActionClient().requestInstall(from: url)
+                            }
+                        }
                     } label: {
                         Text(release.version)
                     }

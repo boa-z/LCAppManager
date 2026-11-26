@@ -21,7 +21,7 @@ To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=
 
 To test portable subscriptions, open **Sources → Manage Sources → Import Sources**, paste a valid HTTPS URL, a repeated URL and an HTTP URL on separate lines, and tap **Review**. Confirm that only new HTTPS URLs appear, then save. Export from the same menu into Files and re-import the exported `.txt` file. Review should report duplicates for subscriptions already saved. Package tests cover BOM, mixed line endings, order, duplicate filtering, malformed input and file round-trip.
 
-Run `bash Integrations/LiveContainer/test.sh` to check the pinned Host producer against disposable private/shared roots. Pass a Simulator UUID to also launch the Manager with the same producer in a test-only library. The UI test covers the Objective-C runtime call, both scopes, and filtering of hidden and locked fixture apps. The simulator provider is built outside the application target and is absent from the Guest IPA. This exercises the bridge contract without running the full LiveContainer runtime in Simulator.
+Run `bash Integrations/LiveContainer/test.sh` to check the pinned Host producer and request queue against disposable private/shared roots. Pass a Simulator UUID to also launch the Manager with the same producer in a test-only library. The UI test covers the Objective-C runtime call, listing both scopes, filtering of hidden and locked fixture apps, and queueing a launch. The simulator provider is built outside the application target and is absent from the Guest IPA. Full Host approval and execution are checked separately on a disposable device.
 
 ## Device IPA and CI
 

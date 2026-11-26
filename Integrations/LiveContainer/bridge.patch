@@ -8,7 +8,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  extern char **environ;
  static int (*appMain)(int, char**, char**);
  NSUserDefaults *lcUserDefaults;
-@@ -41,3 +44,10 @@
+@@ -41,3 +44,17 @@
 ++(NSData *)lcVisibleAppCatalogV1 {
 +    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
 +        return nil;
@@ -16,12 +16,31 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
 +}
 +
+++(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return @NO;
++    }
++    return @(LCMQueueManagerRequest(lcUserDefaults, request, lcmHostHome, lcAppGroupPath));
++}
++
  + (instancetype)lcSharedDefaults {
      if(!lcSharedDefaults) {
          lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
-@@ -749,3 +759,5 @@
+@@ -749,3 +766,5 @@
  int LiveContainerMain(int argc, char *argv[]) {
 +    const char *home = getenv("HOME");
 +    lcmHostHome = home ? [NSString stringWithUTF8String:home] : nil;
      lcMainBundle = [NSBundle mainBundle];
      lcUserDefaults = NSUserDefaults.standardUserDefaults;
+diff --git a/LiveContainerSwiftUI/Views/LCTabView.swift b/LiveContainerSwiftUI/Views/LCTabView.swift
+--- a/LiveContainerSwiftUI/Views/LCTabView.swift
++++ b/LiveContainerSwiftUI/Views/LCTabView.swift
+@@ -112,4 +112,8 @@
+         .onOpenURL { url in
+             dispatchURL(url: url)
+         }
++        .modifier(LCManagerApproval(dispatch: dispatchURL) { message in
++            errorInfo = message
++            errorShow = true
++        })
+     }

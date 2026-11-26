@@ -3,6 +3,7 @@
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
++ (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
@@ -14,5 +15,17 @@
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMVisibleAppCatalog([root stringByAppendingPathComponent:@"Home"],
                                 [root stringByAppendingPathComponent:@"Group"]);
+}
+
++ (NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return @NO;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    NSString *suite = [@"LCManagerSimulatorFixture." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    return @(LCMQueueManagerRequest(defaults, request, [root stringByAppendingPathComponent:@"Home"],
+                                    [root stringByAppendingPathComponent:@"Group"]));
 }
 @end
