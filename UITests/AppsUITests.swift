@@ -10,11 +10,11 @@ final class AppsUITests: XCTestCase {
 
         let sort = app.navigationBars["My Apps"].buttons["Sort by"]
         sort.tap()
-        let manage = app.buttons["Manage Custom Sort"]
+        let manage = app.buttons["Rearrange"]
         if manage.exists {
             manage.tap()
         } else {
-            let custom = app.buttons["Custom Sort"].firstMatch
+            let custom = app.buttons["Custom"].firstMatch
             if !custom.exists {
                 app.buttons.matching(identifier: "Sort by").allElementsBoundByIndex.last?.tap()
             }
@@ -22,7 +22,7 @@ final class AppsUITests: XCTestCase {
             custom.tap()
         }
 
-        let editor = app.navigationBars["Custom Sort"]
+        let editor = app.navigationBars["Custom"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["2.4 · example.atlas"].exists)
         XCTAssertTrue(app.staticTexts["2.3 · example.atlas"].exists)

@@ -106,7 +106,7 @@ struct AppsView: View {
                     }
                     if sortMode == .custom {
                         Button { showsCustomSort = true } label: {
-                            Label("Manage Custom Sort", systemImage: "slider.horizontal.3")
+                            Label("Rearrange", systemImage: "slider.horizontal.3")
                         }
                     }
                 } label: {

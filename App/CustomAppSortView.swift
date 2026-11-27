@@ -35,10 +35,10 @@ struct CustomAppSortView: View {
                     Button("Reset") { apps = AppSortOrder.alphabetical.sort(apps) }
                         .foregroundStyle(.orange)
                 } footer: {
-                    Text("Reset arranges apps alphabetically. Tap Done to save the order.")
+                    Text("Reset restores alphabetical order. Tap Done to save.")
                 }
             }
-            .navigationTitle("Custom Sort")
+            .navigationTitle("Custom")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -61,11 +61,11 @@ extension AppSortOrder {
     var title: LocalizedStringKey {
         switch self {
         case .defaultOrder: "Default"
-        case .alphabetical: "Alphabetical"
-        case .reverseAlphabetical: "Reverse Alphabetical"
-        case .lastLaunched: "Last Launched"
+        case .alphabetical: "Name (A–Z)"
+        case .reverseAlphabetical: "Name (Z–A)"
+        case .lastLaunched: "Last Opened"
         case .installationDate: "Installation Date"
-        case .custom: "Custom Sort"
+        case .custom: "Custom"
         }
     }
 
@@ -75,7 +75,8 @@ extension AppSortOrder {
         case .alphabetical: "chevron.down"
         case .reverseAlphabetical: "chevron.up"
         case .lastLaunched: "clock"
-        case .installationDate: "square.and.arrow.down"
+        case .installationDate:
+            if #available(iOS 18, *) { "square.and.arrow.down.badge.clock" } else { "square.and.arrow.down" }
         case .custom: "list.bullet"
         }
     }

@@ -27,7 +27,7 @@ struct AppDetailView: View {
                 DetailField(label: "Storage", value: app.id.scope.rawValue)
                 DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
                 if let lastLaunched = app.lastLaunched {
-                    DetailField(label: "Last Launched", value: lastLaunched.formatted())
+                    DetailField(label: "Last Opened", value: lastLaunched.formatted())
                 }
                 if let installationDate = app.installationDate {
                     DetailField(label: "Installation Date", value: installationDate.formatted())
