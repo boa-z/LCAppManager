@@ -29,8 +29,8 @@ struct AppLaunchSettingsView: View {
                     Section {
                         Picker("Multitask", selection: preferences.multitask) {
                             Text("Default").tag(HostLaunchPreferences.Multitask.automatic)
-                            Text("Yes").tag(HostLaunchPreferences.Multitask.enabled)
                             Text("No").tag(HostLaunchPreferences.Multitask.disabled)
+                            Text("Yes").tag(HostLaunchPreferences.Multitask.enabled)
                         }
                         .disabled(!canEdit || busy)
                     } footer: {

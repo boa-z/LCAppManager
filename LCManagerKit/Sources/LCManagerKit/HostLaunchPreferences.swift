@@ -4,7 +4,9 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
     }
 
     public enum Multitask: Int, CaseIterable, Decodable, Sendable {
-        case automatic, enabled, disabled
+        case automatic = 0
+        case disabled = 1
+        case enabled = 2
     }
 
     public var orientation: Orientation

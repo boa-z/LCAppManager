@@ -33,7 +33,7 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     MakeApp(privateRoot, @"Hidden Policy", @{@"LCPatchRevision": @7, @"isHidden": @YES});
     MakeApp(privateRoot, @"32-bit Policy", @{@"LCPatchRevision": @7, @"is32bit": @YES});
     NSDictionary *baseline = @{@"orientation": @0, @"multitask": @0, @"helperProcesses": @NO};
-    NSDictionary *edited = @{@"orientation": @1, @"multitask": @1, @"helperProcesses": @YES};
+    NSDictionary *edited = @{@"orientation": @1, @"multitask": @2, @"helperProcesses": @YES};
     NSDictionary *(^request)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *overrides, BOOL primary) {
         NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Launch Policy.app",
                                         @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
@@ -50,12 +50,12 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
           @"Launch preferences were not applied or a stale edit was accepted");
     NSURL *plist = [privateRoot URLByAppendingPathComponent:@"Launch Policy.app/LCAppInfo.plist"];
     NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:plist];
-    Check([saved[@"LCOrientationLock"] isEqual:@1] && [saved[@"MultitaskSpecified"] isEqual:@1] &&
+    Check([saved[@"LCOrientationLock"] isEqual:@1] && [saved[@"MultitaskSpecified"] isEqual:@2] &&
           [saved[@"helperProcessesSupport"] isEqual:@YES] && [saved[@"remark"] isEqual:metadata[@"remark"]],
           @"Launch preferences did not preserve the native metadata");
     Check(!request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"scope": @"shared"}, NO) &&
           !request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"directory": @"32-bit Policy.app"}, YES) &&
-          !request(@{@"operation": @"save", @"preferences": @{@"orientation": @YES, @"multitask": @1, @"helperProcesses": @YES},
+          !request(@{@"operation": @"save", @"preferences": @{@"orientation": @YES, @"multitask": @2, @"helperProcesses": @YES},
                      @"expected": edited}, YES) &&
           !request(@{@"directory": @"Hidden Policy.app"}, YES) &&
           !request(@{@"bundleIdentifier": @"wrong.app"}, YES),
