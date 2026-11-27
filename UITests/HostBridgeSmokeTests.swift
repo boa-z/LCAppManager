@@ -2,6 +2,28 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testAppSettingsSaveToHostAndRefreshCatalog() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+
+        let target = app.staticTexts["Launch & Read"]
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        target.tap()
+        let remark = app.textFields["app-remark"]
+        XCTAssertTrue(remark.waitForExistence(timeout: 5))
+        remark.tap()
+        remark.typeText("Fixture remark")
+        app.buttons["Save Remark"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["My Apps"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["My Apps"].tap()
+        XCTAssertTrue(app.staticTexts["Fixture remark"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testRuntimeCatalogAppearsInApps() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

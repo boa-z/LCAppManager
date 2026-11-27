@@ -8,6 +8,7 @@
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 + (NSData *)lcManagerAppIconV1:(NSData *)request;
++ (NSData *)lcManagerAppSettingsV1:(NSData *)request;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
@@ -69,5 +70,15 @@
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMAppIconRequest(request, [root stringByAppendingPathComponent:@"Home"],
                             [root stringByAppendingPathComponent:@"Group"]);
+}
+
++ (NSData *)lcManagerAppSettingsV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return LCMAppSettingsRequest(request, [root stringByAppendingPathComponent:@"Home"],
+                                [root stringByAppendingPathComponent:@"Group"], YES);
 }
 @end

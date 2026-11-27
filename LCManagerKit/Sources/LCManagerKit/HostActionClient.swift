@@ -39,6 +39,18 @@ public struct HostActionClient: Sendable {
         return data
     }
 
+    public func canEditSettings(for scope: LCAppID.Scope) -> Bool {
+        appSettings(["operation": "capabilities"])?[scope == .private ? "private" : "shared"] == true
+    }
+
+    public func setRemark(_ remark: String, for app: LCManagedApp) -> Bool {
+        updateAppSettings("setRemark", value: remark, expected: app.remark ?? "", app: app)
+    }
+
+    public func setDefaultContainer(_ container: LCAppContainer, for app: LCManagedApp) -> Bool {
+        updateAppSettings("setDefaultContainer", value: container.id, expected: app.defaultContainerID ?? "", app: app)
+    }
+
     public func preferences() -> [String: Bool]? {
         workspace(["operation": "preferences"], as: [String: Bool].self)
     }
@@ -85,6 +97,21 @@ public struct HostActionClient: Sendable {
 
     private func request(_ fields: [String: String], using name: String) -> Bool {
         (invoke(fields, using: name) as? NSNumber)?.boolValue == true
+    }
+
+    private func updateAppSettings(_ operation: String, value: String, expected: String, app: LCManagedApp) -> Bool {
+        appSettings([
+            "operation": operation, "value": value, "expected": expected,
+            "scope": app.id.scope == .private ? "private" : "shared",
+            "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
+        ])?["success"] == true
+    }
+
+    private func appSettings(_ fields: [String: String]) -> [String: Bool]? {
+        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data, data.count <= 1024 else {
+            return nil
+        }
+        return try? JSONDecoder().decode([String: Bool].self, from: data)
     }
 
     private func workspace<Response: Decodable>(_ fields: [String: Any], as type: Response.Type) -> Response? {

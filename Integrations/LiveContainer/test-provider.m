@@ -35,6 +35,15 @@ static NSData *AppIcon(NSString *directory, NSString *scope, NSString *bundleIde
     return LCMAppIconRequest(request, home.path, group.path);
 }
 
+static BOOL ChangeAppSetting(NSString *operation, NSString *scope, NSString *directory, NSString *expected,
+                             NSString *value, NSURL *home, NSURL *group, BOOL primary) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{
+        @"operation": operation, @"scope": scope, @"directory": directory, @"bundleIdentifier": @"test.reader",
+        @"expected": expected, @"value": value
+    } options:0 error:NULL];
+    return LCMAppSettingsRequest(data, home.path, group.path, primary) != nil;
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -163,6 +172,27 @@ int main(int argc, char *argv[]) {
         Check([catalogText containsString:@"\"defaultContainerID\":\"daily\""] &&
               ![catalogText containsString:@"bookmarkData"] && ![catalogText containsString:@"Invalid"],
               @"Catalog omitted the default container or exposed private metadata");
+        Check(ChangeAppSetting(@"setRemark", @"private", @"Launch & Read.app", @"", @"Fixture note", home, group, YES),
+              @"Remark was not saved");
+        Check(!ChangeAppSetting(@"setRemark", @"private", @"Launch & Read.app", @"", @"Stale note", home, group, YES) &&
+              !ChangeAppSetting(@"setRemark", @"shared", @"Reader.app", @"", @"Secondary note", home, group, NO) &&
+              !ChangeAppSetting(@"setRemark", @"shared", @"Locked.app", @"", @"Protected note", home, group, YES) &&
+              !ChangeAppSetting(@"setRemark", @"private", @"Alias.app", @"", @"Aliased note", home, group, YES),
+              @"Stale or unauthorized remark was accepted");
+        Check(!ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"../outside",
+                                home, group, YES) &&
+              ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"sandbox",
+                               home, group, YES), @"Default accepted an invalid container or rejected a bound container");
+        NSURL *settings = [privateRoot URLByAppendingPathComponent:@"Launch & Read.app/LCAppInfo.plist"];
+        NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:settings];
+        NSArray *savedContainers = saved[@"LCContainers"];
+        Check([saved[@"remark"] isEqual:@"Fixture note"] && [saved[@"LCDataUUID"] isEqual:@"sandbox"] &&
+              savedContainers.count == 3 && savedContainers[1][@"bookmarkData"] != nil,
+              @"Settings did not update native metadata or preserve existing container data");
+        Check(ChangeAppSetting(@"setRemark", @"private", @"Launch & Read.app", @"Fixture note", @"", home, group, YES) &&
+              ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"sandbox", @"daily",
+                               home, group, YES), @"Could not restore fixture settings");
+        Check([NSDictionary dictionaryWithContentsOfURL:settings][@"remark"] == nil, @"Empty remark did not clear the key");
         TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

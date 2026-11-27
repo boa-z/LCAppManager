@@ -4,15 +4,33 @@ import SwiftUI
 struct AppDetailView: View {
     let app: LCManagedApp
     let isDemo: Bool
+    let reload: () async -> Void
+    @State private var remark = ""
+    @State private var isSaving = false
+    @State private var saveFailed = false
+
+    private var canEdit: Bool {
+        !isDemo && HostActionClient().canEditSettings(for: app.id.scope)
+    }
 
     var body: some View {
-        List {
+        Form {
             Section(isDemo ? "Sample app details" : "App details") {
                 DetailField(label: "Bundle identifier", value: app.bundleIdentifier)
                 DetailField(label: "Version", value: app.version)
                 DetailField(label: "Storage", value: app.id.scope.rawValue)
                 DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
-                if let remark = app.remark {
+                if canEdit {
+                    TextField("Remark", text: $remark)
+                        .accessibilityIdentifier("app-remark")
+                    if remark != (app.remark ?? "") {
+                        Button("Save Remark") {
+                            let value = remark
+                            save { [app] in HostActionClient().setRemark(value, for: app) }
+                        }
+                        .disabled(remark.utf16.count > 1024)
+                    }
+                } else if let remark = app.remark {
                     DetailField(label: "Remark", value: remark)
                 }
             }
@@ -30,6 +48,14 @@ struct AppDetailView: View {
                         if container.id == app.defaultContainerID {
                             Label(container.name, systemImage: "checkmark.circle")
                                 .accessibilityValue("Default")
+                        } else if canEdit {
+                            Menu {
+                                Button("Set as Default") {
+                                    save { [app] in HostActionClient().setDefaultContainer(container, for: app) }
+                                }
+                            } label: {
+                                Label(container.name, systemImage: "folder")
+                            }
                         } else {
                             Text(container.name)
                         }
@@ -39,5 +65,23 @@ struct AppDetailView: View {
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .disabled(isSaving)
+        .onAppear { remark = app.remark ?? "" }
+        .onChange(of: app.remark) { updated in remark = updated ?? "" }
+        .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer declined the change. Check the current settings and try again.")
+        }
+    }
+
+    private func save(_ update: @escaping @Sendable () -> Bool) {
+        isSaving = true
+        Task {
+            let saved = await Task.detached(priority: .userInitiated, operation: update).value
+            await reload()
+            isSaving = false
+            saveFailed = !saved
+        }
     }
 }

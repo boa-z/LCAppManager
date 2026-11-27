@@ -43,6 +43,8 @@ The Manager's Run button invokes `+[NSUserDefaults lcSwitchManagerGuestV1:]` in 
 
 The separate `+[NSUserDefaults lcQueueManagerRequestV1:]` still queues a single HTTPS install request for up to 10 minutes. Returning to the launcher presents a review sheet for installation. The Host also retains compatibility with queued launch requests from older Manager builds. The updated Manager's Run button uses the direct switch interface.
 
+`+[NSUserDefaults lcManagerAppSettingsV1:]` supports edits to the remark and the default data container. The bridge checks the same scope, directory, Bundle ID and visibility as the catalog and restricts shared-app edits to the primary instance. It uses the original `remark` and `LCDataUUID` keys in `LCAppInfo.plist`. Setting the default requires a container already bound to the app. Writes replace the binary plist atomically and preserve unrelated metadata. Requests carry the displayed field value so the bridge can reject stale edits. The bridge serializes its own writes in-process and rechecks the original plist before replacement. It does not share a transaction lock with the stock UI or other processes.
+
 Prepare an isolated source copy with the pinned `litehook` object and the upstream build's `Dependencies/OpenSSL.xcframework` already available in the reference checkout:
 
 ```sh

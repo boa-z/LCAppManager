@@ -2,6 +2,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -216,18 +217,11 @@ static NSData *LCMAppArtwork(int descriptor, NSDictionary *manifest, BOOL dark) 
     return nil;
 }
 
-static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup) {
-    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
-        return nil;
-    }
-    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-    if (![request isKindOfClass:NSDictionary.class]) {
-        return nil;
-    }
+static int LCMOpenRequestedApp(NSDictionary *request, NSString *hostHome, NSString *hostGroup) {
     NSString *directory = LCMContainerFolder(request[@"directory"]);
     NSString *scope = LCMString(request[@"scope"]);
     if (!LCMIsAppDirectory(directory) || (![scope isEqual:@"private"] && ![scope isEqual:@"shared"])) {
-        return nil;
+        return -1;
     }
     NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
@@ -236,17 +230,31 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
     }
     NSURL *root = [scope isEqual:@"private"] ? privateRoot : sharedRoot;
     if (!root) {
-        return nil;
+        return -1;
     }
     int rootDescriptor = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
     if (rootDescriptor < 0) {
-        return nil;
+        return -1;
     }
     int descriptor = openat(rootDescriptor, directory.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
     close(rootDescriptor);
+    return descriptor;
+}
+
+static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup) {
+    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    int descriptor = LCMOpenRequestedApp(request, hostHome, hostGroup);
     if (descriptor < 0) {
         return nil;
     }
+    NSString *directory = request[@"directory"];
+    NSString *scope = request[@"scope"];
     NSDictionary *manifest = nil;
     NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, &manifest);
     NSData *icon = [entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]
@@ -256,6 +264,84 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
     }
     close(descriptor);
     return icon;
+}
+
+static BOOL LCMWriteAppMetadata(int directory, NSDictionary *original, NSDictionary *updated) {
+    if ([original isEqual:updated]) {
+        return YES;
+    }
+    NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:updated format:NSPropertyListBinaryFormat_v1_0
+                                                              options:0 error:NULL];
+    if (!bytes.length || bytes.length > 1000000) {
+        return NO;
+    }
+    NSString *temporary = [@".lcm-" stringByAppendingString:NSUUID.UUID.UUIDString];
+    int descriptor = openat(directory, temporary.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (descriptor < 0) {
+        return NO;
+    }
+    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:descriptor closeOnDealloc:YES];
+    BOOL written = [file writeData:bytes error:NULL] && [file synchronizeAndReturnError:NULL];
+    if ([file closeAndReturnError:NULL] && written && [original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")] &&
+        renameat(directory, temporary.fileSystemRepresentation, directory, "LCAppInfo.plist") == 0) {
+        return YES;
+    }
+    unlinkat(directory, temporary.fileSystemRepresentation, 0);
+    return NO;
+}
+
+static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request) {
+    NSDictionary *original = LCMReadPlist(directory, "LCAppInfo.plist");
+    NSDictionary *entry = LCMAppEntry(directory, request[@"directory"], request[@"scope"], NULL);
+    if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+        ![original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")]) {
+        return NO;
+    }
+    NSMutableDictionary *updated = [original mutableCopy];
+    id operation = request[@"operation"];
+    if ([operation isEqual:@"setRemark"]) {
+        id remark = request[@"value"];
+        if (![remark isKindOfClass:NSString.class] || [remark length] > 1024 ||
+            ![(entry[@"remark"] ?: @"") isEqual:request[@"expected"]]) {
+            return NO;
+        }
+        updated[@"remark"] = [remark length] ? remark : nil;
+    } else if ([operation isEqual:@"setDefaultContainer"]) {
+        NSString *identity = LCMContainerFolder(request[@"value"]);
+        if (!identity || ![[entry[@"containers"] valueForKey:@"id"] containsObject:identity] ||
+            ![(entry[@"defaultContainerID"] ?: @"") isEqual:request[@"expected"]]) {
+            return NO;
+        }
+        updated[@"LCDataUUID"] = identity;
+    } else {
+        return NO;
+    }
+    return LCMWriteAppMetadata(directory, original, updated);
+}
+
+static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString *hostGroup, BOOL primary) {
+    if (![data isKindOfClass:NSData.class] || data.length > 16384) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    if ([request[@"operation"] isEqual:@"capabilities"]) {
+        return [NSJSONSerialization dataWithJSONObject:@{@"private": @YES, @"shared": @(primary)} options:0 error:NULL];
+    }
+    if (!primary && [request[@"scope"] isEqual:@"shared"]) {
+        return nil;
+    }
+    @synchronized (NSUserDefaults.class) {
+        int descriptor = LCMOpenRequestedApp(request, hostHome, hostGroup);
+        if (descriptor < 0) {
+            return nil;
+        }
+        BOOL saved = LCMUpdateAppSettings(descriptor, request);
+        close(descriptor);
+        return saved ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    }
 }
 
 static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {

@@ -18,7 +18,7 @@ struct AppsView: View {
         if #available(iOS 16, *) {
             NavigationStack {
                 screen.navigationDestination(for: LCManagedApp.self) { app in
-                    AppDetailView(app: app, isDemo: snapshot?.host.connection == .demo)
+                    details(for: app, isDemo: snapshot?.host.connection == .demo)
                 }
             }
         } else {
@@ -170,13 +170,18 @@ struct AppsView: View {
                 NavigationLink(value: app) { appLabel(app) }
             } else {
                 NavigationLink {
-                    AppDetailView(app: app, isDemo: isDemo)
+                    details(for: app, isDemo: isDemo)
                 } label: {
                     appLabel(app)
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private func details(for app: LCManagedApp, isDemo: Bool) -> some View {
+        let current = snapshot?.apps.first { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }
+        return AppDetailView(app: current ?? app, isDemo: isDemo, reload: refresh)
     }
 
     private func appLabel(_ app: LCManagedApp) -> some View {

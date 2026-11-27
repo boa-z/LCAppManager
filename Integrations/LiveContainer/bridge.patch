@@ -9,7 +9,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  extern char **environ;
  static int (*appMain)(int, char**, char**);
  NSUserDefaults *lcUserDefaults;
-@@ -41,3 +45,39 @@
+@@ -41,3 +45,47 @@
 ++(NSData *)lcVisibleAppCatalogV1 {
 +    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
 +        return nil;
@@ -22,6 +22,14 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +        return nil;
 +    }
 +    return LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath);
++}
++
+++(NSData *)lcManagerAppSettingsV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return LCMAppSettingsRequest(request, lcmHostHome, lcAppGroupPath,
++                                 [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
 +}
 +
 ++(NSData *)lcManagerWorkspaceV1:(NSData *)request {
@@ -49,7 +57,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  + (instancetype)lcSharedDefaults {
      if(!lcSharedDefaults) {
          lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
-@@ -749,3 +789,5 @@
+@@ -749,3 +797,5 @@
  int LiveContainerMain(int argc, char *argv[]) {
 +    const char *home = getenv("HOME");
 +    lcmHostHome = home ? [NSString stringWithUTF8String:home] : nil;
