@@ -1,3 +1,18 @@
+diff --git a/LiveContainer/LCSharedUtils.m b/LiveContainer/LCSharedUtils.m
+--- a/LiveContainer/LCSharedUtils.m
++++ b/LiveContainer/LCSharedUtils.m
+@@ -57,7 +57,8 @@
+     static dispatch_once_t once;
+     static NSString *appGroupID = @"Unknown";
+     dispatch_once(&once, ^{
+-        NSArray* possibleAppGroups = @[
+-            [@"group.com.SideStore.SideStore" stringByAppendingPathExtension:[self teamIdentifier]],
+-            [@"group.com.rileytestut.AltStore" stringByAppendingPathExtension:[self teamIdentifier]]
++        NSString *teamIdentifier = [self teamIdentifier];
++        NSArray *possibleAppGroups = !teamIdentifier.length ? @[] : @[
++            [@"group.com.SideStore.SideStore" stringByAppendingPathExtension:teamIdentifier],
++            [@"group.com.rileytestut.AltStore" stringByAppendingPathExtension:teamIdentifier]
+         ];
 diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 --- a/LiveContainer/LCBootstrap.m
 +++ b/LiveContainer/LCBootstrap.m
