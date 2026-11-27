@@ -9,6 +9,8 @@
 #include <unistd.h>
 
 static NSString *const LCMDisabledSuffix = @".disabled";
+static BOOL LCMWorkspaceTweakSigning;
+static NSUInteger LCMWorkspaceTweakWriters;
 
 static NSData *LCMWorkspaceJSON(id value) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:NULL];
@@ -49,6 +51,25 @@ static int LCMOpenTweakDirectory(NSString *home, id path) {
         descriptor = next;
     }
     return descriptor;
+}
+
+static NSURL *LCMWorkspaceSigningFolder(NSData *data, NSString *home) {
+    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    int descriptor = LCMOpenTweakDirectory(home, request[@"path"]);
+    if (descriptor < 0) {
+        return nil;
+    }
+    char path[PATH_MAX];
+    NSURL *result = fcntl(descriptor, F_GETPATH, path) == 0
+        ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:YES relativeToURL:nil] : nil;
+    close(descriptor);
+    return result;
 }
 
 static NSArray *LCMListTweaks(int descriptor) {
@@ -236,6 +257,13 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         close(descriptor);
         return items ? LCMWorkspaceJSON(items) : nil;
     }
+    @synchronized (NSUserDefaults.class) {
+        if (LCMWorkspaceTweakSigning) {
+            close(descriptor);
+            return nil;
+        }
+        LCMWorkspaceTweakWriters++;
+    }
     NSString *name = LCMTweakName(request[@"name"]);
     if ([operation isEqual:@"createTweakFolder"]) {
         success = LCMEditableTweakName(name) && ![name hasSuffix:LCMDisabledSuffix] &&
@@ -276,5 +304,8 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         }
     }
     close(descriptor);
+    @synchronized (NSUserDefaults.class) {
+        LCMWorkspaceTweakWriters--;
+    }
     return success ? LCMWorkspaceJSON(@{@"success": @YES}) : nil;
 }

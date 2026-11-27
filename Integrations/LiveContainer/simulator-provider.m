@@ -13,6 +13,8 @@ static BOOL fixtureProtectionSession;
 + (NSNumber *)lcManagerLocalInstallV1:(NSData *)request;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
++ (NSNumber *)lcManagerCanSignTweaksV1:(NSData *)request;
++ (void)lcManagerSignTweaksV1:(NSData *)request completion:(void (^)(NSString *))completion;
 + (NSData *)lcManagerAppIconV1:(NSData *)request;
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request;
 @end
@@ -109,6 +111,28 @@ static BOOL fixtureProtectionSession;
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[suite stringByAppendingString:@".Shared"]];
     return LCMWorkspaceRequest(request, defaults, shared, [root stringByAppendingPathComponent:@"Home"], YES,
                                [root stringByAppendingPathComponent:@"Group"]);
+}
+
++ (NSNumber *)lcManagerCanSignTweaksV1:(__unused NSData *)request {
+    return @(getenv("LCM_TEST_TWEAK_SIGNING") != NULL);
+}
+
++ (void)lcManagerSignTweaksV1:(NSData *)request completion:(void (^)(NSString *))completion {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    const char *result = getenv("LCM_TEST_TWEAK_SIGNING");
+    if (!fixture || !result) {
+        completion(@"unavailable");
+        return;
+    }
+    NSString *home = [[NSString stringWithUTF8String:fixture] stringByAppendingPathComponent:@"Home"];
+    if (!LCMWorkspaceSigningFolder(request, home)) {
+        completion(@"failed");
+        return;
+    }
+    NSString *status = [NSString stringWithUTF8String:result];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        completion(status);
+    });
 }
 
 + (NSData *)lcManagerAppIconV1:(NSData *)request {

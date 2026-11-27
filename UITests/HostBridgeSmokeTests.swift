@@ -451,6 +451,33 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testTweakSigningShowsProgressAndFailure() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+        app.tabBars.buttons["Tweaks"].tap()
+        let sign = app.navigationBars["Tweaks"].buttons["Sign"]
+        XCTAssertFalse(sign.exists)
+        app.terminate()
+
+        app.launchEnvironment["LCM_TEST_TWEAK_SIGNING"] = "failed"
+        app.launch()
+        app.tabBars.buttons["Tweaks"].tap()
+        XCTAssertTrue(sign.waitForExistence(timeout: 5), app.debugDescription)
+        sign.tap()
+        let progress = app.descendants(matching: .any)["tweak-signing-progress"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 2), app.debugDescription)
+        let failure = app.alerts["Couldn’t Sign Tweaks"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 6), app.debugDescription)
+        failure.buttons["OK"].tap()
+        XCTAssertTrue(sign.exists)
+        XCTAssertFalse(progress.exists)
+    }
+
+    @MainActor
     func testMultitaskAutoLaunchPersistsInHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

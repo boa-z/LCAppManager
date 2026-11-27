@@ -984,6 +984,16 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
           @"Workspace path escaped the tweak root");
     Check(Workspace(@"{\"operation\":\"createTweakFolder\",\"path\":[\"Guest Tweaks.disabled\"],\"name\":\"Nested\"}",
                     defaults, home, YES) != nil, @"Could not create a nested tweak folder");
+    NSData *validSigningPath = [@"{\"path\":[\"Guest Tweaks.disabled\",\"Nested\"]}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *invalidSigningPath = [@"{\"path\":[\"Escape\"]}" dataUsingEncoding:NSUTF8StringEncoding];
+    Check([LCMWorkspaceSigningFolder(validSigningPath, home.path).lastPathComponent isEqual:@"Nested"] &&
+          LCMWorkspaceSigningFolder(invalidSigningPath, home.path) == nil,
+          @"Tweak signing did not enforce workspace path validation");
+    LCMWorkspaceTweakSigning = YES;
+    Check(Workspace(makeFolder, defaults, home, YES) == nil &&
+          Workspace(@"{\"operation\":\"listTweaks\",\"path\":[]}", defaults, home, YES) != nil,
+          @"Tweak signing should block writes while preserving list reads");
+    LCMWorkspaceTweakSigning = NO;
     NSURL *nested = [tweaks URLByAppendingPathComponent:@"Guest Tweaks.disabled/Nested" isDirectory:YES];
     NSURL *loader = [tweaks URLByAppendingPathComponent:@"TweakLoader.dylib"];
     NSURL *library = [nested URLByAppendingPathComponent:@"Sample.dylib"];

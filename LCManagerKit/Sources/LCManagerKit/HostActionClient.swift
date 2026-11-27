@@ -378,6 +378,39 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["importsTweaks"] == true
     }
 
+    public var canSignTweaks: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerSignTweaksV1:completion:",
+                     resultType: "v", argumentTypes: ["@", "@?"]) != nil &&
+            request([:], using: "lcManagerCanSignTweaksV1:")
+        #else
+        false
+        #endif
+    }
+
+    public enum TweakSigningResult: String, Sendable {
+        case signed, failed, busy, unavailable
+    }
+
+    @MainActor
+    public func signTweaks(in path: [String]) async -> TweakSigningResult {
+        #if os(iOS)
+        guard let (method, selector) = bridgeMethod(named: "lcManagerSignTweaksV1:completion:",
+                                                    resultType: "v", argumentTypes: ["@", "@?"]),
+              let data = try? JSONSerialization.data(withJSONObject: ["path": path]) else { return .unavailable }
+        typealias Completion = @convention(block) (NSString) -> Void
+        typealias Sign = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void
+        let sign = unsafeBitCast(method_getImplementation(method), to: Sign.self)
+        return await withCheckedContinuation { continuation in
+            sign(UserDefaults.self, selector, data as NSData) { result in
+                continuation.resume(returning: TweakSigningResult(rawValue: result as String) ?? .failed)
+            }
+        }
+        #else
+        return .unavailable
+        #endif
+    }
+
     public func importTweak(from url: URL, in path: [String]) -> Bool {
         #if os(iOS)
         guard url.isFileURL, ["dylib", "framework"].contains(url.pathExtension) else { return false }

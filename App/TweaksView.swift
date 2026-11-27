@@ -15,6 +15,9 @@ struct TweaksView: View {
     @State private var importing = false
     @State private var importFailure = ""
     @State private var showsImportFailure = false
+    @State private var canSign = false
+    @State private var signing = false
+    @State private var signingFailure: HostActionClient.TweakSigningResult?
     private let actions = HostActionClient()
     private let importTypes = [
         UTType(filenameExtension: "dylib"),
@@ -43,10 +46,23 @@ struct TweaksView: View {
                 }
             }
         }
+        .disabled(signing)
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                if items != nil {
+                if signing {
+                    ProgressView()
+                        .accessibilityLabel("Signing Tweaks")
+                        .accessibilityIdentifier("tweak-signing-progress")
+                } else if canSign {
+                    Button(action: sign) {
+                        Label("Sign", systemImage: "signature")
+                    }
+                    .disabled(importing)
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if items != nil && !signing {
                     Menu {
                         if canImport {
                             Button { showsImporter = true } label: {
@@ -79,6 +95,21 @@ struct TweaksView: View {
         }
         .alert("Couldn’t Delete Tweak", isPresented: $deletionFailed) {
             Button("OK", role: .cancel) {}
+        }
+        .alert("Couldn’t Sign Tweaks", isPresented: Binding(
+            get: { signingFailure != nil },
+            set: { if !$0 { signingFailure = nil } }
+        ), presenting: signingFailure) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { result in
+            switch result {
+            case .busy:
+                Text("LiveContainer is already updating tweaks. Try again when it finishes.")
+            case .unavailable:
+                Text("A LiveContainer signing certificate is required.")
+            default:
+                Text("LiveContainer could not sign the libraries in this folder.")
+            }
         }
         .sheet(item: $nameEditor) { edit in
             TweakNameView(edit: edit) { name in
@@ -174,6 +205,16 @@ struct TweaksView: View {
         }
     }
 
+    private func sign() {
+        signing = true
+        Task {
+            let result = await actions.signTweaks(in: path)
+            signing = false
+            reload()
+            if result != .signed { signingFailure = result }
+        }
+    }
+
     private func image(for kind: HostTweakItem.Kind) -> String {
         switch kind {
         case .folder: "folder.fill"
@@ -187,5 +228,6 @@ struct TweaksView: View {
         items = actions.tweaks(in: path)
         canDelete = items != nil && actions.canDeleteTweaks
         canImport = items != nil && actions.canImportTweaks
+        canSign = items != nil && actions.canSignTweaks
     }
 }
