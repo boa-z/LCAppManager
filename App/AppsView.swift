@@ -28,6 +28,8 @@ struct AppsView: View {
     @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
+    @State private var launchInProgress = false
+    @State private var launchError: String?
     @State private var failedCopyLaunchURL = false
     @State private var homeScreenRequest: HomeScreenRequest?
     @State private var showsIconStyle = false
@@ -207,7 +209,11 @@ struct AppsView: View {
         .alert("Couldn’t Open App", isPresented: $failedSwitch) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("LiveContainer could not switch to this copy. Refresh the list or check for another app with the same install folder.")
+            if let launchError {
+                Text(verbatim: launchError)
+            } else {
+                Text("LiveContainer could not open this copy. Refresh the list or check for another app with the same install folder.")
+            }
         }
         .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
             Button("OK", role: .cancel) {}
@@ -383,14 +389,14 @@ struct AppsView: View {
                    app.bundleIdentifier != Bundle.main.bundleIdentifier,
                    HostActionClient().canSwitchGuest {
                     Button {
-                        failedSwitch = !HostActionClient().switchGuest(to: app, container: selectedContainer(for: app))
+                        run(app)
                     } label: {
                         Image(systemName: "play.fill")
                             .frame(width: 28, height: 28)
                     }
                     .buttonStyle(.borderedProminent)
                     .clipShape(Circle())
-                    .disabled(installFraction != nil)
+                    .disabled(installFraction != nil || launchInProgress)
                     .accessibilityLabel("Run \(app.name)")
                     .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
@@ -585,6 +591,20 @@ struct AppsView: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    @MainActor
+    private func run(_ app: LCManagedApp) {
+        guard !launchInProgress else { return }
+        launchInProgress = true
+        let container = selectedContainer(for: app)
+        Task {
+            defer { launchInProgress = false }
+            if case .refused(let error) = await HostActionClient().launchGuest(app, container: container) {
+                launchError = error
+                failedSwitch = true
+            }
+        }
     }
 
     private func selectedContainer(for app: LCManagedApp) -> LCAppContainer? {

@@ -1,0 +1,370 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index b264e71..f05dfbd 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -43,6 +43,12 @@ + (BOOL)choose:(NSString *)identifier;
+ + (BOOL)discardReview;
+ @end
+ 
++@protocol LCMMultitaskLaunch
+++ (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
++                  shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
++                validate:(BOOL (^)(void))validate completion:(void (^)(NSDictionary *))completion;
++@end
++
+ extern char **environ;
+ static int (*appMain)(int, char**, char**);
+ NSUserDefaults *lcUserDefaults;
+@@ -148,6 +154,50 @@ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+ 
+++(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
++    if (!completion) return;
++    if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
++        ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        completion(@{@"state": @"failed"});
++        return;
++    }
++    if (@available(iOS 16.0, *)) {
++        if ([lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++            if (!LCMGuestSwitchURL(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme)) {
++                completion(@{@"state": @"failed"});
++                return;
++            }
++            NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++            BOOL shared = [request[@"scope"] isEqual:@"shared"];
++            NSURL *root = shared ? LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer")
++                                 : LCMApplicationsRoot(lcmHostHome, @"Documents");
++            NSString *directory = request[@"directory"];
++            NSURL *bundle = [root URLByAppendingPathComponent:directory isDirectory:YES];
++            NSURL *documents = [[NSURL fileURLWithPath:lcmHostHome isDirectory:YES]
++                                URLByAppendingPathComponent:@"Documents" isDirectory:YES];
++            Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
++            if (!launcher) {
++                NSString *path = [lcMainBundle.privateFrameworksPath
++                    stringByAppendingPathComponent:@"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
++                if (path && dlopen(path.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL)) {
++                    launcher = NSClassFromString(@"LCManagerMultitask");
++                }
++            }
++            if (bundle && launcher) {
++                [launcher launchWithBundle:bundle directory:directory container:request[@"container"] shared:shared
++                    hostDocuments:documents defaultMultitask:[lcUserDefaults boolForKey:@"LCLaunchInMultitaskMode"]
++                    validate:^BOOL{
++                        return !lcmActiveInstallID && LCMGuestLaunchURL(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, NO) != nil;
++                    } completion:completion];
++                return;
++            }
++            completion(@{@"state": @"failed"});
++            return;
++        }
++    }
++    completion(@{@"state": @"classic"});
++}
++
+ +(NSURL *)lcManagerCopyLaunchURLV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+diff --git a/LiveContainerSwiftUI/Models/LCAppModel.swift b/LiveContainerSwiftUI/Models/LCAppModel.swift
+index 7f2cd71..daaf0c6 100644
+--- a/LiveContainerSwiftUI/Models/LCAppModel.swift
++++ b/LiveContainerSwiftUI/Models/LCAppModel.swift
+@@ -414,7 +414,7 @@ class LCAppModel: ObservableObject, Hashable {
+         try await signApp(force: true)
+     }
+     
+-    func signApp(force: Bool = false) async throws {
++    func signApp(force: Bool = false, appTweakRoot: URL? = nil, globalTweakRoot: URL? = nil) async throws {
+         var signError : String? = nil
+         var signSuccess = false
+         defer {
+@@ -452,7 +452,9 @@ class LCAppModel: ObservableObject, Hashable {
+         }
+         
+         let tweakFolderUrl : URL
+-        if(appInfo.isShared) {
++        if let appTweakRoot {
++            tweakFolderUrl = appTweakRoot.appendingPathComponent(tweakFolder)
++        } else if(appInfo.isShared) {
+             tweakFolderUrl = LCPath.lcGroupTweakPath.appendingPathComponent(tweakFolder)
+         } else {
+             tweakFolderUrl = LCPath.tweakPath.appendingPathComponent(tweakFolder)
+@@ -464,7 +466,7 @@ class LCAppModel: ObservableObject, Hashable {
+         }
+         
+         // sign global tweak
+-        try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: force) { p in
++        try await LCUtils.signTweaks(tweakFolderUrl: globalTweakRoot ?? LCPath.tweakPath, force: force) { p in
+             Task{ await MainActor.run {
+                 self.isSigningInProgress = true
+             }}
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+index f50347e..9626d42 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+@@ -77,22 +77,25 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUI
+     
+     NSExtensionItem *item = [NSExtensionItem new];
+     NSMutableArray<NSData *> *bookmarks = [NSMutableArray array];
++    const char *home = getenv("LC_HOME_PATH");
++    NSString *hostHome = home ? [NSString stringWithUTF8String:home] : NSHomeDirectory();
++    NSUserDefaults *hostDefaults = NSUserDefaults.lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
+     NSMutableDictionary *userInfo = @{
+         @"hostUrlScheme": NSUserDefaults.lcAppUrlScheme,
+         @"selected": _bundleId,
+         @"selectedContainer": _dataUUID,
+         @"bookmarks": bookmarks,
+-        @"lcHomePath": NSHomeDirectory(),
++        @"lcHomePath": hostHome,
+     }.mutableCopy;
+     
+-    NSString* launchAppUrlScheme = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
+-    [NSUserDefaults.lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
++    NSString* launchAppUrlScheme = [hostDefaults stringForKey:@"launchAppUrlScheme"];
++    [hostDefaults removeObjectForKey:@"launchAppUrlScheme"];
+     if(launchAppUrlScheme) {
+         [userInfo setValue:launchAppUrlScheme forKey:@"launchAppUrlScheme"];
+     }
+     
+-    NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
+-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
++    NSURL *docURL = [[NSURL fileURLWithPath:hostHome isDirectory:YES] URLByAppendingPathComponent:@"Documents" isDirectory:YES];
++    if ([hostDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+         if (!LCAddMultitaskBookmark(bookmarks, docURL, @"LiveProcess could not access LiveContainer’s Documents folder.", &error)) {
+             [delegate appSceneVC:self didInitializeWithError:error];
+             return self;
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+index 039218e..f3672cd 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+@@ -1,6 +1,8 @@
+ #import "FoundationPrivate.h"
+ #import "AppSceneViewController.h"
+ 
++@class LCAppInfo;
++
+ API_AVAILABLE(ios(16.0))
+ @interface DecoratedAppSceneViewController : UIViewController<AppSceneViewControllerDelegate>
+ @property(nonatomic) AppSceneViewController* appSceneVC;
+@@ -13,6 +15,8 @@ API_AVAILABLE(ios(16.0))
+ @property(nonatomic) BOOL isMaximized;
+ @property(nonatomic) CGFloat scaleRatio;
+ - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
++- (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
++                      dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo;
+ - (void)minimizeWindow;
+ - (void)minimizeWindowPiP;
+ - (void)unminimizeWindowPiP;
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+index 4619674..f77ee6d 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+@@ -19,6 +19,11 @@ @interface DecoratedAppSceneViewController()
+ 
+ @implementation DecoratedAppSceneViewController
+ - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC {
++    return [self initWindowName:windowName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:nil];
++}
++
++- (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
++                      dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo {
+     self = [super initWithNibName:nil bundle:nil];
+     self.view = [[UIStackView alloc] initWithFrame:self.view.frame];
+     [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
+@@ -31,7 +36,11 @@ - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleI
+     self.title = windowName;
+     [self setupDecoratedView];
+     
+-    [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view];
++    if (appInfo) {
++        [MultitaskDockManager.shared addRunningAppWithInfo:appInfo appUUID:dataUUID view:self.view];
++    } else {
++        [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view];
++    }
+     
+     NSArray *menuItems = @[
+         [UIAction actionWithTitle:@"lc.multitask.copyPid".loc image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction * _Nonnull action) {
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.h b/LiveContainerSwiftUI/Utilities/LCUtils.h
+index 59da474..4132de6 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.h
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.h
+@@ -24,12 +24,19 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
+ @property(readonly) NSString* buildVersion;
+ @end
+ 
++@class LCAppInfo;
++
+ @interface LCUtils : NSObject
+ 
+ + (void)validateJITLessSetupWithCompletionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+ + (NSURL *)archiveIPAWithBundleName:(NSString*)newBundleName includingExtraInfoDict:(NSDictionary *)extraInfoDict error:(NSError **)error;
+ + (NSData *)certificateData;
+ + (void)launchMultitaskGuestApp:(NSString *)displayName completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler API_AVAILABLE(ios(16.0));
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler
++    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:completion:))
++    NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:)) API_AVAILABLE(ios(16.0));
+ 
+ 
+ + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index 091eb7f..dd69428 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -42,13 +42,17 @@ + (void)setCertificatePassword:(NSString *)certPassword {
+ #pragma mark Multitasking
+ + (NSString *)liveProcessBundleIdentifier {
+     // first check if we have LiveProcess extension in our own bundle
+-    NSBundle *liveProcessBundle = [NSBundle bundleWithPath:[NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"]];
++    NSBundle *hostBundle = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
++    NSString *path = [hostBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"];
++    NSBundle *liveProcessBundle = path ? [NSBundle bundleWithPath:path] : nil;
+     if(liveProcessBundle) {
+         return liveProcessBundle.bundleIdentifier;
+     }
+     
+     // in LC2, attempt to guess LC1's LiveProcess extension
+-    NSString *bundleID = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:LCSharedUtils.teamIdentifier]
++    NSString *teamIdentifier = LCSharedUtils.teamIdentifier;
++    if (!teamIdentifier.length) return nil;
++    NSString *bundleID = [[@"com.kdt.livecontainer" stringByAppendingPathExtension:teamIdentifier]
+                           stringByAppendingPathExtension:@"LiveProcess"];
+     if([NSExtension extensionWithIdentifier:bundleID error:nil]) {
+         return bundleID;
+@@ -81,15 +85,36 @@ + (void)launchMultitaskGuestApp:(NSString *)displayName completionHandler:(void
+             }
+         }
+         
+-        UIViewController *rootVC = ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject).keyWindow.rootViewController;
+-        DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC];
+-        // Wire PID callback
+-        launcherView.pidAvailableHandler = completionHandler;
+-        launcherView.view.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+-        launcherView.view.center = rootVC.view.center;
++        [self launchVirtualMultitaskGuestApp:displayName bundleId:bundleId dataUUID:dataUUID
++                                    appInfo:nil completionHandler:completionHandler];
+     });
+ }
+ 
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
++    UIViewController *rootVC = nil;
++    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
++        if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:UIWindowScene.class]) {
++            rootVC = ((UIWindowScene *)scene).keyWindow.rootViewController;
++            if (rootVC) break;
++        }
++    }
++    if (!rootVC || !bundleId.length || !dataUUID.length) {
++        NSError *error = [NSError errorWithDomain:@"LiveProcess" code:4 userInfo:@{
++            NSLocalizedDescriptionKey: @"LiveProcess needs an active window, app, and data container."
++        }];
++        if (completionHandler) completionHandler(nil, error);
++        return;
++    }
++    DecoratedAppSceneViewController *launcher = [[DecoratedAppSceneViewController alloc]
++        initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:appInfo];
++    launcher.pidAvailableHandler = completionHandler;
++    launcher.view.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin |
++                                    UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
++    launcher.view.center = rootVC.view.center;
++}
++
+ #pragma mark Code signing
+ 
+ 
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+new file mode 100644
+index 0000000..883cab4
+--- /dev/null
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -0,0 +1,86 @@
++import UIKit
++
++@available(iOS 16.0, *)
++@MainActor
++@objc(LCManagerMultitask)
++final class LCManagerMultitask: NSObject {
++    private static var launchInProgress = false
++
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:validate:completion:)
++    static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
++                       hostDocuments: URL, defaultMultitask: Bool, validate: @escaping () -> Bool,
++                       completion: @escaping (NSDictionary) -> Void) {
++        guard !launchInProgress else {
++            completion(["state": "failed", "message": "LiveContainer is already starting an app."])
++            return
++        }
++        guard let app = LCAppInfo(bundlePath: bundle.path), !app.isLocked, !app.isHidden else {
++            completion(["state": "failed"])
++            return
++        }
++        app.relativeBundlePath = directory
++        app.isShared = shared
++        if let container = requestedContainer ?? app.dataUUID,
++           app.containers.contains(where: { $0.folderName == container }),
++           MultitaskManager.isUsing(container: container),
++           MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: container) {
++            completion(["state": "opened"])
++            return
++        }
++        let prefersMultitask = app.multitaskSpecified == .yes ||
++            (app.multitaskSpecified == .default && defaultMultitask)
++        guard prefersMultitask, app.defaultClassicMode == 0 else {
++            completion(["state": "classic"])
++            return
++        }
++        guard let container = requestedContainer ?? app.dataUUID,
++              app.containers.contains(where: { $0.folderName == container }) else {
++            completion(["state": "failed", "message": "Select a data container for this app."])
++            return
++        }
++        if LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) != nil {
++            completion(["state": "classic"])
++            return
++        }
++        #if !targetEnvironment(simulator)
++        if app.isJITNeeded || app.is32bit {
++            completion(["state": "classic"])
++            return
++        }
++        #endif
++        if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes,
++           LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode") == 1 {
++            completion(["state": "classic"])
++            return
++        }
++        guard LCUtils.liveProcessBundleIdentifier() != nil else {
++            completion(["state": "failed", "message": "LiveProcess extension not found. Reinstall LiveContainer with Keep Extensions."])
++            return
++        }
++        launchInProgress = true
++        Task { @MainActor in
++            defer { launchInProgress = false }
++            let globalTweaks = hostDocuments.appendingPathComponent("Tweaks", isDirectory: true)
++            let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
++                .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
++            do {
++                try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks)
++                guard validate(), LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
++                    completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
++                    return
++                }
++                let pid = try await LCUtils.launchVirtualMultitaskGuestApp(
++                    app.displayName(), bundleId: directory, dataUUID: container, appInfo: app)
++                guard let pid, pid.intValue > 0 else {
++                    completion(["state": "failed"])
++                    return
++                }
++                app.lastLaunched = Date()
++                app.save()
++                completion(["state": "opened"])
++            } catch {
++                completion(["state": "failed", "message": error.localizedDescription])
++            }
++        }
++    }
++}

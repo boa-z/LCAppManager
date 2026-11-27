@@ -247,6 +247,35 @@ public struct HostActionClient: Sendable {
         request(launchFields(for: app, container: container), using: "lcSwitchManagerGuestV1:")
     }
 
+    public enum GuestLaunchResult: Sendable {
+        case opened
+        case refused(String?)
+    }
+
+    @MainActor
+    public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil) async -> GuestLaunchResult {
+        #if os(iOS)
+        if let (method, selector) = bridgeMethod(named: "lcManagerLaunchMultitaskV1:completion:",
+                                                 resultType: "v", argumentTypes: ["@", "@?"]),
+           let data = try? JSONSerialization.data(withJSONObject: launchFields(for: app, container: container)) {
+            typealias Completion = @convention(block) (NSDictionary) -> Void
+            typealias Launch = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void
+            let launch = unsafeBitCast(method_getImplementation(method), to: Launch.self)
+            let response: [String: String] = await withCheckedContinuation { continuation in
+                launch(UserDefaults.self, selector, data as NSData) { reply in
+                    continuation.resume(returning: reply as? [String: String] ?? [:])
+                }
+            }
+            switch response["state"] {
+            case "opened": return .opened
+            case "classic": break
+            default: return .refused(response["message"])
+            }
+        }
+        #endif
+        return switchGuest(to: app, container: container) ? .opened : .refused(nil)
+    }
+
     public func launchURL(for app: LCManagedApp, container: LCAppContainer? = nil) -> URL? {
         invoke(launchFields(for: app, container: container), using: "lcManagerCopyLaunchURLV1:") as? URL
     }
@@ -432,18 +461,20 @@ public struct HostActionClient: Sendable {
     }
 
     #if os(iOS)
-    private func bridgeMethod(named name: String) -> (Method, Selector)? {
+    private func bridgeMethod(named name: String, resultType: String = "@",
+                              argumentTypes: [String] = ["@"]) -> (Method, Selector)? {
         let selector = NSSelectorFromString(name)
         guard let method = class_getClassMethod(UserDefaults.self, selector),
-              method_getNumberOfArguments(method) == 3 else { return nil }
-        let result: UnsafeMutablePointer<CChar>? = method_copyReturnType(method)
-        let argument: UnsafeMutablePointer<CChar>? = method_copyArgumentType(method, 2)
-        defer {
-            free(result)
-            free(argument)
+              method_getNumberOfArguments(method) == argumentTypes.count + 2 else { return nil }
+        let result = method_copyReturnType(method)
+        defer { free(result) }
+        guard String(cString: result) == resultType else { return nil }
+        for (index, type) in argumentTypes.enumerated() {
+            let argument: UnsafeMutablePointer<CChar>? = method_copyArgumentType(method, UInt32(index + 2))
+            guard let argument else { return nil }
+            defer { free(argument) }
+            guard String(cString: argument) == type else { return nil }
         }
-        guard let result, let argument,
-              String(cString: result) == "@", String(cString: argument) == "@" else { return nil }
         return (method, selector)
     }
     #endif
