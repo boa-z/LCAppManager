@@ -1,7 +1,6 @@
 import LCManagerKit
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 struct AppsView: View {
     let repository: AppRepository
@@ -12,6 +11,7 @@ struct AppsView: View {
     @State private var showsHost = false
     @State private var showsInstall = false
     @State private var showsFilePicker = false
+    @State private var pickedArchive: URL?
     @State private var isStagingInstall = false
     @State private var installFraction: Double?
     @State private var installArchiveName = ""
@@ -151,12 +151,10 @@ struct AppsView: View {
         .sheet(isPresented: $showsInstall) {
             InstallURLView()
         }
-        .fileImporter(isPresented: $showsFilePicker, allowedContentTypes: Self.installArchiveTypes) { result in
-            switch result {
-            case .success(let url):
-                stageArchive(url)
-            case .failure:
-                localInstallFailed = true
+        .sheet(isPresented: $showsFilePicker, onDismiss: stagePickedArchive) {
+            IPAFilePicker { url in
+                pickedArchive = url
+                showsFilePicker = false
             }
         }
         .alert("Install IPA?", isPresented: $localInstallReady) {
@@ -203,10 +201,10 @@ struct AppsView: View {
         }
     }
 
-    private static let installArchiveTypes = ["ipa", "tipa"].compactMap { UTType(filenameExtension: $0) }
-
     @MainActor
-    private func stageArchive(_ url: URL) {
+    private func stagePickedArchive() {
+        guard let url = pickedArchive else { return }
+        pickedArchive = nil
         isStagingInstall = true
         installError = nil
         installArchiveName = url.lastPathComponent
