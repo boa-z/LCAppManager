@@ -37,6 +37,7 @@ cp "$integration/LCIPAInstaller.swift" "$output/LiveContainerSwiftUI/Utilities/"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/launch-preferences.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/multitask-bookmarks.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/manager-multitask.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/manager-native-window.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'LCManagerApproval(' "$output/LiveContainerSwiftUI/Views/LCTabView.swift"

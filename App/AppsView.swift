@@ -30,6 +30,7 @@ struct AppsView: View {
     @State private var failedSwitch = false
     @State private var launchInProgress = false
     @State private var launchError: String?
+    @Environment(\.openNativeGuestWindow) private var openNativeGuestWindow
     @State private var failedCopyLaunchURL = false
     @State private var homeScreenRequest: HomeScreenRequest?
     @State private var showsIconStyle = false
@@ -600,9 +601,15 @@ struct AppsView: View {
         let container = selectedContainer(for: app)
         Task {
             defer { launchInProgress = false }
-            if case .refused(let error) = await HostActionClient().launchGuest(app, container: container) {
+            switch await HostActionClient().launchGuest(app, container: container,
+                                                        supportsNativeWindows: openNativeGuestWindow != nil) {
+            case .nativeWindow(let ticket):
+                openNativeGuestWindow?(ticket)
+            case .refused(let error):
                 launchError = error
                 failedSwitch = true
+            case .opened:
+                break
             }
         }
     }

@@ -2,6 +2,7 @@ import Foundation
 
 #if os(iOS)
 import ObjectiveC
+import UIKit
 #endif
 
 public struct HostActionClient: Sendable {
@@ -249,15 +250,19 @@ public struct HostActionClient: Sendable {
 
     public enum GuestLaunchResult: Sendable {
         case opened
+        case nativeWindow(String)
         case refused(String?)
     }
 
     @MainActor
-    public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil) async -> GuestLaunchResult {
+    public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
+                            supportsNativeWindows: Bool = false) async -> GuestLaunchResult {
         #if os(iOS)
+        var fields: [String: Any] = launchFields(for: app, container: container)
+        fields["nativeWindow"] = supportsNativeWindows
         if let (method, selector) = bridgeMethod(named: "lcManagerLaunchMultitaskV1:completion:",
                                                  resultType: "v", argumentTypes: ["@", "@?"]),
-           let data = try? JSONSerialization.data(withJSONObject: launchFields(for: app, container: container)) {
+           let data = try? JSONSerialization.data(withJSONObject: fields) {
             typealias Completion = @convention(block) (NSDictionary) -> Void
             typealias Launch = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void
             let launch = unsafeBitCast(method_getImplementation(method), to: Launch.self)
@@ -269,12 +274,36 @@ public struct HostActionClient: Sendable {
             switch response["state"] {
             case "opened": return .opened
             case "classic": break
+            case "native":
+                if supportsNativeWindows, let ticket = response["ticket"], UUID(uuidString: ticket) != nil {
+                    return .nativeWindow(ticket)
+                }
+                return .refused(nil)
             default: return .refused(response["message"])
             }
         }
         #endif
         return switchGuest(to: app, container: container) ? .opened : .refused(nil)
     }
+
+    #if os(iOS)
+    @MainActor
+    public func mountNativeWindow(_ ticket: String, status: @escaping (String) -> Void) -> UIViewController? {
+        guard let (method, selector) = bridgeMethod(named: "lcManagerMountNativeWindowV1:status:",
+                                                    argumentTypes: ["@", "@?"]) else { return nil }
+        typealias Status = @convention(block) (NSString) -> Void
+        typealias Mount = @convention(c) (AnyClass, Selector, NSString, @escaping Status) -> Unmanaged<UIViewController>?
+        let mount = unsafeBitCast(method_getImplementation(method), to: Mount.self)
+        return mount(UserDefaults.self, selector, ticket as NSString) { status($0 as String) }?.takeUnretainedValue()
+    }
+
+    @MainActor
+    public func releaseNativeWindow(_ ticket: String) {
+        guard let (method, selector) = bridgeMethod(named: "lcManagerReleaseNativeWindowV1:", resultType: "v") else { return }
+        typealias Release = @convention(c) (AnyClass, Selector, NSString) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Release.self)(UserDefaults.self, selector, ticket as NSString)
+    }
+    #endif
 
     public func launchURL(for app: LCManagedApp, container: LCAppContainer? = nil) -> URL? {
         invoke(launchFields(for: app, container: container), using: "lcManagerCopyLaunchURLV1:") as? URL

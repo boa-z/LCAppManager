@@ -16,40 +16,55 @@ struct LCAppManagerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            TabView(selection: $tab) {
-                let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
-                SourcesView(repository: AppRepository(host: LiveContainerHostClient())) { url in
-                    isDemo = false
-                    sourceInstallURL = url
-                    tab = .apps
-                }
-                    .tabItem { Label("Sources", systemImage: "books.vertical") }
-                    .tag(Tab.sources)
-
-                AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL) {
-                    isDemo.toggle()
-                }
-                .id(isDemo)
-                .tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }
-                .tag(Tab.apps)
-
-                if HostActionClient().canManageTweaks != false {
-                    NavigationView {
-                        TweaksView(path: [], title: "Tweaks")
-                    }
-                    .navigationViewStyle(.stack)
-                    .tabItem { Label("Tweaks", systemImage: "wrench.and.screwdriver") }
-                    .tag(Tab.tweaks)
-                }
-
-                SettingsView(host: host) {
-                    isDemo.toggle()
-                }
-                .id(isDemo)
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-                .tag(Tab.settings)
+        WindowGroup(id: "manager") {
+            if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes {
+                NativeGuestWindowActions(content: tabs)
+            } else {
+                tabs
             }
+        }
+        if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes {
+            WindowGroup(id: NativeGuestWindow.sceneID, for: String.self) { $ticket in
+                if let ticket {
+                    NativeGuestWindow(ticket: ticket)
+                }
+            }
+        }
+    }
+
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
+            SourcesView(repository: AppRepository(host: LiveContainerHostClient())) { url in
+                isDemo = false
+                sourceInstallURL = url
+                tab = .apps
+            }
+            .tabItem { Label("Sources", systemImage: "books.vertical") }
+            .tag(Tab.sources)
+
+            AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL) {
+                isDemo.toggle()
+            }
+            .id(isDemo)
+            .tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }
+            .tag(Tab.apps)
+
+            if HostActionClient().canManageTweaks != false {
+                NavigationView {
+                    TweaksView(path: [], title: "Tweaks")
+                }
+                .navigationViewStyle(.stack)
+                .tabItem { Label("Tweaks", systemImage: "wrench.and.screwdriver") }
+                .tag(Tab.tweaks)
+            }
+
+            SettingsView(host: host) {
+                isDemo.toggle()
+            }
+            .id(isDemo)
+            .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+            .tag(Tab.settings)
         }
     }
 }
