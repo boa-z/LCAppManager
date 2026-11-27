@@ -1,0 +1,29 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index d9707f1..c1a7826 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -508,6 +508,24 @@ +(NSDictionary *)lcManagerUninstallV1:(NSData *)request {
+     }
+ }
+ 
+++(NSDictionary *)lcManagerDataCleanupV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        return nil;
++    }
++    @synchronized (lcUserDefaults) {
++        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, YES, ^BOOL(NSString *folder) {
++            return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
++                [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++        }, ^BOOL(NSString *folder) {
++            return [LCSharedUtils removeKeychainItemsForContainer:folder];
++        });
++    }
++}
++
+ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return @NO;

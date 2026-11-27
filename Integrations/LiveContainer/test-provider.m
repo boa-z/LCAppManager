@@ -954,6 +954,65 @@ static void TestTweakImport(NSUserDefaults *defaults, NSURL *home) {
     }
 }
 
+static void TestBulkCleanup(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
+    NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
+    NSURL *apps = [home URLByAppendingPathComponent:@"Documents/Applications" isDirectory:YES];
+    NSURL *shared = [group URLByAppendingPathComponent:@"LiveContainer/Applications" isDirectory:YES];
+    NSURL *data = [home URLByAppendingPathComponent:@"Documents/Data/Application" isDirectory:YES];
+    NSFileManager *files = NSFileManager.defaultManager;
+    MakeApp(apps, @"Protected", @{@"isHidden": @YES, @"LCDataUUID": @"HiddenData"});
+    MakeApp(shared, @"Shared", @{@"LCContainers": @[@{@"folderName": @"SharedData"}]});
+    for (NSString *name in @[@"HiddenData", @"SharedData", @"ActiveData", @"Orphan", @".lcm-removed-old"]) {
+        Check([files createDirectoryAtURL:[data URLByAppendingPathComponent:name] withIntermediateDirectories:YES
+                                attributes:nil error:NULL], @"Could not create cleanup data");
+    }
+    Check([files createSymbolicLinkAtURL:[data URLByAppendingPathComponent:@"Alias"]
+                      withDestinationURL:home error:NULL], @"Could not create cleanup symlink");
+    NSMutableArray *cleared = [NSMutableArray array];
+    NSDictionary *(^run)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *fields, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        return LCMCleanupUnusedRequest(request, home.path, group.path, primary, ^BOOL(NSString *name) {
+            return [name isEqual:@"ActiveData"];
+        }, ^BOOL(NSString *name) {
+            [cleared addObject:name];
+            return NO;
+        });
+    };
+    NSDictionary *review = @{@"operation": @"review"};
+    Check(run(review, NO) == nil, @"Secondary instance reviewed private data");
+    NSDictionary *preview = run(review, YES);
+    Check([preview[@"count"] isEqual:@1] && preview.count == 2 &&
+          [preview[@"ticket"] isKindOfClass:NSString.class], @"Review exposed protected data or the wrong count");
+    NSDictionary *confirmation = @{@"operation": @"clean", @"ticket": preview[@"ticket"]};
+    MakeApp(apps, @"Moved", @{@"LCDataUUID": @"Orphan"});
+    Check(run(confirmation, YES) == nil && cleared.count == 0, @"Stale cleanup removed newly bound data");
+    NSURL *moved = [apps URLByAppendingPathComponent:@"Moved.app"];
+    Check([files removeItemAtURL:moved error:NULL], @"Could not reset stale cleanup fixture");
+    MakeApp(apps, @"Invalid", @{@"LCContainers": @[@{}]});
+    Check(run(review, YES) == nil, @"Review accepted malformed container bindings");
+    Check([files removeItemAtURL:[apps URLByAppendingPathComponent:@"Invalid.app"] error:NULL],
+          @"Could not reset invalid cleanup fixture");
+    MakeApp(apps, @"Invalid\\Directory", nil);
+    Check(run(review, YES) == nil &&
+          [files removeItemAtURL:[apps URLByAppendingPathComponent:@"Invalid\\Directory.app"] error:NULL],
+          @"Review ignored an unrecognized application directory");
+    preview = run(review, YES);
+    Check([preview[@"count"] isEqual:@1], @"Expected one orphan after removing fixture binding");
+    confirmation = @{@"operation": @"clean", @"ticket": preview[@"ticket"]};
+    NSDictionary *result = run(confirmation, YES);
+    Check([result[@"removed"] isEqual:@1] && [result[@"incomplete"] isEqual:@YES] &&
+          [cleared isEqual:@[@"Orphan"]] && run(confirmation, YES) == nil,
+          @"Cleanup did not report Keychain failure or accepted ticket reuse");
+    NSURL *orphan = [data URLByAppendingPathComponent:@"Orphan"];
+    Check(![files fileExistsAtPath:orphan.path], @"Cleanup left the reviewed data folder");
+    for (NSString *name in @[@"HiddenData", @"SharedData", @"ActiveData", @"Alias", @".lcm-removed-old"]) {
+        Check([files fileExistsAtPath:[data URLByAppendingPathComponent:name].path], @"Cleanup touched a protected folder");
+    }
+    Check([files createDirectoryAtURL:orphan withIntermediateDirectories:NO attributes:nil error:NULL],
+          @"Could not restore orphan for UI fixture");
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -1207,6 +1266,7 @@ int main(int argc, char *argv[]) {
         TestUninstall(privateRoot, sharedRoot, home, group);
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
+        TestBulkCleanup(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

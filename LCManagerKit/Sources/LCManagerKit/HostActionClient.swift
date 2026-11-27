@@ -8,6 +8,36 @@ import UIKit
 public struct HostActionClient: Sendable {
     public init() {}
 
+    public var canCleanUnusedData: Bool {
+        (invoke(["operation": "capabilities"], using: "lcManagerDataCleanupV1:") as? [String: Bool])?["cleanup"] == true
+    }
+
+    public struct UnusedDataReview: Sendable {
+        public let count: Int
+        fileprivate let ticket: String?
+    }
+
+    public struct UnusedDataCleanup: Sendable {
+        public let removed: Int
+        public let incomplete: Bool
+    }
+
+    public func reviewUnusedData() -> UnusedDataReview? {
+        guard let reply = invoke(["operation": "review"], using: "lcManagerDataCleanupV1:") as? [String: Any],
+              let count = reply["count"] as? Int, (0...8192).contains(count) else { return nil }
+        let ticket = reply["ticket"] as? String
+        guard count == 0 || ticket.flatMap(UUID.init(uuidString:)) != nil else { return nil }
+        return UnusedDataReview(count: count, ticket: ticket)
+    }
+
+    public func cleanUnusedData(_ review: UnusedDataReview) -> UnusedDataCleanup? {
+        guard review.count > 0, let ticket = review.ticket,
+              let reply = invoke(["operation": "clean", "ticket": ticket], using: "lcManagerDataCleanupV1:") as? [String: Any],
+              let removed = reply["removed"] as? Int, (0...review.count).contains(removed),
+              let incomplete = reply["incomplete"] as? Bool else { return nil }
+        return UnusedDataCleanup(removed: removed, incomplete: incomplete)
+    }
+
     public var isAvailable: Bool {
         #if os(iOS)
         bridgeMethod(named: "lcQueueManagerRequestV1:") != nil

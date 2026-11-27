@@ -97,7 +97,7 @@ static BOOL LCMUninstallApp(int root, int app, NSDictionary *request, NSString *
     return removed;
 }
 
-static NSDictionary *LCMUninstallRequest(NSData *data, NSString *hostHome, NSString *hostGroup,
+static inline NSDictionary *LCMUninstallRequest(NSData *data, NSString *hostHome, NSString *hostGroup,
                                          BOOL (^inUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
     if (![data isKindOfClass:NSData.class] || data.length > 65536 || !inUse || !clearKeychain) {
         return nil;
@@ -125,5 +125,139 @@ static NSDictionary *LCMUninstallRequest(NSData *data, NSString *hostHome, NSStr
         }
         close(root);
         return removed ? @{@"cleanupPending": @(cleanupPending)} : nil;
+    }
+}
+
+static NSArray *LCMUnusedContainerIdentity(int root, NSString *name) {
+    struct stat attributes;
+    int result = name ? fstatat(root, name.fileSystemRepresentation, &attributes, AT_SYMLINK_NOFOLLOW)
+                      : fstat(root, &attributes);
+    if (result != 0 || !S_ISDIR(attributes.st_mode)) {
+        return nil;
+    }
+    return @[@(attributes.st_dev), @(attributes.st_ino), @(attributes.st_birthtimespec.tv_sec),
+             @(attributes.st_birthtimespec.tv_nsec)];
+}
+
+static BOOL LCMSharedApplicationsAbsent(NSString *hostGroup) {
+    if (!hostGroup.length) {
+        return YES;
+    }
+    if (![hostGroup isAbsolutePath]) {
+        return NO;
+    }
+    NSURL *url = [[NSURL fileURLWithPath:hostGroup isDirectory:YES] URLByResolvingSymlinksInPath];
+    for (NSString *component in @[@"LiveContainer", @"Applications"]) {
+        url = [url URLByAppendingPathComponent:component isDirectory:YES];
+        struct stat attributes;
+        if (lstat(url.path.fileSystemRepresentation, &attributes) != 0) {
+            return errno == ENOENT;
+        }
+        if (!S_ISDIR(attributes.st_mode)) {
+            return NO;
+        }
+    }
+    return NO;
+}
+
+static NSDictionary *LCMUnusedContainerSnapshot(int root, NSString *home, NSString *group,
+                                                 BOOL (^inUse)(NSString *)) {
+    NSMutableSet *references = [NSMutableSet set];
+    NSURL *privateRoot = LCMApplicationsRoot(home, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(group, @"LiveContainer");
+    if (!privateRoot || !LCMCollectContainerReferencesWithValidation(privateRoot, nil, references, YES) ||
+        (sharedRoot ? ![privateRoot.path isEqual:sharedRoot.path] &&
+                  !LCMCollectContainerReferencesWithValidation(sharedRoot, nil, references, YES)
+                : !LCMSharedApplicationsAbsent(group))) {
+        return nil;
+    }
+    NSArray *names = LCMDirectoryNames(root);
+    if (!names) {
+        return nil;
+    }
+    NSMutableDictionary *snapshot = [NSMutableDictionary dictionary];
+    for (NSString *name in names) {
+        if ([name hasPrefix:@"."] || [references containsObject:LCMContainerReferenceKey(name)] || inUse(name)) {
+            continue;
+        }
+        NSArray *identity = LCMUnusedContainerIdentity(root, name);
+        if (identity) {
+            snapshot[name] = identity;
+        }
+    }
+    return snapshot;
+}
+
+static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
+                                              BOOL (^inUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
+    if (!primary || !inUse || !clearKeychain || ![data isKindOfClass:NSData.class] || data.length > 1024) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    id operation = request[@"operation"];
+    if ([operation isEqual:@"capabilities"]) {
+        return @{@"cleanup": @YES};
+    }
+    BOOL review = [operation isEqual:@"review"];
+    if (!review && ![operation isEqual:@"clean"]) {
+        return nil;
+    }
+    static NSString *ticket;
+    static NSDictionary *reviewed;
+    static NSTimeInterval expiration;
+    @synchronized (NSUserDefaults.class) {
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        if (!review && (!ticket || ![ticket isEqual:request[@"ticket"]] || now >= expiration)) {
+            return nil;
+        }
+        NSDictionary *expected = reviewed;
+        ticket = nil;
+        reviewed = nil;
+        int root = LCMOpenDataRoot(home, nil, @"private", NO);
+        if (root < 0) {
+            return review && errno == ENOENT ? @{@"count": @0} : nil;
+        }
+        NSDictionary *snapshot = LCMUnusedContainerSnapshot(root, home, group, inUse);
+        if (review) {
+            close(root);
+            if (!snapshot) {
+                return nil;
+            }
+            if (!snapshot.count) {
+                return @{@"count": @0};
+            }
+            ticket = NSUUID.UUID.UUIDString;
+            reviewed = snapshot;
+            expiration = now + 300;
+            return @{@"count": @(snapshot.count), @"ticket": ticket};
+        }
+        if (![snapshot isEqual:expected]) {
+            close(root);
+            return nil;
+        }
+        NSUInteger removed = 0;
+        BOOL incomplete = NO;
+        for (NSString *name in snapshot) {
+            int folder = openat(root, name.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+            NSArray *identity = folder >= 0 ? LCMUnusedContainerIdentity(folder, nil) : nil;
+            BOOL cleanupPending = NO;
+            BOOL moved = [identity isEqual:snapshot[name]] && !inUse(name) &&
+                LCMRemoveOpenedDirectory(root, folder, name, &cleanupPending);
+            if (folder >= 0) {
+                close(folder);
+            }
+            if (moved) {
+                removed++;
+                BOOL cleared = clearKeychain(name);
+                incomplete = incomplete || cleanupPending || !cleared;
+            } else {
+                incomplete = YES;
+            }
+        }
+        close(root);
+        return @{@"removed": @(removed), @"incomplete": @(incomplete)};
     }
 }

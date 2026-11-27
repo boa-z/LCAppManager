@@ -451,6 +451,40 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testUnusedDataCleanupRequiresConfirmation() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let data = URL(fileURLWithPath: fixture).appendingPathComponent("Bulk/Home/Documents/Data/Application")
+        let orphan = data.appendingPathComponent("Orphan")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan.path))
+        defer { try? FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: false) }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let cleanup = app.buttons["Clean Up Unused Data Folders"]
+        let review = app.alerts["Clean Up Unused Data Folders"]
+        cleanup.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5), app.debugDescription)
+        review.buttons["Cancel"].tap()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: orphan.path))
+
+        cleanup.tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5), app.debugDescription)
+        review.buttons["Delete"].tap()
+        let completion = app.alerts["Cleanup Complete"]
+        XCTAssertTrue(completion.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("HiddenData").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("SharedData").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("ActiveData").path))
+    }
+
+    @MainActor
     func testTweakSigningShowsProgressAndFailure() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

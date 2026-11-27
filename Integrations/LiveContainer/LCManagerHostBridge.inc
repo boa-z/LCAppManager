@@ -561,7 +561,7 @@ static inline NSURL *LCMDataFolderRequest(NSData *data, NSString *hostHome) {
     }
 }
 
-static NSArray *LCMDirectoryNames(int directory) {
+static NSArray *LCMDirectoryNamesWithValidation(int directory, BOOL strictApps) {
     int duplicate = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (duplicate < 0) {
         return nil;
@@ -580,21 +580,30 @@ static NSArray *LCMDirectoryNames(int directory) {
             closedir(stream);
             return complete ? names : nil;
         }
-        NSString *name = LCMContainerFolder([NSString stringWithUTF8String:entry->d_name]);
+        NSString *decoded = [NSString stringWithUTF8String:entry->d_name];
+        NSString *name = LCMContainerFolder(decoded);
         if (name) {
             [names addObject:name];
+        } else if (strictApps && (!decoded || LCMIsAppDirectory(decoded))) {
+            closedir(stream);
+            return nil;
         }
     }
     closedir(stream);
     return nil;
 }
 
-static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NSMutableSet *references) {
+static NSArray *LCMDirectoryNames(int directory) {
+    return LCMDirectoryNamesWithValidation(directory, NO);
+}
+
+static BOOL LCMCollectContainerReferencesWithValidation(NSURL *root, NSString *excludedApp,
+                                                        NSMutableSet *references, BOOL strict) {
     int directory = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0) {
         return NO;
     }
-    NSArray *names = LCMDirectoryNames(directory);
+    NSArray *names = LCMDirectoryNamesWithValidation(directory, strict);
     BOOL complete = names != nil;
     for (NSString *name in names) {
         if (!LCMIsAppDirectory(name) || [name isEqual:excludedApp]) {
@@ -603,6 +612,10 @@ static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NS
         const char *entry = name.fileSystemRepresentation;
         struct stat attributes;
         if (fstatat(directory, entry, &attributes, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISDIR(attributes.st_mode)) {
+            if (strict && S_ISLNK(attributes.st_mode)) {
+                complete = NO;
+                break;
+            }
             continue;
         }
         int app = openat(directory, entry, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
@@ -621,6 +634,10 @@ static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NS
             break;
         }
         NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
+        if (strict && metadata[@"LCDataUUID"] && !defaultID) {
+            complete = NO;
+            break;
+        }
         if (defaultID) {
             [references addObject:LCMContainerReferenceKey(defaultID)];
         }
@@ -628,11 +645,21 @@ static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NS
             NSString *identity = [record isKindOfClass:NSDictionary.class] ? LCMContainerFolder(record[@"folderName"]) : nil;
             if (identity) {
                 [references addObject:LCMContainerReferenceKey(identity)];
+            } else if (strict) {
+                complete = NO;
+                break;
             }
+        }
+        if (!complete) {
+            break;
         }
     }
     close(directory);
     return complete;
+}
+
+static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NSMutableSet *references) {
+    return LCMCollectContainerReferencesWithValidation(root, excludedApp, references, NO);
 }
 
 static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHome, NSString *hostGroup,

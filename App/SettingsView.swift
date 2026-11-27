@@ -7,6 +7,7 @@ struct SettingsView: View {
     let switchMode: () -> Void
     @State private var hostInfo: HostInfo?
     @State private var hasMultitaskSettings = false
+    @State private var hasDataManagement = false
     @State private var showsDiagnostics = false
     @State private var failed = false
     private let actions = HostActionClient()
@@ -55,6 +56,13 @@ struct SettingsView: View {
                         Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
                     }
                 }
+                if hasDataManagement {
+                    Section {
+                        NavigationLink("Data Management") {
+                            DataManagementView()
+                        }
+                    }
+                }
                 Section {
                     Button {
                         showsDiagnostics = true
@@ -79,6 +87,7 @@ struct SettingsView: View {
             }
             .task {
                 hasMultitaskSettings = actions.multitaskSettings() != nil
+                hasDataManagement = actions.canCleanUnusedData
                 hostInfo = await host.hostInfo()
             }
         }
