@@ -6,17 +6,18 @@ struct LCManagerApproval: ViewModifier {
     let showError: (String) -> Void
     @EnvironmentObject private var model: SharedModel
     @State private var request: PendingRequest?
+    @State private var approvedRequest: PendingRequest?
 
     func body(content: Content) -> some View {
         content
             .task { request = PendingRequest.take() }
-            .sheet(item: $request) { pending in
+            .sheet(item: $request, onDismiss: installOrLaunchApprovedRequest) { pending in
                 VStack(alignment: .leading, spacing: 16) {
                     Text(pending.title).font(.title2.bold())
                     Text(pending.summary)
                     Button("Continue in LiveContainer") {
+                        approvedRequest = pending
                         request = nil
-                        approve(pending)
                     }
                     .buttonStyle(.borderedProminent)
                     Button("Cancel", role: .cancel) {
@@ -27,6 +28,12 @@ struct LCManagerApproval: ViewModifier {
                 .padding()
                 .interactiveDismissDisabled(pending.hasStagedArchive)
             }
+    }
+
+    private func installOrLaunchApprovedRequest() {
+        guard let pending = approvedRequest else { return }
+        approvedRequest = nil
+        approve(pending)
     }
 
     private func approve(_ pending: PendingRequest) {
