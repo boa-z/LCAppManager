@@ -1,3 +1,5 @@
+import Foundation
+
 public struct LCManagedApp: Identifiable, Hashable, Sendable {
     public let id: LCAppID
     public let name: String
@@ -8,10 +10,13 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
     public let remark: String?
     public let needsJIT: Bool
     public let is32Bit: Bool
+    public let lastLaunched: Date?
+    public let installationDate: Date?
 
     public init(id: LCAppID, name: String, bundleIdentifier: String, version: String,
                 containers: [LCAppContainer] = [], defaultContainerID: String? = nil,
-                remark: String? = nil, needsJIT: Bool = false, is32Bit: Bool = false) {
+                remark: String? = nil, needsJIT: Bool = false, is32Bit: Bool = false,
+                lastLaunched: Date? = nil, installationDate: Date? = nil) {
         self.id = id
         self.name = name
         self.bundleIdentifier = bundleIdentifier
@@ -21,5 +26,7 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
         self.remark = remark
         self.needsJIT = needsJIT
         self.is32Bit = is32Bit
+        self.lastLaunched = lastLaunched
+        self.installationDate = installationDate
     }
 }

@@ -141,6 +141,12 @@ static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *
             entry[key] = @([value boolValue]);
         }
     }
+    for (NSString *key in @[@"lastLaunched", @"installationDate"]) {
+        id value = metadata[key];
+        if ([value isKindOfClass:NSDate.class]) {
+            entry[key] = @([value timeIntervalSince1970]);
+        }
+    }
     if (manifest) {
         *manifest = info;
     }

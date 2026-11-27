@@ -10,9 +10,25 @@ struct AppsView: View {
     @State private var isRefreshing = false
     @State private var showsHost = false
     @State private var showsInstall = false
+    @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var chosenContainers: [LCAppID: String] = [:]
-    @AppStorage("apps-sort-ascending") private var sortsAscending = true
+    @AppStorage("apps-sort-mode") private var savedSortMode: String?
+    @AppStorage("apps-sort-custom") private var savedCustomOrder = Data()
+
+    private var sortMode: AppSortOrder {
+        if let savedSortMode, let mode = AppSortOrder(rawValue: savedSortMode) {
+            return mode
+        }
+        if let ascending = UserDefaults.standard.object(forKey: "apps-sort-ascending") as? Bool {
+            return ascending ? .alphabetical : .reverseAlphabetical
+        }
+        return .defaultOrder
+    }
+
+    private var customOrder: [String] {
+        (try? JSONDecoder().decode([String].self, from: savedCustomOrder)) ?? []
+    }
 
     var body: some View {
         if #available(iOS 16, *) {
@@ -80,9 +96,18 @@ struct AppsView: View {
                 .disabled(snapshot == nil)
                 .accessibilityIdentifier("host-diagnostics")
                 Menu {
-                    Picker("Sort by", selection: $sortsAscending) {
-                        Text("Name (A–Z)").tag(true)
-                        Text("Name (Z–A)").tag(false)
+                    Picker("Sort by", selection: Binding(get: { sortMode }, set: { mode in
+                        savedSortMode = mode.rawValue
+                        if mode == .custom { showsCustomSort = true }
+                    })) {
+                        ForEach(AppSortOrder.allCases, id: \.self) { mode in
+                            Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                        }
+                    }
+                    if sortMode == .custom {
+                        Button { showsCustomSort = true } label: {
+                            Label("Manage Custom Sort", systemImage: "slider.horizontal.3")
+                        }
                     }
                 } label: {
                     Label("Sort by", systemImage: "line.3.horizontal.decrease.circle")
@@ -102,13 +127,18 @@ struct AppsView: View {
         .sheet(isPresented: $showsInstall) {
             InstallURLView()
         }
+        .sheet(isPresented: $showsCustomSort) {
+            CustomAppSortView(apps: sortMode.sort(snapshot?.apps ?? [], customOrder: customOrder)) { apps in
+                if let data = try? JSONEncoder().encode(apps.map(AppSortOrder.customIdentifier(for:))) {
+                    savedCustomOrder = data
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
-        let apps = AppRepository.filter(snapshot.apps, query: query).sorted {
-            $0.name.localizedStandardCompare($1.name) == (sortsAscending ? .orderedAscending : .orderedDescending)
-        }
+        let apps = sortMode.sort(AppRepository.filter(snapshot.apps, query: query), customOrder: customOrder)
         if apps.isEmpty {
             Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
                 .foregroundStyle(.secondary)

@@ -16,11 +16,15 @@ struct VisibleAppCatalog: Decodable {
         let remark: String?
         let isJITNeeded: Bool?
         let is32bit: Bool?
+        let lastLaunched: Date?
+        let installationDate: Date?
     }
 
     static func decode(_ data: Data) throws(HostError) -> [LCManagedApp] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
         guard data.count <= maximumBytes,
-              let catalog = try? JSONDecoder().decode(Self.self, from: data),
+              let catalog = try? decoder.decode(Self.self, from: data),
               catalog.version == 1 else { throw .visibilityUnavailable }
         var identities: Set<LCAppID> = []
         var apps: [LCManagedApp] = []
@@ -43,11 +47,10 @@ struct VisibleAppCatalog: Decodable {
                 id: id, name: entry.name, bundleIdentifier: entry.bundleIdentifier, version: entry.version,
                 containers: containers, defaultContainerID: entry.defaultContainerID.flatMap {
                     containerIDs.contains($0) ? $0 : nil
-                }, remark: entry.remark, needsJIT: entry.isJITNeeded ?? false, is32Bit: entry.is32bit ?? false
+                }, remark: entry.remark, needsJIT: entry.isJITNeeded ?? false, is32Bit: entry.is32bit ?? false,
+                lastLaunched: entry.lastLaunched, installationDate: entry.installationDate
             ))
         }
-        return apps.sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+        return apps
     }
 }

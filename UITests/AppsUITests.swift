@@ -2,6 +2,42 @@ import XCTest
 
 final class AppsUITests: XCTestCase {
     @MainActor
+    func testCustomAppSortCanBeResetAndSaved() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Demo mode · Sample data"].waitForExistence(timeout: 10))
+
+        let sort = app.navigationBars["My Apps"].buttons["Sort by"]
+        sort.tap()
+        let manage = app.buttons["Manage Custom Sort"]
+        if manage.exists {
+            manage.tap()
+        } else {
+            let custom = app.buttons["Custom Sort"].firstMatch
+            if !custom.exists {
+                app.buttons.matching(identifier: "Sort by").allElementsBoundByIndex.last?.tap()
+            }
+            XCTAssertTrue(custom.waitForExistence(timeout: 5))
+            custom.tap()
+        }
+
+        let editor = app.navigationBars["Custom Sort"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["2.4 · example.atlas"].exists)
+        XCTAssertTrue(app.staticTexts["2.3 · example.atlas"].exists)
+        app.buttons["Reset"].tap()
+        editor.buttons["Done"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(sort.waitForExistence(timeout: 10))
+        sort.tap()
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testBulkSourceReviewRequiresConfirmation() {
         let app = XCUIApplication()
         app.launch()

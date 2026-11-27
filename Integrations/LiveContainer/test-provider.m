@@ -326,7 +326,10 @@ int main(int argc, char *argv[]) {
         NSURL *group = [base URLByAppendingPathComponent:@"Group" isDirectory:YES];
         NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents/Applications" isDirectory:YES];
         NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer/Applications" isDirectory:YES];
-        MakeApp(privateRoot, @"Reader", @{@"LCPatchRevision": @6});
+        NSDate *lastLaunched = [NSDate dateWithTimeIntervalSince1970:1700000100];
+        NSDate *installationDate = [NSDate dateWithTimeIntervalSince1970:1700000000];
+        MakeApp(privateRoot, @"Reader", @{@"LCPatchRevision": @6, @"lastLaunched": lastLaunched,
+                                         @"installationDate": installationDate});
         MakeApp(sharedRoot, @"Reader", @{@"LCPatchRevision": @6, @"isLocked": @NO, @"isHidden": @NO});
         MakeApp(privateRoot, @"Hidden", @{@"LCPatchRevision": @6, @"isHidden": @YES});
         MakeApp(sharedRoot, @"Locked", @{@"LCPatchRevision": @6, @"isLocked": @YES});
@@ -343,6 +346,12 @@ int main(int argc, char *argv[]) {
         Check([catalog[@"version"] isEqual:@1] && entries.count == 2, @"Unexpected catalog schema or count");
         for (NSDictionary *entry in entries) {
             Check([entry[@"directory"] isEqual:@"Reader.app"], @"Unexpected entry exported");
+            if ([entry[@"scope"] isEqual:@"private"]) {
+                Check([entry[@"lastLaunched"] isEqual:@1700000100] &&
+                      [entry[@"installationDate"] isEqual:@1700000000], @"Native dates were not exported");
+            } else {
+                Check(!entry[@"lastLaunched"] && !entry[@"installationDate"], @"Missing dates must stay absent");
+            }
         }
         Check([[NSSet setWithArray:[entries valueForKey:@"scope"]] isEqual:[NSSet setWithArray:@[@"private", @"shared"]]],
               @"Wrong scopes exported");

@@ -26,6 +26,12 @@ struct AppDetailView: View {
                 DetailField(label: "Version", value: app.version)
                 DetailField(label: "Storage", value: app.id.scope.rawValue)
                 DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
+                if let lastLaunched = app.lastLaunched {
+                    DetailField(label: "Last Launched", value: lastLaunched.formatted())
+                }
+                if let installationDate = app.installationDate {
+                    DetailField(label: "Installation Date", value: installationDate.formatted())
+                }
                 if canEdit {
                     TextField("Remark", text: $remark)
                         .accessibilityIdentifier("app-remark")
