@@ -73,6 +73,11 @@ struct ProtectedAppsView: View {
                             if actions.canLaunchProtectedApps {
                                 launchControls(for: app)
                             }
+                            if actions.canEditProtectedLaunchPreferences {
+                                NavigationLink("Launch Settings") {
+                                    AppLaunchSettingsView(app: app, canEdit: true)
+                                }
+                            }
                             if app.isHidden {
                                 Button("Unhide App") { change(.unhide, app: app) }
                             } else {

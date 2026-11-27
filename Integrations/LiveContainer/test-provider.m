@@ -40,7 +40,7 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
                                         @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
         [fields addEntriesFromDictionary:overrides];
         NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
-        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, primary);
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, primary, NO);
         return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
     };
     NSDictionary *save = @{@"operation": @"save", @"preferences": edited, @"expected": baseline};
@@ -61,6 +61,24 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
           !request(@{@"directory": @"Hidden Policy.app"}, YES) &&
           !request(@{@"bundleIdentifier": @"wrong.app"}, YES),
           @"Invalid launch setting writes or protected reads were accepted");
+    NSDictionary *(^protectedRequest)(NSDictionary *) = ^NSDictionary *(NSDictionary *overrides) {
+        NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Hidden Policy.app",
+            @"bundleIdentifier": @"test.reader", @"operation": @"read",
+            @"expectedHidden": @YES, @"expectedLocked": @NO} mutableCopy];
+        [fields addEntriesFromDictionary:overrides];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, YES, YES);
+        return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+    };
+    Check([protectedRequest(@{}) isEqual:baseline] && !protectedRequest(@{@"expectedLocked": @YES}) &&
+          !protectedRequest(@{@"directory": @"Launch Policy.app"}) &&
+          [protectedRequest(save) isEqual:edited] && !protectedRequest(save),
+          @"Protected settings failed to save or accepted the wrong copy, flags or snapshot");
+    NSDictionary *hidden = [NSDictionary dictionaryWithContentsOfURL:
+                            [privateRoot URLByAppendingPathComponent:@"Hidden Policy.app/LCAppInfo.plist"]];
+    Check([hidden[@"isHidden"] isEqual:@YES] && !hidden[@"isLocked"] &&
+          [hidden[@"MultitaskSpecified"] isEqual:@2] && !request(@{@"directory": @"Hidden Policy.app"}, YES),
+          @"Protected edit changed visibility or made the app available to the public settings provider");
 }
 
 static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSURL *active) {

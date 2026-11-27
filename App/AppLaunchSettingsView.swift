@@ -56,22 +56,32 @@ struct AppLaunchSettingsView: View {
         }
     }
 
+    @MainActor
     private func load() async {
         let app = app
-        let preferences = await Task.detached { HostActionClient().launchPreferences(for: app) }.value
+        let preferences = if app.isLocked || app.isHidden {
+            HostActionClient().protectedLaunchPreferences(for: app)
+        } else {
+            await Task.detached { HostActionClient().launchPreferences(for: app) }.value
+        }
         saved = preferences
         draft = preferences
         busy = false
     }
 
+    @MainActor
     private func save() {
         guard let draft, let saved else { return }
         busy = true
         let app = app
         Task {
-            let result = await Task.detached {
-                HostActionClient().saveLaunchPreferences(draft, expected: saved, for: app)
-            }.value
+            let result = if app.isLocked || app.isHidden {
+                HostActionClient().protectedLaunchPreferences(for: app, preferences: draft, expected: saved)
+            } else {
+                await Task.detached {
+                    HostActionClient().saveLaunchPreferences(draft, expected: saved, for: app)
+                }.value
+            }
             if let result {
                 self.saved = result
                 self.draft = result

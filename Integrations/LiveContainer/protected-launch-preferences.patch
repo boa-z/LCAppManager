@@ -1,0 +1,60 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index cf01e97..aa78ca0 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -84,7 +84,7 @@ + (void)releaseTicket:(NSString *)ticket;
+ bool isSideStore = false;
+ bool sideStoreExist = false;
+ 
+-static BOOL LCMCanLaunchProtectedGuest(void) {
++static BOOL LCMHasProtectionSession(void) {
+     return lcmProtectionAuthorized && !lcmActiveInstallID &&
+            [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] &&
+            UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+@@ -189,10 +189,18 @@ +(NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
+     }
+     @synchronized (lcUserDefaults) {
+         return lcmActiveInstallID ? nil : LCMLaunchPreferencesRequest(
+-            request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
++            request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], NO);
+     }
+ }
+ 
+++(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
++    if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        !LCMHasProtectionSession()) {
++        return nil;
++    }
++    return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath, YES, YES);
++}
++
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+@@ -287,7 +295,7 @@ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+ 
+ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+     if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+-        !LCMCanLaunchProtectedGuest()) {
++        !LCMHasProtectionSession()) {
+         return @NO;
+     }
+     NSURL *url = LCMGuestLaunchURLWithProtection(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, YES);
+@@ -311,7 +319,7 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+             }
+             BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
+             NSUInteger protectionGeneration = lcmProtectionGeneration;
+-            if ((protectedLaunch && !LCMCanLaunchProtectedGuest()) ||
++            if ((protectedLaunch && !LCMHasProtectionSession()) ||
+                 !LCMGuestLaunchURLWithProtection(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, protectedLaunch)) {
+                 completion(@{@"state": @"failed"});
+                 return;
+@@ -338,7 +346,7 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+                     authorizedProtection:protectedLaunch
+                     validate:^BOOL(NSString *container) {
+-                        if (lcmActiveInstallID || (protectedLaunch && (!LCMCanLaunchProtectedGuest() ||
++                        if (lcmActiveInstallID || (protectedLaunch && (!LCMHasProtectionSession() ||
+                             protectionGeneration != lcmProtectionGeneration))) return NO;
+                         NSMutableDictionary *target = [request mutableCopy];
+                         target[@"container"] = container;

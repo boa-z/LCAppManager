@@ -1,7 +1,10 @@
 #include "LCManagerHostBridge.inc"
+#include "LCManagerLaunchPreferences.inc"
 #include "LCManagerWorkspace.inc"
 #include "LCManagerProtection.inc"
 #include <stdlib.h>
+
+static BOOL fixtureProtectionSession;
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
@@ -55,7 +58,7 @@
 
 + (NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
-    if (!path) {
+    if (!path || !fixtureProtectionSession) {
         return @NO;
     }
     NSString *root = [NSString stringWithUTF8String:path];
@@ -126,8 +129,19 @@
         return;
     }
     NSString *root = [NSString stringWithUTF8String:path];
-    completion(LCMProtectedAppsRequest(request, YES, [root stringByAppendingPathComponent:@"Home"],
+    fixtureProtectionSession = ![request[@"operation"] isEqual:@"close"];
+    completion(LCMProtectedAppsRequest(request, fixtureProtectionSession, [root stringByAppendingPathComponent:@"Home"],
                                       [root stringByAppendingPathComponent:@"Group"], nil));
+}
+
++ (NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path || !fixtureProtectionSession) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return LCMLaunchPreferencesRequest(request, [root stringByAppendingPathComponent:@"Home"],
+                                       [root stringByAppendingPathComponent:@"Group"], YES, YES);
 }
 
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {

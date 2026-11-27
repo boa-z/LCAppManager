@@ -179,6 +179,14 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canEditProtectedLaunchPreferences: Bool {
+        #if os(iOS)
+        canManageProtectedApps && bridgeMethod(named: "lcManagerProtectedLaunchPreferencesV1:") != nil
+        #else
+        false
+        #endif
+    }
+
     public func launchPreferences(for app: LCManagedApp) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"
@@ -194,8 +202,23 @@ public struct HostActionClient: Sendable {
         return readLaunchPreferences(fields)
     }
 
-    private func readLaunchPreferences(_ fields: [String: Any]) -> HostLaunchPreferences? {
-        guard let data = invoke(fields, using: "lcManagerLaunchPreferencesV1:") as? Data, data.count <= 1024 else {
+    @MainActor
+    public func protectedLaunchPreferences(for app: LCManagedApp,
+                                           preferences: HostLaunchPreferences? = nil,
+                                           expected: HostLaunchPreferences? = nil) -> HostLaunchPreferences? {
+        guard app.isHidden || app.isLocked, (preferences == nil) == (expected == nil) else { return nil }
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = preferences == nil ? "read" : "save"
+        fields["preferences"] = preferences?.bridgeValues
+        fields["expected"] = expected?.bridgeValues
+        fields["expectedHidden"] = app.isHidden
+        fields["expectedLocked"] = app.isLocked
+        return readLaunchPreferences(fields, using: "lcManagerProtectedLaunchPreferencesV1:")
+    }
+
+    private func readLaunchPreferences(_ fields: [String: Any],
+                                       using selector: String = "lcManagerLaunchPreferencesV1:") -> HostLaunchPreferences? {
+        guard let data = invoke(fields, using: selector) as? Data, data.count <= 1024 else {
             return nil
         }
         return try? JSONDecoder().decode(HostLaunchPreferences.self, from: data)

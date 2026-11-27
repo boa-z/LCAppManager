@@ -17,7 +17,8 @@ static BOOL LCMValidLaunchChoice(id value) {
            ([value isEqual:@0] || [value isEqual:@1] || [value isEqual:@2]);
 }
 
-static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary) {
+static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
+                                           BOOL protectedSession) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -36,9 +37,11 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
             return nil;
         }
         NSDictionary *original = LCMReadPlist(descriptor, "LCAppInfo.plist");
-        NSDictionary *entry = LCMAppEntry(descriptor, request[@"directory"], request[@"scope"], NULL);
+        NSDictionary *entry = LCMAppEntryWithProtection(descriptor, request[@"directory"], request[@"scope"], NULL,
+                                                        protectedSession);
         NSDictionary *result = nil;
         if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
+            (!protectedSession || LCMMatchesProtectedLaunch(entry, request)) &&
             [original isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
             NSDictionary *current = LCMLaunchPreferences(original);
             id next = request[@"preferences"];

@@ -38,6 +38,28 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "bundle-name" })?.value, "Launch & Read.app")
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
         XCTAssertFalse(card.exists)
+
+        let settings = app.buttons["Launch Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
+        settings.tap()
+        let helperProcesses = app.switches["Allow Helper Processes"]
+        XCTAssertTrue(helperProcesses.waitForExistence(timeout: 5), app.debugDescription)
+        helperProcesses.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let save = app.buttons["Save Launch Settings"]
+        XCTAssertTrue(save.isEnabled, app.debugDescription)
+        save.tap()
+        let metadataURL = URL(fileURLWithPath: fixture)
+            .appendingPathComponent("Home/Documents/Applications/Launch & Read.app/LCAppInfo.plist")
+        let metadata = NSPredicate { _, _ in
+            guard let data = try? Data(contentsOf: metadataURL),
+                  let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            else { return false }
+            return values["helperProcessesSupport"] as? Bool == true &&
+                values["isHidden"] as? Bool == true && values["isLocked"] as? Bool == true
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: metadata, object: nil)],
+                                      timeout: 5), .completed)
+        app.navigationBars["Launch Settings"].buttons.firstMatch.tap()
         let unhide = app.buttons["Unhide App"].firstMatch
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
         unhide.tap()
