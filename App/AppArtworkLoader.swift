@@ -17,17 +17,22 @@ struct AppArtworkLoader<Content: View>: View {
 
     var body: some View {
         content(image, options.dynamicColors ? tint : nil)
-            .task(id: "\(app.version)-\(app.installationDate?.timeIntervalSince1970 ?? 0)-\(dark)") {
+            .task(id: "\(app.version)-\(app.installationDate?.timeIntervalSince1970 ?? 0)-\(app.isLocked)-\(app.isHidden)-\(dark)") {
                 await loadArtwork(dark: dark)
             }
     }
 
+    @MainActor
     private func loadArtwork(dark: Bool) async {
         image = nil
         tint = nil
-        let data = await Task.detached(priority: .utility) { [app] in
+        let data = if app.isHidden {
             HostActionClient().icon(for: app, dark: dark)
-        }.value
+        } else {
+            await Task.detached(priority: .utility) { [app] in
+                HostActionClient().icon(for: app, dark: dark)
+            }.value
+        }
         guard !Task.isCancelled, let data, let thumbnail = Self.thumbnail(data) else { return }
         image = UIImage(cgImage: thumbnail)
         tint = Self.artworkTint(thumbnail)

@@ -274,8 +274,10 @@ static BOOL LCMAppBundleMatches(int descriptor, NSURL *url) {
 
 typedef NSData *(^LCMAppArtworkRenderer)(NSURL *bundle, BOOL dark);
 
-static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup,
-                                 LCMAppArtworkRenderer render) {
+static BOOL LCMMatchesProtectedLaunch(NSDictionary *entry, NSDictionary *request);
+
+static NSData *LCMAppIconRequestWithProtection(NSData *data, NSString *hostHome, NSString *hostGroup,
+                                               LCMAppArtworkRenderer render, BOOL protectedIcon, BOOL allowHidden) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -290,10 +292,12 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
     NSString *directory = request[@"directory"];
     NSString *scope = request[@"scope"];
     NSDictionary *manifest = nil;
-    NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, &manifest);
+    NSDictionary *entry = LCMAppEntryWithProtection(descriptor, directory, scope, &manifest, protectedIcon);
     NSData *icon = nil;
     @try {
-        if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
+        if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+            (protectedIcon && (!LCMMatchesProtectedLaunch(entry, request) ||
+                               (!allowHidden && [entry[@"isHidden"] boolValue])))) {
             return nil;
         }
         BOOL dark = [request[@"appearance"] isEqual:@"dark"];
@@ -308,7 +312,7 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
             icon = render(bundle, dark);
             NSDictionary *currentManifest = nil;
             if (!LCMAppBundleMatches(descriptor, bundle) ||
-                ![entry isEqual:LCMAppEntry(descriptor, directory, scope, &currentManifest)] ||
+                ![entry isEqual:LCMAppEntryWithProtection(descriptor, directory, scope, &currentManifest, protectedIcon)] ||
                 ![manifest isEqual:currentManifest]) {
                 return nil;
             }
@@ -316,10 +320,15 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
         if (!icon.length || icon.length > 1000000) {
             icon = LCMFallbackAppArtwork(descriptor, manifest);
         }
-        return [entry isEqual:LCMAppEntry(descriptor, directory, scope, NULL)] ? icon : nil;
+        return [entry isEqual:LCMAppEntryWithProtection(descriptor, directory, scope, NULL, protectedIcon)] ? icon : nil;
     } @finally {
         close(descriptor);
     }
+}
+
+static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup,
+                                 LCMAppArtworkRenderer render) {
+    return LCMAppIconRequestWithProtection(data, hostHome, hostGroup, render, NO, NO);
 }
 
 static BOOL LCMWriteMetadata(int directory, const char *name, NSDictionary *original, NSDictionary *updated) {

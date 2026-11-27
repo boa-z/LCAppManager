@@ -110,6 +110,17 @@ static BOOL fixtureProtectionSession;
                             [root stringByAppendingPathComponent:@"Group"], nil);
 }
 
++ (NSData *)lcManagerProtectedAppIconV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return LCMAppIconRequestWithProtection(request, [root stringByAppendingPathComponent:@"Home"],
+                                           [root stringByAppendingPathComponent:@"Group"], nil, YES,
+                                           NSThread.isMainThread && fixtureProtectionSession);
+}
+
 + (NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
     if (!path) {

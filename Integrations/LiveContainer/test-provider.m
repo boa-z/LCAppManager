@@ -230,6 +230,18 @@ static void TestArtworkRenderer(NSURL *home, NSURL *group, NSData *icon) {
           !request(@"Locked.app", @"shared", @"dark", renderer) &&
           !request(@"Alias.app", @"private", @"dark", renderer) && calls == 1,
           @"A protected or symlinked app reached the renderer");
+    NSData *(^protectedIcon)(NSString *, NSString *, BOOL, BOOL, BOOL) =
+        ^NSData *(NSString *directory, NSString *scope, BOOL hidden, BOOL locked, BOOL authenticated) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"directory": directory, @"scope": scope,
+            @"bundleIdentifier": @"test.reader", @"appearance": @"light",
+            @"expectedHidden": @(hidden), @"expectedLocked": @(locked)} options:0 error:NULL];
+        return LCMAppIconRequestWithProtection(data, home.path, group.path, nil, YES, authenticated);
+    };
+    Check([protectedIcon(@"Locked.app", @"shared", NO, YES, NO) isEqual:icon] &&
+          !protectedIcon(@"Hidden.app", @"private", YES, NO, NO) &&
+          !protectedIcon(@"Hidden.app", @"private", NO, YES, YES) &&
+          [protectedIcon(@"Hidden.app", @"private", YES, NO, YES) isEqual:icon],
+          @"Protected artwork failed authorization or visibility revalidation");
     NSURL *manifestURL = [home URLByAppendingPathComponent:@"Documents/Applications/Reader.app/Info.plist"];
     NSData *original = [NSData dataWithContentsOfURL:manifestURL];
     Check(!request(@"Reader.app", @"private", @"dark", ^NSData *(NSURL *bundle, BOOL dark) {
@@ -596,6 +608,11 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
             dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, primary, group.path);
         return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     };
+    NSDictionary *(^lockedPresentation)(void) = ^NSDictionary *{
+        NSData *data = LCMWorkspaceRequest([@"{\"operation\":\"lockedAppPresentation\"}"
+            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, YES, group.path);
+        return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    };
     NSDictionary *baseline = presentation(YES);
     Check([baseline[@"placeholderCount"] isKindOfClass:NSNumber.class] && !presentation(NO),
           @"Hidden app presentation returned an invalid count or allowed a secondary host");
@@ -614,6 +631,13 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
           @"Anonymous presentation did not return only the new hidden count");
     [shared setBool:YES forKey:@"LCStrictHiding"];
     Check([presentation(YES) isEqual:@{}], @"Strict hiding disclosed a placeholder count");
+    NSDictionary *locked = lockedPresentation();
+    Check([locked[@"version"] isEqual:@1] && [locked[@"apps"] count] > 0, @"Strict hiding removed the locked-only cards");
+    for (NSDictionary *preview in locked[@"apps"]) {
+        Check([preview[@"isLocked"] isEqual:@YES] && [preview[@"isHidden"] isEqual:@NO] &&
+              !preview[@"containers"] && !preview[@"defaultContainerID"],
+              @"Locked preview disclosed a hidden copy or a private data container");
+    }
     [shared setBool:NO forKey:@"LCStrictHiding"];
     NSData *catalog = request(@"list", NO, NO, YES);
     NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];

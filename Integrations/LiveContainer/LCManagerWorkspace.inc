@@ -192,11 +192,12 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     if ([operation isEqual:@"capabilities"]) {
         return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"managesProtection": @(primary)});
     }
-    if ([operation isEqual:@"hiddenAppPresentation"]) {
-        if (!primary || !shared) {
+    BOOL hiddenPresentation = [operation isEqual:@"hiddenAppPresentation"];
+    if (hiddenPresentation || [operation isEqual:@"lockedAppPresentation"]) {
+        if (!primary || (hiddenPresentation && !shared)) {
             return nil;
         }
-        if ([shared boolForKey:@"LCStrictHiding"]) {
+        if (hiddenPresentation && [shared boolForKey:@"LCStrictHiding"]) {
             return LCMWorkspaceJSON(@{});
         }
         NSData *catalog = LCMAppCatalog(home, group, YES);
@@ -205,12 +206,18 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         }
         NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];
         NSUInteger count = 0;
+        NSMutableArray *locked = [NSMutableArray array];
         for (NSDictionary *app in response[@"apps"]) {
             if ([app[@"isHidden"] boolValue]) {
                 count++;
+            } else if (!hiddenPresentation && [app[@"isLocked"] boolValue]) {
+                NSMutableDictionary *preview = [app mutableCopy];
+                [preview removeObjectsForKeys:@[@"containers", @"defaultContainerID"]];
+                [locked addObject:preview];
             }
         }
-        return LCMWorkspaceJSON(@{@"placeholderCount": @(count)});
+        return hiddenPresentation ? LCMWorkspaceJSON(@{@"placeholderCount": @(count)})
+                                  : LCMWorkspaceJSON(@{@"version": @1, @"apps": locked});
     }
     if (!primary) {
         return nil;

@@ -156,12 +156,15 @@ public struct HostActionClient: Sendable {
     }
 
     public func icon(for app: LCManagedApp, dark: Bool) -> Data? {
-        guard let data = invoke([
-            "scope": app.id.scope == .private ? "private" : "shared",
-            "directory": app.id.relativeBundleDirectory,
-            "bundleIdentifier": app.bundleIdentifier,
-            "appearance": dark ? "dark" : "light"
-        ], using: "lcManagerAppIconV1:") as? Data, data.count <= 1_000_000 else {
+        let protectedIcon = app.isHidden || app.isLocked
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["appearance"] = dark ? "dark" : "light"
+        if protectedIcon {
+            fields["expectedHidden"] = app.isHidden
+            fields["expectedLocked"] = app.isLocked
+        }
+        let selector = protectedIcon ? "lcManagerProtectedAppIconV1:" : "lcManagerAppIconV1:"
+        guard let data = invoke(fields, using: selector) as? Data, data.count <= 1_000_000 else {
             return nil
         }
         return data
@@ -310,6 +313,13 @@ public struct HostActionClient: Sendable {
             return nil
         }
         return max(0, presentation["placeholderCount"] ?? 0)
+    }
+
+    public func lockedAppPreviews() -> [LCManagedApp]? {
+        guard let data = invoke(["operation": "lockedAppPresentation"], using: "lcManagerWorkspaceV1:") as? Data,
+              let apps = try? VisibleAppCatalog.decode(data, protectedOnly: true),
+              apps.allSatisfy({ !$0.isHidden && $0.isLocked && $0.containers.isEmpty }) else { return nil }
+        return apps
     }
 
     public func multitaskSettings() -> HostMultitaskSettings? {

@@ -2,6 +2,40 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testLockedCardStaysVisibleAndRunsTheSelectedCopy() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        let record = URL(fileURLWithPath: fixture).appendingPathComponent("protected-launch.txt")
+        if FileManager.default.fileExists(atPath: record.path) { try FileManager.default.removeItem(at: record) }
+        app.launch()
+
+        let card = app.staticTexts["app-Private-Launch & Read.app"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        card.press(forDuration: 1)
+        app.buttons["Lock App"].firstMatch.tap()
+        let play = app.buttons["run-locked-Private-Launch & Read.app"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        play.tap()
+        let recorded = NSPredicate { _, _ in FileManager.default.fileExists(atPath: record.path) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: recorded, object: nil)],
+                                      timeout: 5), .completed)
+        let route = URLComponents(string: try String(contentsOf: record, encoding: .utf8))
+        XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "bundle-name" })?.value, "Launch & Read.app")
+        XCTAssertFalse(app.staticTexts["Hidden Policy"].exists)
+        XCTAssertTrue(play.waitForNonExistence(timeout: 6))
+        let target = app.descendants(matching: .any)["protected-app-Private-Launch & Read.app"].firstMatch
+        target.tap()
+        app.buttons["Unlock App"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        try FileManager.default.removeItem(at: record)
+    }
+
+    @MainActor
     func testProtectionManagementRestoresPublicCatalog() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
@@ -69,7 +103,11 @@ final class HostBridgeSmokeTests: XCTestCase {
         let unhide = app.buttons["Unhide App"].firstMatch
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
         unhide.tap()
-        XCTAssertTrue(app.staticTexts["Locked Apps"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(unhide.waitForNonExistence(timeout: 6), app.debugDescription)
+        for _ in 0..<6 where !target.isHittable {
+            app.swipeDown()
+        }
+        XCTAssertTrue(target.isHittable, app.debugDescription)
         target.tap()
         let unlock = app.buttons["Unlock App"].firstMatch
         XCTAssertTrue(unlock.waitForExistence(timeout: 5), app.debugDescription)

@@ -1,0 +1,41 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index fc3c980..7d3a8b4 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -117,11 +117,13 @@ +(NSData *)lcVisibleAppCatalogV1 {
+     return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
+ }
+ 
+-+(NSData *)lcManagerAppIconV1:(NSData *)request {
+-    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+++(NSData *)lcmArtworkRequest:(NSData *)request protectedIcon:(BOOL)protectedIcon {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        (protectedIcon && ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"])) {
+         return nil;
+     }
+-    return LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath, ^NSData *(NSURL *bundle, BOOL dark) {
++    BOOL allowHidden = protectedIcon && NSThread.isMainThread && LCMHasProtectionSession();
++    LCMAppArtworkRenderer renderer = ^NSData *(NSURL *bundle, BOOL dark) {
+         __block NSData *icon = nil;
+         void (^render)(void) = ^{
+             if (!LCMHostAppInfoClass() ||
+@@ -141,7 +143,18 @@ +(NSData *)lcManagerAppIconV1:(NSData *)request {
+             dispatch_sync(dispatch_get_main_queue(), render);
+         }
+         return icon;
+-    });
++    };
++    return protectedIcon
++        ? LCMAppIconRequestWithProtection(request, lcmHostHome, lcAppGroupPath, renderer, YES, allowHidden)
++        : LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath, renderer);
++}
++
+++(NSData *)lcManagerAppIconV1:(NSData *)request {
++    return [self lcmArtworkRequest:request protectedIcon:NO];
++}
++
+++(NSData *)lcManagerProtectedAppIconV1:(NSData *)request {
++    return [self lcmArtworkRequest:request protectedIcon:YES];
+ }
+ 
+ +(NSData *)lcManagerHomeScreenV1:(NSData *)request {
