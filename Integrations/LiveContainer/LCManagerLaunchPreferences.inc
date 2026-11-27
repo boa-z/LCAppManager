@@ -2,7 +2,9 @@ static NSArray<NSString *> *LCMLaunchFixKeys(void) {
     return @[@"fixFilePickerNew", @"fixLocalNotification", @"fixBackgroundTaskIdentifiers", @"doSymlinkInbox"];
 }
 
-static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFixes) {
+typedef NSNumber * (^LCMClassicModeProbe)(NSURL *bundle);
+
+static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFixes, BOOL includeClassicMode) {
     int orientation = [metadata[@"LCOrientationLock"] isKindOfClass:NSNumber.class]
         ? [metadata[@"LCOrientationLock"] intValue] : 0;
     int multitask = [metadata[@"MultitaskSpecified"] isKindOfClass:NSNumber.class]
@@ -20,6 +22,10 @@ static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFi
             fixes[key] = @((BOOL)([value isKindOfClass:NSNumber.class] && [value boolValue]));
         }
         preferences[@"fixes"] = fixes;
+    }
+    if (includeClassicMode) {
+        id value = metadata[@"classicMode"];
+        preferences[@"classicMode"] = @((BOOL)([value isKindOfClass:NSNumber.class] && [value boolValue]));
     }
     return preferences;
 }
@@ -43,8 +49,36 @@ static BOOL LCMValidLaunchFixes(id fixes) {
     return YES;
 }
 
+static BOOL LCMSetClassicMode(int descriptor, NSDictionary *manifest, NSMutableDictionary *metadata,
+                              BOOL enabled, LCMClassicModeProbe probe) {
+    if (enabled) {
+        NSString *executable = LCMContainerFolder(manifest[@"CFBundleExecutable"]);
+        struct stat binary;
+        char path[PATH_MAX];
+        if (!executable || fstatat(descriptor, executable.fileSystemRepresentation, &binary, AT_SYMLINK_NOFOLLOW) != 0 ||
+            !S_ISREG(binary.st_mode) || fcntl(descriptor, F_GETPATH, path) != 0) {
+            return NO;
+        }
+        NSURL *bundle = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:YES relativeToURL:nil];
+        NSNumber *mode = probe(bundle);
+        struct stat opened, current;
+        if (![mode isKindOfClass:NSNumber.class] || mode.longLongValue < 0 ||
+            fstat(descriptor, &opened) != 0 || lstat(path, &current) != 0 ||
+            opened.st_dev != current.st_dev || opened.st_ino != current.st_ino ||
+            ![manifest isEqual:LCMReadPlist(descriptor, "Info.plist")]) {
+            return NO;
+        }
+        metadata[@"LCClassicModeCache"] = @{@"defaultClassicMode": mode,
+            @"systemMajorVersion": @(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion)};
+    } else {
+        [metadata removeObjectForKey:@"LCClassicModeCache"];
+    }
+    metadata[@"classicMode"] = @(enabled);
+    return YES;
+}
+
 static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
-                                           BOOL protectedSession) {
+                                           BOOL protectedSession, LCMClassicModeProbe probe) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -63,19 +97,23 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
             return nil;
         }
         NSDictionary *original = LCMReadPlist(descriptor, "LCAppInfo.plist");
-        NSDictionary *entry = LCMAppEntryWithProtection(descriptor, request[@"directory"], request[@"scope"], NULL,
+        NSDictionary *manifest = nil;
+        NSDictionary *entry = LCMAppEntryWithProtection(descriptor, request[@"directory"], request[@"scope"], &manifest,
                                                         protectedSession);
         NSDictionary *result = nil;
         if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
             (!protectedSession || LCMMatchesProtectedLaunch(entry, request)) &&
             [original isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
             if (!save) {
-                result = LCMLaunchPreferences(original, YES);
+                result = LCMLaunchPreferences(original, YES, probe != nil);
             } else if ([request[@"preferences"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *next = request[@"preferences"];
                 id fixes = next[@"fixes"];
-                NSDictionary *current = LCMLaunchPreferences(original, fixes != nil);
-                if (next.count == (fixes ? 4 : 3) && (!fixes || LCMValidLaunchFixes(fixes)) &&
+                id classicMode = next[@"classicMode"];
+                NSDictionary *current = LCMLaunchPreferences(original, fixes != nil, classicMode != nil);
+                NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil);
+                if (next.count == fieldCount && (!fixes || LCMValidLaunchFixes(fixes)) &&
+                    (!classicMode || (probe && LCMIsBoolean(classicMode))) &&
                     [current isEqual:request[@"expected"]] && LCMValidLaunchChoice(next[@"orientation"]) &&
                     LCMValidLaunchChoice(next[@"multitask"]) && LCMIsBoolean(next[@"helperProcesses"]) &&
                     (![entry[@"is32bit"] boolValue] || [next[@"helperProcesses"] isEqual:current[@"helperProcesses"]])) {
@@ -94,8 +132,10 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                             }
                         }
                     }
-                    if (LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
-                        result = LCMLaunchPreferences(updated, fixes != nil);
+                    BOOL classicModeChanged = classicMode && ![classicMode isEqual:current[@"classicMode"]];
+                    if ((!classicModeChanged || LCMSetClassicMode(descriptor, manifest, updated, [classicMode boolValue], probe)) &&
+                        LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
+                        result = LCMLaunchPreferences(updated, fixes != nil, classicMode != nil);
                     }
                 }
             }

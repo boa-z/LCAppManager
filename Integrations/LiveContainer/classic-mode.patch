@@ -1,0 +1,124 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -204,13 +204,42 @@ +(NSData *)lcManagerAppSettingsV1:(NSData *)request {
+     });
+ }
+
++static LCMClassicModeProbe LCMGetClassicModeProbe(void) {
++#if !TARGET_OS_SIMULATOR
++    if (@available(iOS 16.0, *)) {
++        static NSNumber *(*probe)(NSURL *);
++        static dispatch_once_t once;
++        dispatch_once(&once, ^{
++            NSString *path = [lcMainBundle.privateFrameworksPath
++                stringByAppendingPathComponent:@"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
++            void *framework = path ? dlopen(path.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL) : NULL;
++            probe = framework ? dlsym(framework, "LCGetDefaultClassicMode") : NULL;
++        });
++        if (probe) {
++            return ^NSNumber *(NSURL *bundle) {
++                if (!NSThread.isMainThread) {
++                    return nil;
++                }
++                @try {
++                    return probe(bundle);
++                } @catch (NSException *exception) {
++                    return nil;
++                }
++            };
++        }
++    }
++#endif
++    return nil;
++}
++
+ +(NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+     }
+     @synchronized (lcUserDefaults) {
+         return lcmActiveInstallID ? nil : LCMLaunchPreferencesRequest(
+-            request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], NO);
++            request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"],
++            NO, LCMGetClassicModeProbe());
+     }
+ }
+
+@@ -219,7 +248,7 @@ +(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+         !LCMHasProtectionSession()) {
+         return nil;
+     }
+-    return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath, YES, YES);
++    return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath, YES, YES, LCMGetClassicModeProbe());
+ }
+
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.m b/LiveContainerSwiftUI/Models/LCAppInfo.m
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.m
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.m
+@@ -535,5 +535,7 @@ - (NSUInteger)defaultClassicMode {
+
+-    NSError *error = nil;
+     NSNumber *mode = LCGetDefaultClassicMode([NSURL fileURLWithPath:self.bundlePath]);
++    if (!mode) {
++        return 0;
++    }
+
+     _info[@"LCClassicModeCache"] = @{
+diff --git a/LiveContainerSwiftUI/Utilities/OfflineClassicModeProbe.m b/LiveContainerSwiftUI/Utilities/OfflineClassicModeProbe.m
+--- a/LiveContainerSwiftUI/Utilities/OfflineClassicModeProbe.m
++++ b/LiveContainerSwiftUI/Utilities/OfflineClassicModeProbe.m
+@@ -226,5 +226,5 @@
+-void LCLoadSpringBoardFramework(void) {
++static BOOL LCLoadSpringBoardFramework(void) {
++    __block BOOL loaded = NO;
+     bypass_os_variant_has_internal_content(^{
+-        dlerror();
+         void *springBoard = dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard",
+                                    RTLD_LAZY | RTLD_GLOBAL);
+@@ -232,4 +232,4 @@
+-        NSCAssert(springBoard, @"Cannot load SpringBoard.framework: %s",
+-                  dlerror() ?: "unknown dlopen error");
++        loaded = springBoard != NULL;
+     });
++    return loaded;
+ }
+@@ -243,3 +242,5 @@ NSNumber *LCGetDefaultClassicMode(NSURL *appURL) {
+     NSBundle *bundle = [NSBundle bundleWithURL:appURL];
+     NSURL *executableURL = bundle.executableURL;
+-    assert(bundle && executableURL);
++    if (!executableURL) {
++        return nil;
++    }
+@@ -247,8 +248,12 @@ NSNumber *LCGetDefaultClassicMode(NSURL *appURL) {
+     static Class SBApplicationClass;
+     static Class SBApplicationInfoClass;
+     static dispatch_once_t onceToken;
+     dispatch_once(&onceToken, ^{
+-        LCLoadSpringBoardFramework();
+-        SBApplicationClass = PrivClass(SBApplication);
+-        SBApplicationInfoClass = PrivClass(SBApplicationInfo);
++        if (LCLoadSpringBoardFramework()) {
++            SBApplicationClass = PrivClass(SBApplication);
++            SBApplicationInfoClass = PrivClass(SBApplicationInfo);
++        }
+     });
++    if (!SBApplicationClass || !SBApplicationInfoClass) {
++        return nil;
++    }
+@@ -271,8 +276,12 @@ NSNumber *LCGetDefaultClassicMode(NSURL *appURL) {
+         sbAppInfo = [[SBApplicationInfoClass alloc] _initWithApplicationProxy:proxy overrideURL:appURL];
+     }
+-    assert(sbAppInfo);
++    if (!sbAppInfo) {
++        return nil;
++    }
+     SBApplication* sbApp = [[SBApplicationClass alloc] initWithApplicationInfo:sbAppInfo];
+-    assert(sbApp);
++    if (![sbApp respondsToSelector:@selector(_defaultClassicMode)]) {
++        return nil;
++    }
+     NSInteger mode = [sbApp _defaultClassicMode];
+     return @(mode);
+ }

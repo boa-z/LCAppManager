@@ -53,6 +53,14 @@ struct AppLaunchSettingsView: View {
                     }
                     .disabled(!canEdit || busy)
                 }
+                if #available(iOS 16, *), let classicMode = Binding(preferences.classicMode) {
+                    Section {
+                        Toggle("(Experimental) Compatibility Mode", isOn: classicMode)
+                    } footer: {
+                        Text("Use the system’s compatibility resolution. On iPad, apps without native iPad support may open in iPhone mode.")
+                    }
+                    .disabled(!canEdit || busy)
+                }
                 if canEdit {
                     Button("Save Launch Settings", action: save)
                         .disabled(busy || draft == saved)
@@ -94,9 +102,7 @@ struct AppLaunchSettingsView: View {
             let result = if app.isLocked || app.isHidden {
                 HostActionClient().protectedLaunchPreferences(for: app, preferences: draft, expected: saved)
             } else {
-                await Task.detached {
-                    HostActionClient().saveLaunchPreferences(draft, expected: saved, for: app)
-                }.value
+                HostActionClient().saveLaunchPreferences(draft, expected: saved, for: app)
             }
             if let result {
                 self.saved = result

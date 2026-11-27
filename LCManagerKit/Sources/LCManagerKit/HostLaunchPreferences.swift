@@ -29,12 +29,14 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
     public var multitask: Multitask
     public var helperProcesses: Bool
     public var fixes: Fixes?
+    public var classicMode: Bool?
 
     var bridgeValues: [String: Any] {
         var values: [String: Any] = [
             "orientation": orientation.rawValue, "multitask": multitask.rawValue, "helperProcesses": helperProcesses
         ]
         values["fixes"] = fixes?.bridgeValues
+        values["classicMode"] = classicMode
         return values
     }
 }

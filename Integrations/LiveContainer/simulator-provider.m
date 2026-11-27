@@ -166,7 +166,7 @@ static BOOL fixtureProtectionSession;
     }
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMLaunchPreferencesRequest(request, [root stringByAppendingPathComponent:@"Home"],
-                                       [root stringByAppendingPathComponent:@"Group"], YES, YES);
+                                       [root stringByAppendingPathComponent:@"Group"], YES, YES, nil);
 }
 
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {

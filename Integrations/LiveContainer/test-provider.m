@@ -77,7 +77,7 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
                                         @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
         [fields addEntriesFromDictionary:overrides];
         NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
-        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, primary, NO);
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, primary, NO, nil);
         return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
     };
     NSDictionary *save = @{@"operation": @"save", @"preferences": edited, @"expected": baseline};
@@ -118,7 +118,7 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
             @"expectedHidden": @YES, @"expectedLocked": @NO} mutableCopy];
         [fields addEntriesFromDictionary:overrides];
         NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
-        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, YES, YES);
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, YES, YES, nil);
         return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
     };
     Check([protectedRequest(@{}) isEqual:baseline] && !protectedRequest(@{@"expectedLocked": @YES}) &&
@@ -131,6 +131,57 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
           [hidden[@"MultitaskSpecified"] isEqual:@2] && [hidden[@"fixFilePickerNew"] isEqual:@YES] &&
           !request(@{@"directory": @"Hidden Policy.app"}, YES),
           @"Protected edit changed visibility or made the app available to the public settings provider");
+}
+
+static void TestClassicMode(NSURL *home, NSURL *group) {
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    MakeApp(root, @"Compatibility Fixture", @{@"LCPatchRevision": @6, @"remark": @"Preserve"});
+    NSURL *bundle = [root URLByAppendingPathComponent:@"Compatibility Fixture.app"];
+    NSURL *manifestURL = [bundle URLByAppendingPathComponent:@"Info.plist"];
+    NSURL *metadataURL = [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"];
+    NSMutableDictionary *manifest = [NSMutableDictionary dictionaryWithContentsOfURL:manifestURL];
+    manifest[@"CFBundleExecutable"] = @"AppBinary";
+    Check([manifest writeToURL:manifestURL error:NULL], @"Could not write compatibility fixture manifest");
+    NSUInteger __block probeCount = 0;
+    LCMClassicModeProbe probe = ^NSNumber *(NSURL *target) {
+        probeCount++;
+        Check([target.path isEqual:bundle.path], @"Compatibility probe used the wrong copy");
+        return @2;
+    };
+    NSDictionary *(^request)(NSDictionary *, LCMClassicModeProbe) =
+        ^NSDictionary *(NSDictionary *overrides, LCMClassicModeProbe modeProbe) {
+            NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Compatibility Fixture.app",
+                @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
+            [fields addEntriesFromDictionary:overrides];
+            NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+            NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, YES, NO, modeProbe);
+            return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+        };
+    NSDictionary *original = request(@{}, probe);
+    Check([original[@"classicMode"] isEqual:@NO] && !request(@{}, nil)[@"classicMode"] && probeCount == 0,
+          @"Compatibility mode was not optional or probed during a read");
+    NSMutableDictionary *enabled = [original mutableCopy];
+    enabled[@"classicMode"] = @YES;
+    NSDictionary *save = @{@"operation": @"save", @"preferences": enabled, @"expected": original};
+    Check(!request(save, probe) && !request(save, nil) && probeCount == 0,
+          @"A missing executable or unavailable probe enabled compatibility mode");
+    NSURL *executable = [bundle URLByAppendingPathComponent:@"AppBinary"];
+    Check([[@"fixture" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:executable atomically:YES],
+          @"Could not write compatibility fixture executable");
+    Check(!request(save, ^NSNumber *(NSURL *target) { (void)target; return nil; }) &&
+          ![NSDictionary dictionaryWithContentsOfURL:metadataURL][@"classicMode"],
+          @"A probe failure left a partially applied setting");
+    Check([request(save, probe) isEqual:enabled] && !request(save, probe) && probeCount == 1,
+          @"Compatibility mode failed to save or accepted a stale snapshot");
+    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:metadataURL];
+    Check([saved[@"classicMode"] isEqual:@YES] &&
+          [saved[@"LCClassicModeCache"][@"defaultClassicMode"] isEqual:@2] &&
+          [saved[@"LCClassicModeCache"][@"systemMajorVersion"] isEqual:
+           @(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion)] &&
+          [saved[@"remark"] isEqual:@"Preserve"], @"The native compatibility cache was not persisted");
+    Check([request(@{@"operation": @"save", @"preferences": original, @"expected": enabled}, probe) isEqual:original] &&
+          ![NSDictionary dictionaryWithContentsOfURL:metadataURL][@"LCClassicModeCache"] && probeCount == 1,
+          @"Turning compatibility mode off did not clear the native cache");
 }
 
 static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSURL *active) {
@@ -805,6 +856,7 @@ int main(int argc, char *argv[]) {
               @"Missing private root advertised a catalog");
         TestAppListPresentation(home, group, privateRoot, sharedRoot);
         TestLaunchPreferences(home, group);
+        TestClassicMode(home, group);
         NSData *icon = [[NSData alloc] initWithBase64EncodedString:
             @"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=" options:0];
         NSURL *visibleIcon = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppIconLight.png"];

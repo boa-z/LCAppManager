@@ -196,6 +196,7 @@ public struct HostActionClient: Sendable {
         return readLaunchPreferences(fields)
     }
 
+    @MainActor
     public func saveLaunchPreferences(_ preferences: HostLaunchPreferences, expected: HostLaunchPreferences,
                                       for app: LCManagedApp) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
