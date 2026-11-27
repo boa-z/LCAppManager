@@ -109,7 +109,13 @@ int main(int argc, char *argv[]) {
               @"An ambiguous shared folder name was routed");
         Check(LCMGuestSwitchURL(locked, home.path, group.path, @"livecontainer2") == nil,
               @"A locked target was routed");
-        MakeApp(privateRoot, @"Launch & Read", @{@"LCPatchRevision": @6});
+        MakeApp(privateRoot, @"Launch & Read", @{
+            @"LCPatchRevision": @6, @"LCDataUUID": @"daily",
+            @"LCContainers": @[@{@"folderName": @"daily", @"name": @"Daily"},
+                               @{@"folderName": @"sandbox", @"name": @"Sandbox",
+                                 @"bookmarkData": [@"private" dataUsingEncoding:NSUTF8StringEncoding]},
+                               @{@"folderName": @"../outside", @"name": @"Invalid"}]
+        });
         NSData *unique = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\"}"
                           dataUsingEncoding:NSUTF8StringEncoding];
         NSURL *route = LCMGuestSwitchURL(unique, home.path, group.path, @"livecontainer2");
@@ -117,6 +123,21 @@ int main(int argc, char *argv[]) {
         Check([parts.scheme isEqual:@"livecontainer2"] && [parts.host isEqual:@"livecontainer-launch"] &&
               parts.queryItems.count == 1 && [parts.queryItems.firstObject.name isEqual:@"bundle-name"] &&
               [parts.queryItems.firstObject.value isEqual:@"Launch & Read.app"], @"Wrong native Guest switch route");
+        NSData *selectedContainer = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\",\"container\":\"sandbox\"}"
+                                      dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *invalidContainer = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\",\"container\":\"../outside\"}"
+                                    dataUsingEncoding:NSUTF8StringEncoding];
+        NSURL *selectedRoute = LCMGuestSwitchURL(selectedContainer, home.path, group.path, @"livecontainer2");
+        NSURLQueryItem *container = [NSURLComponents componentsWithURL:selectedRoute resolvingAgainstBaseURL:NO].queryItems.lastObject;
+        Check([container.name isEqual:@"container-folder-name"] && [container.value isEqual:@"sandbox"],
+              @"Validated container was not carried into the native switch");
+        Check(LCMGuestSwitchURL(invalidContainer, home.path, group.path, @"livecontainer2") == nil,
+              @"Invalid container was routed");
+        NSString *catalogText = [[NSString alloc] initWithData:LCMVisibleAppCatalog(home.path, group.path)
+                                                     encoding:NSUTF8StringEncoding];
+        Check([catalogText containsString:@"\"defaultContainerID\":\"daily\""] &&
+              ![catalogText containsString:@"bookmarkData"] && ![catalogText containsString:@"Invalid"],
+              @"Catalog omitted the default container or exposed private metadata");
         TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

@@ -11,6 +11,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = library
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launchEnvironment["LCM_BRIDGE_EXPECT_CONTAINER"] = "sandbox"
         app.launch()
         XCTAssertTrue(app.staticTexts["Connected to LiveContainer"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Private · 2"].exists)
@@ -24,6 +25,10 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.buttons["run-Shared-Reader.app"].tap()
         XCTAssertTrue(app.alerts["Couldn’t Open App"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
+        app.staticTexts["Launch & Read"].press(forDuration: 1)
+        app.buttons["Containers"].tap()
+        app.buttons["Sandbox"].tap()
+        XCTAssertTrue(app.staticTexts["Sandbox"].exists)
         let run = app.buttons["run-Private-Launch & Read.app"]
         XCTAssertTrue(run.exists)
         run.tap()

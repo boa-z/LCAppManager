@@ -38,8 +38,15 @@
         return @NO;
     }
     NSString *root = [NSString stringWithUTF8String:path];
-    return @(LCMGuestSwitchURL(request, [root stringByAppendingPathComponent:@"Home"],
-                               [root stringByAppendingPathComponent:@"Group"], @"livecontainer") != nil);
+    NSURL *route = LCMGuestSwitchURL(request, [root stringByAppendingPathComponent:@"Home"],
+                                   [root stringByAppendingPathComponent:@"Group"], @"livecontainer");
+    const char *expected = getenv("LCM_BRIDGE_EXPECT_CONTAINER");
+    if (route && expected) {
+        NSURLQueryItem *container = [NSURLComponents componentsWithURL:route resolvingAgainstBaseURL:NO].queryItems.lastObject;
+        return @([container.name isEqual:@"container-folder-name"] &&
+                 [container.value isEqual:[NSString stringWithUTF8String:expected]]);
+    }
+    return @(route != nil);
 }
 
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request {

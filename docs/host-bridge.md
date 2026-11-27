@@ -51,9 +51,10 @@ xcodebuild -project build/LiveContainer-bridge/LiveContainer.xcodeproj \
   -scheme LiveContainer -configuration Release -destination 'generic/platform=iOS' \
   -archivePath "$PWD/build/LiveContainer-bridge.xcarchive" \
   CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM= archive
+bash Integrations/LiveContainer/package.sh build/LiveContainer-bridge.xcarchive build
 ```
 
-The unsigned host archive compiles and links the provider. The provider fixture and Swift consumer tests cover the file filtering and response contract separately. End-to-end invocation from a Guest on an isolated device remains a separate verification step.
+The packaging command follows the regular LiveContainer IPA layout and produces an unsigned `LiveContainer-Bridge.ipa` for re-signing. It packages the Host separately from `LCAppManager.ipa`. The provider fixture and Swift consumer tests cover the file filtering and response contract separately. End-to-end invocation from a Guest on an isolated device remains a separate verification step.
 
 ## Source catalog and installation handoff
 

@@ -11,6 +11,7 @@ struct AppsView: View {
     @State private var showsHost = false
     @State private var showsInstall = false
     @State private var failedSwitch = false
+    @State private var chosenContainers: [LCAppID: String] = [:]
     @AppStorage("apps-sort-ascending") private var sortsAscending = true
 
     var body: some View {
@@ -119,7 +120,7 @@ struct AppsView: View {
                    app.bundleIdentifier != Bundle.main.bundleIdentifier,
                    HostActionClient().canSwitchGuest {
                     Button {
-                        failedSwitch = !HostActionClient().switchGuest(to: app)
+                        failedSwitch = !HostActionClient().switchGuest(to: app, container: selectedContainer(for: app))
                     } label: {
                         Image(systemName: "play.fill")
                             .frame(width: 28, height: 28)
@@ -132,6 +133,23 @@ struct AppsView: View {
             }
             .padding(12)
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+            .contextMenu {
+                if app.containers.count > 1 {
+                    Menu("Containers") {
+                        ForEach(app.containers) { container in
+                            Button {
+                                chosenContainers[app.id] = container.id
+                            } label: {
+                                if selectedContainer(for: app)?.id == container.id {
+                                    Label(container.name, systemImage: "checkmark")
+                                } else {
+                                    Text(container.name)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if !apps.isEmpty {
             Text("Apps: \(apps.count)")
@@ -174,11 +192,22 @@ struct AppsView: View {
                 Text("\(app.id.scope.rawValue) · \(app.version)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if let container = selectedContainer(for: app) {
+                    Text(container.name)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
         .accessibilityIdentifier("app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+    }
+
+    private func selectedContainer(for app: LCManagedApp) -> LCAppContainer? {
+        let selectedID = chosenContainers[app.id]
+        return app.containers.first { $0.id == selectedID } ??
+            app.containers.first { $0.id == app.defaultContainerID }
     }
 
     private func message(for connection: HostInfo.Connection) -> String {

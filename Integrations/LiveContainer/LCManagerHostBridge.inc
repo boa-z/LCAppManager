@@ -57,6 +57,41 @@ static BOOL LCMAllowsVisibility(NSDictionary *record) {
     return YES;
 }
 
+static NSString *LCMContainerFolder(id value) {
+    NSString *name = LCMString(value);
+    if (!name || [name isEqualToString:@"."] || [name isEqualToString:@".."] ||
+        [name containsString:@"/"] || [name containsString:@"\\"] ||
+        [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location != NSNotFound ||
+        [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 255) {
+        return nil;
+    }
+    return name;
+}
+
+static NSArray *LCMContainers(NSDictionary *metadata, NSString *defaultID) {
+    id records = metadata[@"LCContainers"];
+    if (!records && defaultID) {
+        return @[@{@"id": defaultID, @"name": defaultID}];
+    }
+    if (![records isKindOfClass:NSArray.class] || [records count] > 128) {
+        return @[];
+    }
+    NSMutableArray *containers = [NSMutableArray array];
+    NSMutableSet *identities = [NSMutableSet set];
+    for (id record in records) {
+        if (![record isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        NSString *identity = LCMContainerFolder(record[@"folderName"]);
+        NSString *name = LCMString(record[@"name"]);
+        if (identity && name && ![identities containsObject:identity]) {
+            [identities addObject:identity];
+            [containers addObject:@{@"id": identity, @"name": name}];
+        }
+    }
+    return containers;
+}
+
 static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
     if (!root) {
         return YES;
@@ -97,8 +132,14 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
         NSString *identifier = LCMString(metadata[@"LCOrignalBundleIdentifier"]) ?: LCMString(info[@"CFBundleIdentifier"]);
         NSString *version = LCMString(info[@"CFBundleShortVersionString"]) ?: LCMString(info[@"CFBundleVersion"]);
         if (name && identifier && version) {
-            [apps addObject:@{@"scope": scope, @"directory": directory, @"name": name,
-                              @"bundleIdentifier": identifier, @"version": version}];
+            NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
+            NSMutableDictionary *entry = [@{@"scope": scope, @"directory": directory, @"name": name,
+                                            @"bundleIdentifier": identifier, @"version": version,
+                                            @"containers": LCMContainers(metadata, defaultID)} mutableCopy];
+            if (defaultID && [[entry[@"containers"] valueForKey:@"id"] containsObject:defaultID]) {
+                entry[@"defaultContainerID"] = defaultID;
+            }
+            [apps addObject:entry];
         }
     }
     close(rootDescriptor);
@@ -156,7 +197,17 @@ static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *host
         NSURLComponents *route = [[NSURLComponents alloc] init];
         route.scheme = scheme;
         route.host = @"livecontainer-launch";
-        route.queryItems = @[[NSURLQueryItem queryItemWithName:@"bundle-name" value:directory]];
+        NSMutableArray *queryItems = [NSMutableArray arrayWithObject:
+            [NSURLQueryItem queryItemWithName:@"bundle-name" value:directory]];
+        id container = request[@"container"];
+        if (container) {
+            NSString *identity = LCMContainerFolder(container);
+            if (!identity || ![[app[@"containers"] valueForKey:@"id"] containsObject:identity]) {
+                return nil;
+            }
+            [queryItems addObject:[NSURLQueryItem queryItemWithName:@"container-folder-name" value:identity]];
+        }
+        route.queryItems = queryItems;
         return route.URL;
     }
     return nil;

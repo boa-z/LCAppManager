@@ -57,11 +57,13 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func switchGuest(to app: LCManagedApp) -> Bool {
-        request([
+    public func switchGuest(to app: LCManagedApp, container: LCAppContainer? = nil) -> Bool {
+        var fields = [
             "scope": app.id.scope == .private ? "private" : "shared",
             "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
-        ], using: "lcSwitchManagerGuestV1:")
+        ]
+        fields["container"] = container?.id
+        return request(fields, using: "lcSwitchManagerGuestV1:")
     }
 
     public func requestInstall(from url: URL) -> Bool {

@@ -11,6 +11,8 @@ struct VisibleAppCatalog: Decodable {
         let name: String
         let bundleIdentifier: String
         let version: String
+        let containers: [LCAppContainer]?
+        let defaultContainerID: String?
     }
 
     static func decode(_ data: Data) throws(HostError) -> [LCManagedApp] {
@@ -31,8 +33,14 @@ struct VisibleAppCatalog: Decodable {
                   [entry.name, entry.bundleIdentifier, entry.version].allSatisfy({
                       !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                   }) else { throw .visibilityUnavailable }
+            let containers = entry.containers ?? []
+            let containerIDs = Set(containers.map(\.id))
+            guard containerIDs.count == containers.count else { throw .visibilityUnavailable }
             apps.append(LCManagedApp(
-                id: id, name: entry.name, bundleIdentifier: entry.bundleIdentifier, version: entry.version
+                id: id, name: entry.name, bundleIdentifier: entry.bundleIdentifier, version: entry.version,
+                containers: containers, defaultContainerID: entry.defaultContainerID.flatMap {
+                    containerIDs.contains($0) ? $0 : nil
+                }
             ))
         }
         return apps.sorted {
