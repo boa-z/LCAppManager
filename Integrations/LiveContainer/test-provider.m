@@ -131,6 +131,34 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
           [hidden[@"MultitaskSpecified"] isEqual:@2] && [hidden[@"fixFilePickerNew"] isEqual:@YES] &&
           !request(@{@"directory": @"Hidden Policy.app"}, YES),
           @"Protected edit changed visibility or made the app available to the public settings provider");
+
+    NSURL *bundle = plist.URLByDeletingLastPathComponent;
+    NSFileManager *fileManager = NSFileManager.defaultManager;
+    for (NSString *name in @[@"Base.lproj", @"en.lproj", @"zh-Hant.lproj"]) {
+        Check([fileManager createDirectoryAtURL:[bundle URLByAppendingPathComponent:name]
+                    withIntermediateDirectories:NO attributes:nil error:NULL], @"Could not create language fixture");
+    }
+    Check([fileManager createSymbolicLinkAtURL:[bundle URLByAppendingPathComponent:@"de.lproj"]
+                           withDestinationURL:[bundle URLByAppendingPathComponent:@"en.lproj"] error:NULL],
+          @"Could not create language symlink fixture");
+    Check([[NSData data] writeToURL:[bundle URLByAppendingPathComponent:@"fr.lproj"] atomically:YES],
+          @"Could not create a language file fixture");
+    NSDictionary *languages = request(@{@"includeLanguages": @YES}, YES);
+    Check([languages[@"availableLanguages"] isEqual:@[@"en", @"zh-Hant"]] &&
+          [languages[@"selectedLanguage"] isEqual:@""], @"Wrong bundle languages or automatic default");
+    NSMutableDictionary *beforeLanguage = [languages mutableCopy];
+    [beforeLanguage removeObjectForKey:@"availableLanguages"];
+    NSMutableDictionary *afterLanguage = [beforeLanguage mutableCopy];
+    afterLanguage[@"selectedLanguage"] = @"de";
+    NSDictionary *languageSave = @{@"operation": @"save", @"preferences": afterLanguage, @"expected": beforeLanguage};
+    Check(!request(languageSave, YES), @"A symlinked localization was accepted");
+    afterLanguage[@"selectedLanguage"] = @"zh-Hant";
+    Check([request(languageSave, YES)[@"selectedLanguage"] isEqual:@"zh-Hant"] && !request(languageSave, YES) &&
+          [[NSDictionary dictionaryWithContentsOfURL:plist][@"LCSelectedLanguage"] isEqual:@"zh-Hant"],
+          @"Language was not written using the native key or a stale edit was accepted");
+    Check([request(@{@"operation": @"save", @"preferences": beforeLanguage, @"expected": afterLanguage}, YES)
+          isEqual:languages] && ![NSDictionary dictionaryWithContentsOfURL:plist][@"LCSelectedLanguage"],
+          @"Automatic did not remove the native override");
 }
 
 static void TestClassicMode(NSURL *home, NSURL *group) {
@@ -948,6 +976,9 @@ int main(int argc, char *argv[]) {
                                  @"bookmarkData": [@"private" dataUsingEncoding:NSUTF8StringEncoding]},
                                @{@"folderName": @"../outside", @"name": @"Invalid"}]
         });
+        Check([NSFileManager.defaultManager createDirectoryAtURL:
+            [privateRoot URLByAppendingPathComponent:@"Launch & Read.app/zh-Hant.lproj"]
+            withIntermediateDirectories:NO attributes:nil error:NULL], @"Could not create UI language fixture");
         TestHomeScreen(home, group, icon);
         NSData *unique = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\"}"
                           dataUsingEncoding:NSUTF8StringEncoding];

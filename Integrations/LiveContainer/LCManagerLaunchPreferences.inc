@@ -4,7 +4,36 @@ static NSArray<NSString *> *LCMLaunchFixKeys(void) {
 
 typedef NSNumber * (^LCMClassicModeProbe)(NSURL *bundle);
 
-static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFixes, BOOL includeClassicMode) {
+static NSString *LCMAppLanguage(id value) {
+    if (![value isKindOfClass:NSString.class] || [value length] > 64) {
+        return nil;
+    }
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"];
+    return [value rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound ? value : nil;
+}
+
+static NSArray<NSString *> *LCMAppLanguages(int descriptor) {
+    NSArray *names = LCMDirectoryNames(descriptor);
+    if (!names) {
+        return nil;
+    }
+    NSMutableArray *languages = [NSMutableArray array];
+    for (NSString *name in names) {
+        if (![name hasSuffix:@".lproj"] || [name isEqualToString:@"Base.lproj"]) {
+            continue;
+        }
+        NSString *language = LCMAppLanguage(name.stringByDeletingPathExtension);
+        struct stat attributes;
+        if (language.length && fstatat(descriptor, name.fileSystemRepresentation, &attributes, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISDIR(attributes.st_mode)) {
+            [languages addObject:language];
+        }
+    }
+    return languages.count <= 128 ? [languages sortedArrayUsingSelector:@selector(localizedStandardCompare:)] : nil;
+}
+
+static NSMutableDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFixes, BOOL includeClassicMode) {
     int orientation = [metadata[@"LCOrientationLock"] isKindOfClass:NSNumber.class]
         ? [metadata[@"LCOrientationLock"] intValue] : 0;
     int multitask = [metadata[@"MultitaskSpecified"] isKindOfClass:NSNumber.class]
@@ -104,16 +133,33 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
         if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
             (!protectedSession || LCMMatchesProtectedLaunch(entry, request)) &&
             [original isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
+            NSString *currentLanguage = LCMAppLanguage(original[@"LCSelectedLanguage"]) ?: @"";
             if (!save) {
-                result = LCMLaunchPreferences(original, YES, probe != nil);
+                NSMutableDictionary *values = LCMLaunchPreferences(original, YES, probe != nil);
+                if (LCMIsBoolean(request[@"includeLanguages"]) && [request[@"includeLanguages"] boolValue]) {
+                    NSArray *languages = LCMAppLanguages(descriptor);
+                    if (languages) {
+                        values[@"availableLanguages"] = languages;
+                        values[@"selectedLanguage"] = currentLanguage;
+                    }
+                }
+                result = values;
             } else if ([request[@"preferences"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *next = request[@"preferences"];
                 id fixes = next[@"fixes"];
                 id classicMode = next[@"classicMode"];
-                NSDictionary *current = LCMLaunchPreferences(original, fixes != nil, classicMode != nil);
-                NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil);
+                id requestedLanguage = next[@"selectedLanguage"];
+                NSArray *languages = requestedLanguage ? LCMAppLanguages(descriptor) : nil;
+                NSString *language = LCMAppLanguage(requestedLanguage);
+                NSMutableDictionary *current = LCMLaunchPreferences(original, fixes != nil, classicMode != nil);
+                if (requestedLanguage) {
+                    current[@"selectedLanguage"] = currentLanguage;
+                }
+                NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil) + (requestedLanguage != nil);
                 if (next.count == fieldCount && (!fixes || LCMValidLaunchFixes(fixes)) &&
                     (!classicMode || (probe && LCMIsBoolean(classicMode))) &&
+                    (!requestedLanguage || (languages && language && (!language.length ||
+                        [language isEqualToString:currentLanguage] || [languages containsObject:language]))) &&
                     [current isEqual:request[@"expected"]] && LCMValidLaunchChoice(next[@"orientation"]) &&
                     LCMValidLaunchChoice(next[@"multitask"]) && LCMIsBoolean(next[@"helperProcesses"]) &&
                     (![entry[@"is32bit"] boolValue] || [next[@"helperProcesses"] isEqual:current[@"helperProcesses"]])) {
@@ -132,10 +178,18 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                             }
                         }
                     }
+                    if (language && ![language isEqualToString:currentLanguage]) {
+                        updated[@"LCSelectedLanguage"] = language.length ? language : nil;
+                    }
                     BOOL classicModeChanged = classicMode && ![classicMode isEqual:current[@"classicMode"]];
                     if ((!classicModeChanged || LCMSetClassicMode(descriptor, manifest, updated, [classicMode boolValue], probe)) &&
                         LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
-                        result = LCMLaunchPreferences(updated, fixes != nil, classicMode != nil);
+                        NSMutableDictionary *values = LCMLaunchPreferences(updated, fixes != nil, classicMode != nil);
+                        if (language) {
+                            values[@"selectedLanguage"] = language;
+                            values[@"availableLanguages"] = languages;
+                        }
+                        result = values;
                     }
                 }
             }

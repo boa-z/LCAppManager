@@ -88,6 +88,17 @@ final class HostBridgeSmokeTests: XCTestCase {
         let filePicker = app.switches["Fix File Picker"]
         XCTAssertTrue(filePicker.waitForExistence(timeout: 5), app.debugDescription)
         filePicker.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let language = app.descendants(matching: .any)["app-language-picker"].firstMatch
+        for _ in 0..<3 where !language.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(language.isHittable, app.debugDescription)
+        language.tap()
+        let traditionalChinese = app.descendants(matching: .any)["app-language-zh-Hant"].firstMatch
+        XCTAssertTrue(traditionalChinese.waitForExistence(timeout: 5), app.debugDescription)
+        traditionalChinese.tap()
+        app.navigationBars["Language"].buttons["Launch Settings"].tap()
+        XCTAssertFalse(language.label.contains("Automatic"), app.debugDescription)
         let save = app.buttons["Save Launch Settings"]
         for _ in 0..<3 where !save.isHittable {
             app.swipeUp()
@@ -103,6 +114,7 @@ final class HostBridgeSmokeTests: XCTestCase {
             else { return false }
             return values["helperProcessesSupport"] as? Bool == true &&
                 values["fixFilePickerNew"] as? Bool == true &&
+                values["LCSelectedLanguage"] as? String == "zh-Hant" &&
                 values["isHidden"] as? Bool == true && values["isLocked"] as? Bool == true
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: metadata, object: nil)],

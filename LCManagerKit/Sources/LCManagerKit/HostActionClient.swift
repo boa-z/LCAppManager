@@ -193,6 +193,7 @@ public struct HostActionClient: Sendable {
     public func launchPreferences(for app: LCManagedApp) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"
+        fields["includeLanguages"] = true
         return readLaunchPreferences(fields)
     }
 
@@ -213,6 +214,7 @@ public struct HostActionClient: Sendable {
         guard app.isHidden || app.isLocked, (preferences == nil) == (expected == nil) else { return nil }
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = preferences == nil ? "read" : "save"
+        if preferences == nil { fields["includeLanguages"] = true }
         fields["preferences"] = preferences?.bridgeValues
         fields["expected"] = expected?.bridgeValues
         fields["expectedHidden"] = app.isHidden
@@ -222,7 +224,7 @@ public struct HostActionClient: Sendable {
 
     private func readLaunchPreferences(_ fields: [String: Any],
                                        using selector: String = "lcManagerLaunchPreferencesV1:") -> HostLaunchPreferences? {
-        guard let data = invoke(fields, using: selector) as? Data, data.count <= 1024 else {
+        guard let data = invoke(fields, using: selector) as? Data, data.count <= 16_384 else {
             return nil
         }
         return try? JSONDecoder().decode(HostLaunchPreferences.self, from: data)

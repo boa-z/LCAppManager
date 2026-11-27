@@ -14,9 +14,23 @@ struct HostLaunchPreferencesTests {
         #expect(preferences.multitask == .enabled)
         #expect(preferences.fixes == nil && preferences.bridgeValues["fixes"] == nil)
         #expect(preferences.classicMode == nil && preferences.bridgeValues["classicMode"] == nil)
+        #expect(preferences.availableLanguages == nil && preferences.bridgeValues["selectedLanguage"] == nil)
         #expect(preferences.bridgeValues["multitask"] as? Int == 2)
         preferences.multitask = .disabled
         #expect(preferences.bridgeValues["multitask"] as? Int == 1)
+    }
+
+    @Test func sendsLanguageSelectionWithoutSendingTheBundleCatalog() throws {
+        let data = Data("""
+        {"orientation":0,"multitask":0,"helperProcesses":false,
+         "selectedLanguage":"","availableLanguages":["en","zh-Hant"]}
+        """.utf8)
+        var preferences = try JSONDecoder().decode(HostLaunchPreferences.self, from: data)
+        #expect(preferences.availableLanguages == ["en", "zh-Hant"])
+        #expect(preferences.selectedLanguage == "")
+        preferences.selectedLanguage = "zh-Hant"
+        #expect(preferences.bridgeValues["selectedLanguage"] as? String == "zh-Hant")
+        #expect(preferences.bridgeValues["availableLanguages"] == nil)
     }
 
     @Test func editsNativeFixesOnlyWhenAdvertised() throws {

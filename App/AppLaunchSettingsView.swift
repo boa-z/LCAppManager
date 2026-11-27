@@ -53,6 +53,10 @@ struct AppLaunchSettingsView: View {
                     }
                     .disabled(!canEdit || busy)
                 }
+                if let language = Binding(preferences.selectedLanguage), let languages = draft?.availableLanguages {
+                    appLanguage(language, options: languages)
+                        .disabled(!canEdit || busy)
+                }
                 if #available(iOS 16, *), let classicMode = Binding(preferences.classicMode) {
                     Section {
                         Toggle("(Experimental) Compatibility Mode", isOn: classicMode)
@@ -72,11 +76,54 @@ struct AppLaunchSettingsView: View {
             }
         }
         .navigationTitle("Launch Settings")
-        .task { await load() }
+        .task {
+            if busy && draft == nil {
+                await load()
+            }
+        }
         .alert("Couldn’t Save Launch Settings", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer declined the change. Review the current settings and try again.")
+        }
+    }
+
+    private func appLanguage(_ selection: Binding<String>, options: [String]) -> some View {
+        let current = selection.wrappedValue
+        let languages = options.contains(current) || current.isEmpty ? options : options + [current]
+        return Section {
+            NavigationLink {
+                Form {
+                    Picker("Language", selection: selection) {
+                        Text("Automatic").tag("")
+                        ForEach(languages, id: \.self) { language in
+                            VStack(alignment: .leading) {
+                                Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
+                                Text(Locale.current.localizedString(forIdentifier: language) ?? language)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("app-language-\(language)")
+                            .tag(language)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                }
+                .navigationTitle("Language")
+            } label: {
+                HStack {
+                    Text("Language")
+                    Spacer()
+                    if current.isEmpty {
+                        Text("Automatic").foregroundStyle(.secondary)
+                    } else {
+                        Text(Locale.current.localizedString(forIdentifier: current) ?? current)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityIdentifier("app-language-picker")
         }
     }
 

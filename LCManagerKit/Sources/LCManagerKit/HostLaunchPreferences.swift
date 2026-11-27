@@ -30,6 +30,8 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
     public var helperProcesses: Bool
     public var fixes: Fixes?
     public var classicMode: Bool?
+    public var selectedLanguage: String?
+    public let availableLanguages: [String]?
 
     var bridgeValues: [String: Any] {
         var values: [String: Any] = [
@@ -37,6 +39,7 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
         ]
         values["fixes"] = fixes?.bridgeValues
         values["classicMode"] = classicMode
+        values["selectedLanguage"] = selectedLanguage
         return values
     }
 }
