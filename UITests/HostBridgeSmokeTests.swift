@@ -299,7 +299,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Private · 2"].exists)
         XCTAssertTrue(app.staticTexts["Shared · 2"].exists)
         XCTAssertFalse(app.staticTexts["Hidden"].exists)
-        XCTAssertFalse(app.staticTexts["Locked"].exists)
+        XCTAssertTrue(app.buttons["run-locked-Shared-Locked.app"].exists)
         app.buttons["host-diagnostics"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Read only"))
             .firstMatch.waitForExistence(timeout: 5))
