@@ -9,39 +9,48 @@ public struct HostActionClient: Sendable {
 
     public var isAvailable: Bool {
         #if os(iOS)
-        return bridgeMethod != nil
+        bridgeMethod(named: "lcQueueManagerRequestV1:") != nil
         #else
-        return false
+        false
         #endif
     }
 
-    public func requestLaunch(of app: LCManagedApp) -> Bool {
+    public var canSwitchGuest: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcSwitchManagerGuestV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    @MainActor
+    public func switchGuest(to app: LCManagedApp) -> Bool {
         request([
-            "kind": "launch", "scope": app.id.scope == .private ? "private" : "shared",
+            "scope": app.id.scope == .private ? "private" : "shared",
             "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
-        ])
+        ], using: "lcSwitchManagerGuestV1:")
     }
 
     public func requestInstall(from url: URL) -> Bool {
         guard let url = try? SourceClient.url(from: url.absoluteString) else { return false }
-        return request(["kind": "install", "url": url.absoluteString])
+        return request(["kind": "install", "url": url.absoluteString], using: "lcQueueManagerRequestV1:")
     }
 
-    private func request(_ fields: [String: String]) -> Bool {
+    private func request(_ fields: [String: String], using name: String) -> Bool {
         #if os(iOS)
-        guard let (method, selector) = bridgeMethod,
+        guard let (method, selector) = bridgeMethod(named: name),
               let data = try? JSONSerialization.data(withJSONObject: fields) else { return false }
-        typealias Queue = @convention(c) (AnyClass, Selector, AnyObject) -> Unmanaged<AnyObject>?
-        let queue = unsafeBitCast(method_getImplementation(method), to: Queue.self)
-        return (queue(UserDefaults.self, selector, data as NSData)?.takeUnretainedValue() as? NSNumber)?.boolValue == true
+        typealias Handler = @convention(c) (AnyClass, Selector, AnyObject) -> Unmanaged<AnyObject>?
+        let handle = unsafeBitCast(method_getImplementation(method), to: Handler.self)
+        return (handle(UserDefaults.self, selector, data as NSData)?.takeUnretainedValue() as? NSNumber)?.boolValue == true
         #else
         return false
         #endif
     }
 
     #if os(iOS)
-    private var bridgeMethod: (Method, Selector)? {
-        let selector = NSSelectorFromString("lcQueueManagerRequestV1:")
+    private func bridgeMethod(named name: String) -> (Method, Selector)? {
+        let selector = NSSelectorFromString(name)
         guard let method = class_getClassMethod(UserDefaults.self, selector),
               method_getNumberOfArguments(method) == 3 else { return nil }
         let result: UnsafeMutablePointer<CChar>? = method_copyReturnType(method)

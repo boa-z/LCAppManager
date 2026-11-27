@@ -21,7 +21,7 @@ To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=
 
 To test portable subscriptions, open **Sources → Manage Sources → Import Sources**, paste a valid HTTPS URL, a repeated URL and an HTTP URL on separate lines, and tap **Review**. Confirm that only new HTTPS URLs appear, then save. Export from the same menu into Files and re-import the exported `.txt` file. Review should report duplicates for subscriptions already saved. Package tests cover BOM, mixed line endings, order, duplicate filtering, malformed input and file round-trip.
 
-Run `bash Integrations/LiveContainer/test.sh` to check the pinned Host producer and request queue against disposable private/shared roots. Pass a Simulator UUID to also launch the Manager with the same producer in a test-only library. The UI test covers the Objective-C runtime call, listing both scopes, filtering of hidden and locked fixture apps, and queueing a launch. The simulator provider is built outside the application target and is absent from the Guest IPA. Full Host approval and execution are checked separately on a disposable device.
+Run `bash Integrations/LiveContainer/test.sh` to check the pinned Host producer, request queue and direct switch route against disposable private/shared roots. Pass a Simulator UUID to also launch the Manager with the same producer in a test-only library. The UI test exercises the card's Run button, a rejected ambiguous directory and an accepted unique target. The fixture does not run LiveContainer's device switch handler.
 
 ## Device IPA and CI
 
@@ -35,9 +35,11 @@ Local validation used Xcode 27.2 and Apple Swift 6.4.2. The package tests and th
 
 1. Prepare a disposable LiveContainer installation using the host's documented setup and a test device or test host profile. Use only sample apps and disposable data. Keep the host's existing signing and security configuration.
 2. In LiveContainer, import `LCAppManager.ipa` through its IPA picker. Record the host version, iOS version, launch mode and any import or startup error.
-3. Start LCAppManager without demo mode. Open **Host diagnostics**. Record only selector-presence and directory-status labels. If the runtime is detected, verify the catalog says it is unavailable and shows no app entries.
+3. Start LCAppManager without demo mode. Open **Host diagnostics**. Record only selector-presence and directory-status labels. A stock Host should indicate that the catalog is unavailable and show no app entries.
 4. Return using the host's Guest exit control if present, or close the Guest and reopen LiveContainer. Confirm the existing LiveContainer UI and sample apps remain available.
-5. Actual private/shared catalog comparison is deferred until the host exposes a filtered list capability. Record Guest execution, diagnostic observations, and catalog capability separately.
+5. On a compatible Host, compare the private and shared entries with the visible, unlocked apps in LiveContainer. Record Guest execution, diagnostic observations, and catalog results separately.
 6. In the disposable Guest, repeat the source smoke test to verify HTTPS, subscription persistence across Guest relaunch, and the system share sheet. Treat these as separate from direct Simulator verification.
 
 Physical-device import and Guest execution were confirmed by the project owner on November 26, 2026. The Guest detected all runtime hints and found both directory candidates. Actual catalog access and the return-to-host smoke check were not confirmed. See [the host integration findings](host-bridge.md#phase-0-poc-result).
+
+For the updated Bridge, install the matching Host and Guest builds. Run LCAppManager in classic mode with TweakLoader enabled. On **My Apps**, tap the play button of a visible app with a unique install folder. Verify the native switch prompt when **Switch App Without Asking** is off. Cancel once to confirm the Manager remains active, then accept and check the target app and its default container. Repeat with the setting on and with a shared app. An old Host can still show the catalog, but it does not enable the Run buttons.

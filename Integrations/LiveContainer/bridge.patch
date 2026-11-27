@@ -8,12 +8,19 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  extern char **environ;
  static int (*appMain)(int, char**, char**);
  NSUserDefaults *lcUserDefaults;
-@@ -41,3 +44,17 @@
+@@ -41,3 +44,24 @@
 ++(NSData *)lcVisibleAppCatalogV1 {
 +    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
 +        return nil;
 +    }
 +    return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
++}
++
+++(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
 +}
 +
 ++(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
@@ -26,7 +33,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  + (instancetype)lcSharedDefaults {
      if(!lcSharedDefaults) {
          lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
-@@ -749,3 +766,5 @@
+@@ -749,3 +773,5 @@
  int LiveContainerMain(int argc, char *argv[]) {
 +    const char *home = getenv("HOME");
 +    lcmHostHome = home ? [NSString stringWithUTF8String:home] : nil;
@@ -44,3 +51,28 @@ diff --git a/LiveContainerSwiftUI/Views/LCTabView.swift b/LiveContainerSwiftUI/V
 +            errorShow = true
 +        })
      }
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -521,3 +521,21 @@
++@interface NSUserDefaults (LCManagerGuestSwitchRoute)
+++ (NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request;
++@end
++
++@implementation NSUserDefaults (LCManagerGuestSwitch)
+++ (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request {
++    if (!NSThread.isMainThread || ![self respondsToSelector:@selector(lcManagerGuestSwitchURLV1:)]) {
++        return @NO;
++    }
++    NSURL *url = [self lcManagerGuestSwitchURLV1:request];
++    if (!url) {
++        return @NO;
++    }
++    NSString *replacement = nil;
++    return @(LCHandleControlAppURL(url, &replacement) == LCControlAppURLHandlingStop);
++}
++@end
++
+ // Handler for AppDelegate
+ @implementation UIApplication(LiveContainerHook)
+ - (void)hook__applicationOpenURLAction:(id)action payload:(NSDictionary *)payload origin:(id)origin {

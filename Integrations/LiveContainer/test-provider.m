@@ -66,6 +66,18 @@ int main(int argc, char *argv[]) {
         Check(!LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Unconsumed request overwritten");
         [defaults setObject:@{@"issuedAt": [NSDate dateWithTimeIntervalSinceNow:-601]} forKey:@"LCManagerPendingRequestV1"];
         Check(LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Expired slot did not accept a new request");
+        Check(LCMGuestSwitchURL(visible, home.path, group.path, @"livecontainer2") == nil,
+              @"An ambiguous shared folder name was routed");
+        Check(LCMGuestSwitchURL(locked, home.path, group.path, @"livecontainer2") == nil,
+              @"A locked target was routed");
+        MakeApp(privateRoot, @"Launch & Read", @{@"LCPatchRevision": @6});
+        NSData *unique = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\"}"
+                          dataUsingEncoding:NSUTF8StringEncoding];
+        NSURL *route = LCMGuestSwitchURL(unique, home.path, group.path, @"livecontainer2");
+        NSURLComponents *parts = [NSURLComponents componentsWithURL:route resolvingAgainstBaseURL:NO];
+        Check([parts.scheme isEqual:@"livecontainer2"] && [parts.host isEqual:@"livecontainer-launch"] &&
+              parts.queryItems.count == 1 && [parts.queryItems.firstObject.name isEqual:@"bundle-name"] &&
+              [parts.queryItems.firstObject.value isEqual:@"Launch & Read.app"], @"Wrong native Guest switch route");
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];
     }

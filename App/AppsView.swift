@@ -1,5 +1,6 @@
 import LCManagerKit
 import SwiftUI
+import UIKit
 
 struct AppsView: View {
     let repository: AppRepository
@@ -8,6 +9,8 @@ struct AppsView: View {
     @State private var query = ""
     @State private var isRefreshing = false
     @State private var showsHost = false
+    @State private var failedSwitch = false
+    @AppStorage("apps-sort-ascending") private var sortsAscending = true
 
     var body: some View {
         if #available(iOS 16, *) {
@@ -23,26 +26,26 @@ struct AppsView: View {
     }
 
     private var screen: some View {
-        List {
-            if let snapshot {
-                Section {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if let snapshot {
                     Text(message(for: snapshot.host.connection))
-                        .font(.subheadline)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("connection-message")
-                }
-                if let error = snapshot.error {
-                    Section("Apps") {
+                    if let error = snapshot.error {
                         Text(error == .disconnected ? "No compatible host is connected." : "The host cannot supply a filtered app list.")
+                            .multilineTextAlignment(.center)
+                    } else {
+                        appsSection(snapshot)
                     }
                 } else {
-                    appsSection(snapshot)
+                    ProgressView("Checking host…")
                 }
-            } else {
-                ProgressView("Checking host…")
             }
+            .padding()
         }
-        .navigationTitle("Apps")
+        .navigationTitle("My Apps")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Name or bundle identifier")
         .refreshable { await refresh() }
@@ -63,7 +66,20 @@ struct AppsView: View {
                 }
                 .disabled(snapshot == nil)
                 .accessibilityIdentifier("host-diagnostics")
+                Menu {
+                    Picker("Sort by", selection: $sortsAscending) {
+                        Text("Name (A–Z)").tag(true)
+                        Text("Name (Z–A)").tag(false)
+                    }
+                } label: {
+                    Label("Sort by", systemImage: "line.3.horizontal.decrease.circle")
+                }
             }
+        }
+        .alert("Couldn’t Open App", isPresented: $failedSwitch) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer could not switch to this copy. Refresh the list or check for another app with the same install folder.")
         }
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
@@ -72,34 +88,81 @@ struct AppsView: View {
         }
     }
 
+    @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
-        let apps = AppRepository.filter(snapshot.apps, query: query)
-        return Section(snapshot.host.connection == .demo ? "Sample apps" : "Installed apps") {
-            if apps.isEmpty {
-                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(apps) { app in
-                if #available(iOS 16, *) {
-                    NavigationLink(value: app) { appLabel(app) }
-                } else {
-                    NavigationLink {
-                        AppDetailView(app: app, isDemo: snapshot.host.connection == .demo)
+        let apps = AppRepository.filter(snapshot.apps, query: query).sorted {
+            $0.name.localizedStandardCompare($1.name) == (sortsAscending ? .orderedAscending : .orderedDescending)
+        }
+        if apps.isEmpty {
+            Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(apps) { app in
+            HStack(spacing: 12) {
+                detailsLink(app, isDemo: snapshot.host.connection == .demo)
+                if snapshot.host.connection == .connected,
+                   app.bundleIdentifier != Bundle.main.bundleIdentifier,
+                   HostActionClient().canSwitchGuest {
+                    Button {
+                        failedSwitch = !HostActionClient().switchGuest(to: app)
                     } label: {
-                        appLabel(app)
+                        Image(systemName: "play.fill")
+                            .frame(width: 28, height: 28)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .clipShape(Circle())
+                    .accessibilityLabel("Run \(app.name)")
+                    .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
             }
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        }
+        if !apps.isEmpty {
+            Text("Apps: \(apps.count)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        if snapshot.host.connection == .connected && !HostActionClient().canSwitchGuest {
+            Text("Opening apps requires the LiveContainer Guest switching bridge.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
-    private func appLabel(_ app: LCManagedApp) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(app.name).font(.headline)
-            Text("\(app.id.scope.rawValue) · \(app.version)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    @ViewBuilder
+    private func detailsLink(_ app: LCManagedApp, isDemo: Bool) -> some View {
+        Group {
+            if #available(iOS 16, *) {
+                NavigationLink(value: app) { appLabel(app) }
+            } else {
+                NavigationLink {
+                    AppDetailView(app: app, isDemo: isDemo)
+                } label: {
+                    appLabel(app)
+                }
+            }
         }
+        .buttonStyle(.plain)
+    }
+
+    private func appLabel(_ app: LCManagedApp) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "app.fill")
+                .font(.title2)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 48, height: 48)
+                .background(.background, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(app.name).font(.headline)
+                Text("\(app.id.scope.rawValue) · \(app.version)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
         .accessibilityIdentifier("app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
     }
 

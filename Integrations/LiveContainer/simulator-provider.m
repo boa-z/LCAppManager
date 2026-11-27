@@ -4,6 +4,7 @@
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
++ (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
@@ -27,5 +28,15 @@
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     return @(LCMQueueManagerRequest(defaults, request, [root stringByAppendingPathComponent:@"Home"],
                                     [root stringByAppendingPathComponent:@"Group"]));
+}
+
++ (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return @NO;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return @(LCMGuestSwitchURL(request, [root stringByAppendingPathComponent:@"Home"],
+                               [root stringByAppendingPathComponent:@"Group"], @"livecontainer") != nil);
 }
 @end

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HostStatusView: View {
     let host: HostInfo
+    var inSettingsTab = false
     let switchMode: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -11,6 +12,9 @@ struct HostStatusView: View {
             List {
                 Section("Capabilities") {
                     DetailField(label: "App list", value: appListStatus)
+                    if host.connection == .connected {
+                        DetailField(label: "Guest switching", value: HostActionClient().canSwitchGuest ? "Available" : "Unavailable")
+                    }
                     if host.connection == .unsupported {
                         Text("Browsing installed apps requires a catalog from LiveContainer that excludes hidden and locked apps.")
                             .font(.footnote)
@@ -19,7 +23,9 @@ struct HostStatusView: View {
                 }
                 Section {
                     Button(host.connection == .demo ? "Exit Demo Mode" : "Browse Sample Apps") {
-                        dismiss()
+                        if !inSettingsTab {
+                            dismiss()
+                        }
                         switchMode()
                     }
                     .accessibilityIdentifier("switch-demo-mode")
@@ -39,11 +45,13 @@ struct HostStatusView: View {
                     }
                 }
             }
-            .navigationTitle("Host diagnostics")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(inSettingsTab ? "Settings" : "Host diagnostics")
+            .navigationBarTitleDisplayMode(inSettingsTab ? .large : .inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    if !inSettingsTab {
+                        Button("Done") { dismiss() }
+                    }
                 }
             }
         }

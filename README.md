@@ -1,6 +1,8 @@
 # LCAppManager
 
-Independent SwiftUI Guest IPA for LiveContainer. The Apps tab supports search, details, refresh, and host diagnostics. The experimental Host Bridge adds a read-only catalog for a compatible LiveContainer build. Stock hosts still show connection diagnostics. Demo mode displays sample apps, including copies with the same bundle identifier in different storage scopes.
+Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-style app cards with separate details and Run controls, search, sorting, and refresh. The tab bar opens **Sources**, **Apps**, and **Settings**. Settings includes host diagnostics and a sample-data mode. A compatible Host Bridge provides the installed app catalog and Guest switching.
+
+Tap **Run** on an app card in classic mode to switch Guests from LCAppManager. LiveContainer handles its normal switch confirmation and the **Switch App Without Asking** preference. The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
 
 ## Software sources
 
@@ -8,7 +10,7 @@ Open **Sources → Add Source** and enter an HTTPS AltStore source URL. Select a
 
 Use **Manage Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your current subscriptions as a text file. Review the new URLs before saving. Import contacts a publisher only after you open its catalog. Exports include the original source URLs, including query parameters, so review the file before sharing it.
 
-With a compatible Host Bridge, source app details show installed copies with the same bundle identifier and flag newer dotted numeric versions. The experimental Host can receive a launch or HTTPS install request from the Manager and present it for approval after returning to LiveContainer. The existing Host handles signing, installation, and launch.
+With a compatible Host Bridge, source app details show installed copies with the same bundle identifier and flag newer dotted numeric versions. HTTPS install requests still go to the LiveContainer launcher for approval. The existing Host handles signing and installation.
 
 ## Build
 

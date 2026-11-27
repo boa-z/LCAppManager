@@ -21,8 +21,13 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Read only"))
             .firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        app.staticTexts["Shared · 2"].tap()
-        app.buttons["Request Launch in LiveContainer"].tap()
-        XCTAssertTrue(app.alerts["Request Queued"].waitForExistence(timeout: 5))
+        app.buttons["run-Shared-Reader.app"].tap()
+        XCTAssertTrue(app.alerts["Couldn’t Open App"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        let run = app.buttons["run-Private-Launch & Read.app"]
+        XCTAssertTrue(run.exists)
+        run.tap()
+        XCTAssertTrue(app.navigationBars["My Apps"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 }

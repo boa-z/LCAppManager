@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -120,6 +121,45 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
     NSData *catalog = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"apps": apps}
                                                       options:0 error:NULL];
     return catalog.length <= 1000000 ? catalog : nil;
+}
+
+static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *hostGroup, NSString *scheme) {
+    if (!scheme.length || ![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    NSData *catalog = LCMVisibleAppCatalog(hostHome, hostGroup);
+    NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
+    for (NSDictionary *app in response[@"apps"]) {
+        NSString *scope = app[@"scope"];
+        NSString *directory = app[@"directory"];
+        if (![scope isEqual:request[@"scope"]] || ![directory isEqual:request[@"directory"]] ||
+            ![app[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
+            continue;
+        }
+        NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
+        NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+        if ([privateRoot.path isEqualToString:sharedRoot.path]) {
+            sharedRoot = nil;
+        }
+        NSURL *otherRoot = [scope isEqualToString:@"private"] ? sharedRoot : privateRoot;
+        NSURL *otherCopy = [otherRoot URLByAppendingPathComponent:directory isDirectory:NO];
+        if (otherCopy) {
+            struct stat attributes;
+            if (lstat(otherCopy.fileSystemRepresentation, &attributes) == 0 || errno != ENOENT) {
+                return nil;
+            }
+        }
+        NSURLComponents *route = [[NSURLComponents alloc] init];
+        route.scheme = scheme;
+        route.host = @"livecontainer-launch";
+        route.queryItems = @[[NSURLQueryItem queryItemWithName:@"bundle-name" value:directory]];
+        return route.URL;
+    }
+    return nil;
 }
 
 static BOOL LCMQueueManagerRequest(NSUserDefaults *defaults, NSData *data, NSString *hostHome, NSString *hostGroup) {
