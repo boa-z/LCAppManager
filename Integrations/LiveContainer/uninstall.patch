@@ -1,0 +1,105 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index e5eedfd..2a96e02 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -19,6 +19,7 @@
+ #include <mach-o/ldsyms.h>
+ 
+ #include "LCManagerHostBridge.inc"
++#include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmCurrentContainer;
+@@ -100,6 +101,22 @@ +(NSURL *)lcManagerCopyLaunchURLV1:(NSData *)request {
+     return LCMGuestLaunchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, NO);
+ }
+ 
+++(NSDictionary *)lcManagerUninstallV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    @synchronized (lcUserDefaults) {
++        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        return LCMUninstallRequest(request, lcmHostHome, lcAppGroupPath, ^BOOL(NSString *folder) {
++            return [folder isEqual:lcmCurrentContainer] || [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++        }, ^BOOL(NSString *folder) {
++            return [LCSharedUtils removeKeychainItemsForContainer:folder];
++        });
++    }
++}
++
+ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return @NO;
+diff --git a/LiveContainer/LCSharedUtils.h b/LiveContainer/LCSharedUtils.h
+index daf7b7b..11dcab9 100644
+--- a/LiveContainer/LCSharedUtils.h
++++ b/LiveContainer/LCSharedUtils.h
+@@ -5,6 +5,7 @@
+ + (NSString *)appGroupID;
+ + (NSURL*) appGroupPath;
+ + (NSString *)certificatePassword;
+++ (BOOL)removeKeychainItemsForContainer:(NSString *)identity NS_SWIFT_NAME(removeKeychainItems(container:));
+ + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
+ + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
+ + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;
+diff --git a/LiveContainer/LCSharedUtils.m b/LiveContainer/LCSharedUtils.m
+index 5f95bef..eb01c9c 100644
+--- a/LiveContainer/LCSharedUtils.m
++++ b/LiveContainer/LCSharedUtils.m
+@@ -7,12 +7,31 @@
+ extern NSUserDefaults *lcUserDefaults;
+ extern NSString *lcAppUrlScheme;
+ extern NSBundle *lcMainBundle;
++extern OSStatus (*orig_SecItemDelete)(CFDictionaryRef query);
+ 
+ NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
+ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
+ 
+ @implementation LCSharedUtils
+ 
+++ (BOOL)removeKeychainItemsForContainer:(NSString *)identity {
++    if (identity.length == 0) {
++        return NO;
++    }
++    BOOL cleared = YES;
++    for (id itemClass in @[(__bridge id)kSecClassGenericPassword, (__bridge id)kSecClassInternetPassword,
++                           (__bridge id)kSecClassCertificate, (__bridge id)kSecClassKey,
++                           (__bridge id)kSecClassIdentity]) {
++        NSDictionary *query = @{(__bridge NSString *)kSecClass: itemClass, @"alis": identity};
++        OSStatus status = orig_SecItemDelete((__bridge CFDictionaryRef)query);
++        if (status != errSecSuccess && status != errSecItemNotFound) {
++            cleared = NO;
++            NSLog(@"[LC] Failed to remove keychain items: %d", (int)status);
++        }
++    }
++    return cleared;
++}
++
+ + (NSString*) teamIdentifier {
+     static NSString* ans = nil;
+     static dispatch_once_t onceToken;
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index 63ba439..157ad6e 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -169,16 +169,7 @@ extension LCUtils {
+     }
+     
+     public static func removeAppKeychain(dataUUID label: String) {
+-        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
+-          let status = SecItemDelete([
+-            kSecClass as String: $0,
+-            "alis": label,
+-          ] as CFDictionary)
+-          if status != errSecSuccess && status != errSecItemNotFound {
+-              //Error while removing class $0
+-              NSLog("[LC] Failed to find keychain items: \(status)")
+-          }
+-        }
++        _ = LCSharedUtils.removeKeychainItems(container: label)
+     }
+     
+     public static func forEachInstalledLC(isFree: Bool, block: (String, inout Bool) -> Void) {

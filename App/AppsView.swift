@@ -29,6 +29,8 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var failedCopyLaunchURL = false
+    @State private var uninstallResult: String?
+    @State private var isUninstalling = false
     @State private var chosenContainers: [LCAppID: String] = [:]
     @AppStorage("apps-sort-mode") private var savedSortMode: String?
     @AppStorage("apps-sort-custom") private var savedCustomOrder = Data()
@@ -165,6 +167,13 @@ struct AppsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Refresh the app list and check that the selected copy and container are still available.")
+        }
+        .alert("Uninstall", isPresented: Binding(get: { uninstallResult != nil }, set: {
+            if !$0 { uninstallResult = nil }
+        })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(uninstallResult ?? "")
         }
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
@@ -373,6 +382,15 @@ struct AppsView: View {
                         Label("Add to Home Screen", systemImage: "plus.app")
                     }
                 }
+                if snapshot.host.connection == .connected, app.id.scope == .private,
+                   app.bundleIdentifier != Bundle.main.bundleIdentifier, HostActionClient().canUninstallApps {
+                    Button(role: .destructive) {
+                        Task { await uninstall(app) }
+                    } label: {
+                        Label("Uninstall", systemImage: "trash")
+                    }
+                    .disabled(isUninstalling || isStagingInstall || installFraction != nil)
+                }
             }
         }
         if !apps.isEmpty {
@@ -385,6 +403,27 @@ struct AppsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    @MainActor
+    private func uninstall(_ app: LCManagedApp) async {
+        guard !isUninstalling else { return }
+        isUninstalling = true
+        defer { isUninstalling = false }
+        guard let deleteData = await UninstallReview.deleteData(for: app) else { return }
+        let result = await Task.detached(priority: .userInitiated) {
+            HostActionClient().uninstall(app, deleteData: deleteData)
+        }.value
+        switch result {
+        case .deleted:
+            chosenContainers.removeValue(forKey: app.id)
+        case .cleanupPending:
+            chosenContainers.removeValue(forKey: app.id)
+            uninstallResult = "The app was removed, but LiveContainer could not finish cleaning up all requested data."
+        case .refused:
+            uninstallResult = "LiveContainer could not safely uninstall this copy. Refresh the app list, stop the app if it is running, or try keeping its data."
+        }
+        await refresh()
     }
 
     @ViewBuilder

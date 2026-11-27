@@ -1,4 +1,5 @@
 #include "LCManagerHostBridge.inc"
+#include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
 #include <stdlib.h>
 
@@ -53,6 +54,47 @@ static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSUR
     LCMRecoverInstallInbox(defaults, home.path);
     Check(![files fileExistsAtPath:active.path] && ![defaults objectForKey:LCMPendingRequestKey],
           @"Recovery kept an expired request or archive");
+}
+
+static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *dataRoot = [home URLByAppendingPathComponent:@"Documents/Data/Application"];
+    NSString *folder = NSUUID.UUID.UUIDString;
+    NSURL *container = [dataRoot URLByAppendingPathComponent:folder];
+    Check([files createDirectoryAtURL:container withIntermediateDirectories:YES attributes:nil error:NULL] &&
+          [@{@"appIdentifier": @"test.reader"} writeToURL:[container URLByAppendingPathComponent:@"LCContainerInfo.plist"] error:NULL],
+          @"Could not create uninstall data fixture");
+    NSDictionary *app = @{@"LCPatchRevision": @6, @"LCDataUUID": folder};
+    MakeApp(privateRoot, @"Uninstall Fixture", app);
+    NSURL *bundle = [privateRoot URLByAppendingPathComponent:@"Uninstall Fixture.app"];
+    __block NSUInteger cleared = 0;
+    NSDictionary *(^uninstall)(BOOL, BOOL, NSString *) = ^NSDictionary *(BOOL deleteData, BOOL busy, NSString *version) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{
+            @"scope": @"private", @"directory": bundle.lastPathComponent, @"bundleIdentifier": @"test.reader",
+            @"expectedContainers": @[folder], @"expectedVersion": version,
+            @"expectedInstallationDate": NSNull.null, @"deleteData": @(deleteData)
+        } options:0 error:NULL];
+        return LCMUninstallRequest(request, home.path, group.path, ^BOOL(NSString *identity) {
+            return busy && [identity isEqual:folder];
+        }, ^BOOL(NSString *identity) {
+            Check([identity isEqual:folder], @"Uninstall cleared the wrong Keychain label");
+            cleared++;
+            return YES;
+        });
+    };
+    MakeApp(sharedRoot, @"Uninstall Reference", app);
+    Check(!uninstall(YES, NO, @"2") && !uninstall(NO, YES, @"2") && !uninstall(NO, NO, @"1") &&
+          [files fileExistsAtPath:bundle.path] && [files fileExistsAtPath:container.path] && cleared == 0,
+          @"Uninstall accepted a shared data reference, running container or stale confirmation");
+    Check([uninstall(NO, NO, @"2")[@"cleanupPending"] isEqual:@NO] &&
+          ![files fileExistsAtPath:bundle.path] && [files fileExistsAtPath:container.path] && cleared == 0,
+          @"Uninstall with Keep Data deleted owned data or left the app");
+    Check([files removeItemAtURL:[sharedRoot URLByAppendingPathComponent:@"Uninstall Reference.app"] error:NULL],
+          @"Could not clear shared uninstall reference fixture");
+    MakeApp(privateRoot, @"Uninstall Fixture", app);
+    Check([uninstall(YES, NO, @"2")[@"cleanupPending"] isEqual:@NO] &&
+          ![files fileExistsAtPath:bundle.path] && ![files fileExistsAtPath:container.path] && cleared == 1,
+          @"Uninstall with Delete Data did not remove the app, data, and Keychain label");
 }
 
 static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
@@ -526,6 +568,7 @@ int main(int argc, char *argv[]) {
                                home, group, YES), @"Could not restore fixture settings");
         Check([NSDictionary dictionaryWithContentsOfURL:settings][@"remark"] == nil, @"Empty remark did not clear the key");
         TestContainerLifecycle(privateRoot, sharedRoot, home, group);
+        TestUninstall(privateRoot, sharedRoot, home, group);
         TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

@@ -31,6 +31,31 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canUninstallApps: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerUninstallV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    public func uninstall(_ app: LCManagedApp, deleteData: Bool) -> HostContainerDeletion {
+        guard app.id.scope == .private else { return .refused }
+        var fields = containerRequest("uninstall", value: "", for: app)
+        fields["deleteData"] = deleteData
+        fields["expectedVersion"] = app.version
+        if let installationDate = app.installationDate {
+            fields["expectedInstallationDate"] = installationDate.timeIntervalSince1970
+        } else {
+            fields["expectedInstallationDate"] = NSNull()
+        }
+        guard let result = invoke(fields, using: "lcManagerUninstallV1:") as? [String: Bool],
+              let cleanupPending = result["cleanupPending"] else {
+            return .refused
+        }
+        return cleanupPending ? .cleanupPending : .deleted
+    }
+
     public var canManageTweaks: Bool? {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
     }
