@@ -6,10 +6,17 @@ struct DataManagementView: View {
     @State private var review: HostActionClient.UnusedDataReview?
     @State private var error = false
     @State private var outcome: HostActionClient.UnusedDataCleanup?
+    @State private var canMove = false
+    @State private var moveFailed = false
+    @State private var migration: HostActionClient.DanglingFolderMigration?
 
     var body: some View {
         Form {
-            Button("Clean Up Unused Data Folders", role: .destructive, action: prepare)
+            if canMove {
+                Button("Move Dangling Folders Out of App Group", action: move)
+                    .disabled(busy)
+            }
+            Button("Clean Unused Data Folders", role: .destructive, action: prepare)
                 .disabled(busy)
             if busy {
                 ProgressView()
@@ -18,7 +25,8 @@ struct DataManagementView: View {
         }
         .navigationTitle("Data Management")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Clean Up Unused Data Folders", isPresented: Binding(
+        .task { canMove = HostActionClient().canMoveDanglingFolders }
+        .alert("Clean Unused Data Folders", isPresented: Binding(
             get: { review != nil },
             set: { if !$0 { review = nil } }
         ), presenting: review) { preview in
@@ -50,6 +58,23 @@ struct DataManagementView: View {
                 Text("\(result.removed) unused data folders were removed.")
             }
         }
+        .alert("Couldn’t Move Dangling Folders", isPresented: $moveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The Host couldn’t verify the shared storage or is updating apps or tweaks.")
+        }
+        .alert(migration?.skipped == 0 ? "Move Complete" : "Move Incomplete", isPresented: Binding(
+            get: { migration != nil },
+            set: { if !$0 { migration = nil } }
+        ), presenting: migration) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { result in
+            if result.skipped == 0 {
+                Text("Moved \(result.dataMoved) data items and \(result.tweaksMoved) tweak items into private storage.")
+            } else {
+                Text("Moved \(result.dataMoved) data items and \(result.tweaksMoved) tweak items. \(result.skipped) items remain in the App Group.")
+            }
+        }
     }
 
     private func prepare() {
@@ -73,6 +98,18 @@ struct DataManagementView: View {
             busy = false
             outcome = result
             error = result == nil
+        }
+    }
+
+    private func move() {
+        busy = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                HostActionClient().moveDanglingFolders()
+            }.value
+            busy = false
+            migration = result
+            moveFailed = result == nil
         }
     }
 }

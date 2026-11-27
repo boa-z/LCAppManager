@@ -1,0 +1,35 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index c1a7826..6fb5dfb 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -24,6 +24,7 @@
+ #include "LCManagerLaunchPreferences.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
++#include "LCManagerDataMigration.inc"
+ #include "LCManagerProtection.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmCurrentContainer;
+@@ -526,6 +527,22 @@ +(NSDictionary *)lcManagerDataCleanupV1:(NSData *)request {
+     }
+ }
+ 
+++(NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        return nil;
++    }
++    @synchronized (lcUserDefaults) {
++        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        return LCMMoveDanglingFoldersRequest(request, lcmHostHome, lcAppGroupPath, YES, ^BOOL(NSString *folder) {
++            return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
++                [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++        });
++    }
++}
++
+ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return @NO;

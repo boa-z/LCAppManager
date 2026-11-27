@@ -466,8 +466,8 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launch()
         app.tabBars.buttons["Settings"].tap()
         app.buttons["Data Management"].tap()
-        let cleanup = app.buttons["Clean Up Unused Data Folders"]
-        let review = app.alerts["Clean Up Unused Data Folders"]
+        let cleanup = app.buttons["Clean Unused Data Folders"]
+        let review = app.alerts["Clean Unused Data Folders"]
         cleanup.tap()
         XCTAssertTrue(review.waitForExistence(timeout: 5), app.debugDescription)
         review.buttons["Cancel"].tap()
@@ -482,6 +482,42 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("HiddenData").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("SharedData").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: data.appendingPathComponent("ActiveData").path))
+    }
+
+    @MainActor
+    func testMoveDanglingFoldersReportsConflict() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let root = URL(fileURLWithPath: fixture).appendingPathComponent("Migration")
+        let source = root.appendingPathComponent("Group/LiveContainer")
+        let destination = root.appendingPathComponent("Home/Documents")
+        let files = FileManager.default
+        let moved = ["Data/Application/Move", "Tweaks/Loose"]
+        defer {
+            for name in moved {
+                try? files.moveItem(at: destination.appendingPathComponent(name), to: source.appendingPathComponent(name))
+            }
+        }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let move = app.buttons["Move Dangling Folders Out of App Group"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5), app.debugDescription)
+        move.tap()
+        let result = app.alerts["Move Incomplete"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+        for name in moved {
+            XCTAssertTrue(files.fileExists(atPath: destination.appendingPathComponent(name).path))
+            XCTAssertFalse(files.fileExists(atPath: source.appendingPathComponent(name).path))
+        }
+        for name in ["Data/Application/Conflict", "Data/Application/Bound", "Tweaks/Keep.disabled"] {
+            XCTAssertTrue(files.fileExists(atPath: source.appendingPathComponent(name).path))
+        }
     }
 
     @MainActor

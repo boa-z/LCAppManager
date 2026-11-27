@@ -38,6 +38,24 @@ public struct HostActionClient: Sendable {
         return UnusedDataCleanup(removed: removed, incomplete: incomplete)
     }
 
+    public var canMoveDanglingFolders: Bool {
+        (invoke(["operation": "capabilities"], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Bool])?["moveDangling"] == true
+    }
+
+    public struct DanglingFolderMigration: Sendable {
+        public let dataMoved: Int
+        public let tweaksMoved: Int
+        public let skipped: Int
+    }
+
+    public func moveDanglingFolders() -> DanglingFolderMigration? {
+        guard let reply = invoke(["operation": "move"], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Int],
+              let dataMoved = reply["dataMoved"], (0...8192).contains(dataMoved),
+              let tweaksMoved = reply["tweaksMoved"], (0...8192).contains(tweaksMoved),
+              let skipped = reply["skipped"], (0...16384).contains(skipped) else { return nil }
+        return DanglingFolderMigration(dataMoved: dataMoved, tweaksMoved: tweaksMoved, skipped: skipped)
+    }
+
     public var isAvailable: Bool {
         #if os(iOS)
         bridgeMethod(named: "lcQueueManagerRequestV1:") != nil

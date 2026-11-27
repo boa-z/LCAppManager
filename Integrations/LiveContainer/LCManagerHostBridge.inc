@@ -598,7 +598,8 @@ static NSArray *LCMDirectoryNames(int directory) {
 }
 
 static BOOL LCMCollectContainerReferencesWithValidation(NSURL *root, NSString *excludedApp,
-                                                        NSMutableSet *references, BOOL strict) {
+                                                        NSMutableSet *references, BOOL strict,
+                                                        NSMutableSet *tweakReferences) {
     int directory = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0) {
         return NO;
@@ -633,6 +634,14 @@ static BOOL LCMCollectContainerReferencesWithValidation(NSURL *root, NSString *e
             complete = NO;
             break;
         }
+        if (tweakReferences && metadata[@"LCTweakFolder"] && ![metadata[@"LCTweakFolder"] isEqual:@""]) {
+            NSString *folder = LCMContainerFolder(metadata[@"LCTweakFolder"]);
+            if (!folder) {
+                complete = NO;
+                break;
+            }
+            [tweakReferences addObject:LCMContainerReferenceKey(folder)];
+        }
         NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
         if (strict && metadata[@"LCDataUUID"] && !defaultID) {
             complete = NO;
@@ -659,7 +668,7 @@ static BOOL LCMCollectContainerReferencesWithValidation(NSURL *root, NSString *e
 }
 
 static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NSMutableSet *references) {
-    return LCMCollectContainerReferencesWithValidation(root, excludedApp, references, NO);
+    return LCMCollectContainerReferencesWithValidation(root, excludedApp, references, NO, nil);
 }
 
 static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHome, NSString *hostGroup,

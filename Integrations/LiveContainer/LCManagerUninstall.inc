@@ -165,9 +165,9 @@ static NSDictionary *LCMUnusedContainerSnapshot(int root, NSString *home, NSStri
     NSMutableSet *references = [NSMutableSet set];
     NSURL *privateRoot = LCMApplicationsRoot(home, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(group, @"LiveContainer");
-    if (!privateRoot || !LCMCollectContainerReferencesWithValidation(privateRoot, nil, references, YES) ||
+    if (!privateRoot || !LCMCollectContainerReferencesWithValidation(privateRoot, nil, references, YES, nil) ||
         (sharedRoot ? ![privateRoot.path isEqual:sharedRoot.path] &&
-                  !LCMCollectContainerReferencesWithValidation(sharedRoot, nil, references, YES)
+                  !LCMCollectContainerReferencesWithValidation(sharedRoot, nil, references, YES, nil)
                 : !LCMSharedApplicationsAbsent(group))) {
         return nil;
     }

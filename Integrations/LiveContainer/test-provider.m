@@ -3,6 +3,7 @@
 #include "LCManagerLaunchPreferences.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include <stdlib.h>
 
@@ -954,6 +955,55 @@ static void TestTweakImport(NSUserDefaults *defaults, NSURL *home) {
     }
 }
 
+static void TestDanglingFolderMigration(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Migration/Home" isDirectory:YES];
+    NSURL *group = [base URLByAppendingPathComponent:@"Migration/Group" isDirectory:YES];
+    NSURL *private = [home URLByAppendingPathComponent:@"Documents"];
+    NSURL *shared = [group URLByAppendingPathComponent:@"LiveContainer"];
+    MakeApp([private URLByAppendingPathComponent:@"Applications"], @"Private", @{});
+    NSURL *applications = [shared URLByAppendingPathComponent:@"Applications"];
+    MakeApp(applications, @"Hidden", @{@"isHidden": @YES, @"LCDataUUID": @"Bound", @"LCTweakFolder": @"Keep"});
+    NSFileManager *files = NSFileManager.defaultManager;
+    for (NSString *relative in @[@"Data/Application/Bound", @"Data/Application/Active", @"Data/Application/Move",
+                                  @"Data/Application/Conflict", @"Tweaks/Keep.disabled", @"Tweaks/Loose"]) {
+        Check([files createDirectoryAtURL:[shared URLByAppendingPathComponent:relative]
+               withIntermediateDirectories:YES attributes:nil error:NULL], @"Could not create shared migration fixture");
+    }
+    Check([files createDirectoryAtURL:[private URLByAppendingPathComponent:@"Data/Application/Conflict"]
+           withIntermediateDirectories:YES attributes:nil error:NULL], @"Could not create collision fixture");
+    Check([files createSymbolicLinkAtURL:[shared URLByAppendingPathComponent:@"Tweaks/Alias"]
+               withDestinationURL:private error:NULL], @"Could not create migration symlink");
+    NSURL *loader = [shared URLByAppendingPathComponent:@"Tweaks/TweakLoader.dylib"];
+    Check([[@"test" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:loader atomically:YES], @"Could not create loader fixture");
+    NSData *request = [@"{\"operation\":\"move\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *(^move)(NSString *, BOOL) = ^NSDictionary *(NSString *groupPath, BOOL primary) {
+        return LCMMoveDanglingFoldersRequest(request, home.path, groupPath, primary, ^BOOL(NSString *name) {
+            return [name isEqual:@"Active"];
+        });
+    };
+    Check(move(group.path, NO) == nil && move(nil, YES) == nil, @"Moved data without a distinct primary App Group");
+    MakeApp(applications, @"Invalid", @{@"LCTweakFolder": @123});
+    Check(move(group.path, YES) == nil &&
+          [files removeItemAtURL:[applications URLByAppendingPathComponent:@"Invalid.app"] error:NULL],
+          @"Moved data despite malformed shared bindings");
+    LCMWorkspaceTweakSigning = YES;
+    Check(move(group.path, YES) == nil, @"Moved tweaks during signing");
+    LCMWorkspaceTweakSigning = NO;
+    NSDictionary *result = move(group.path, YES);
+    Check([result[@"dataMoved"] isEqual:@1] && [result[@"tweaksMoved"] isEqual:@1] &&
+          [result[@"skipped"] isEqual:@1], @"Migration did not report moves and the existing destination");
+    for (NSString *relative in @[@"Data/Application/Bound", @"Data/Application/Active", @"Data/Application/Conflict",
+                                  @"Tweaks/Keep.disabled", @"Tweaks/Alias", @"Tweaks/TweakLoader.dylib"]) {
+        Check([files fileExistsAtPath:[shared URLByAppendingPathComponent:relative].path], @"Migration moved a protected item");
+    }
+    for (NSString *relative in @[@"Data/Application/Move", @"Tweaks/Loose"]) {
+        NSURL *source = [shared URLByAppendingPathComponent:relative];
+        NSURL *destination = [private URLByAppendingPathComponent:relative];
+        Check(![files fileExistsAtPath:source.path] && [files moveItemAtURL:destination toURL:source error:NULL],
+              @"Migration did not move the item, or fixture could not be restored");
+    }
+}
+
 static void TestBulkCleanup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
     NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
@@ -1267,6 +1317,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
+        TestDanglingFolderMigration(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

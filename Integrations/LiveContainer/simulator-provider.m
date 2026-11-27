@@ -2,6 +2,7 @@
 #include "LCManagerLaunchPreferences.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include <stdlib.h>
 
@@ -15,6 +16,7 @@ static BOOL fixtureProtectionSession;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 + (NSDictionary *)lcManagerDataCleanupV1:(NSData *)request;
++ (NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request;
 + (NSNumber *)lcManagerCanSignTweaksV1:(NSData *)request;
 + (void)lcManagerSignTweaksV1:(NSData *)request completion:(void (^)(NSString *))completion;
 + (NSData *)lcManagerAppIconV1:(NSData *)request;
@@ -126,6 +128,18 @@ static BOOL fixtureProtectionSession;
         return [name isEqual:@"ActiveData"];
     }, ^BOOL(__unused NSString *name) {
         return YES;
+    });
+}
+
++ (NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    if (!fixture) {
+        return nil;
+    }
+    NSString *base = [[NSString stringWithUTF8String:fixture] stringByAppendingPathComponent:@"Migration"];
+    return LCMMoveDanglingFoldersRequest(request, [base stringByAppendingPathComponent:@"Home"],
+                                         [base stringByAppendingPathComponent:@"Group"], YES, ^BOOL(NSString *name) {
+        return [name isEqual:@"Active"];
     });
 }
 
