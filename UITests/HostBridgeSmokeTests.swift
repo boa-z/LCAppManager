@@ -375,6 +375,32 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testTweakDeletionUsesHostBridge() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let file = URL(fileURLWithPath: fixture)
+            .appendingPathComponent("Home/Documents/Tweaks/Delete Sample.dylib")
+        try Data("fixture".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.descendants(matching: .any).matching(identifier: "Tweaks").firstMatch.tap()
+
+        let row = app.staticTexts["Delete Sample.dylib"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        row.press(forDuration: 1)
+        app.buttons["Delete"].firstMatch.tap()
+        let removed = NSPredicate { _, _ in !FileManager.default.fileExists(atPath: file.path) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: removed, object: nil)],
+                                      timeout: 5), .completed)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), app.debugDescription)
+    }
+
+    @MainActor
     func testMultitaskAutoLaunchPersistsInHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <removefile.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -190,7 +191,8 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         return LCMWorkspacePreferences(request, defaults, shared);
     }
     if ([operation isEqual:@"capabilities"]) {
-        return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"managesProtection": @(primary)});
+        return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"deletesTweaks": @(primary),
+                                  @"managesProtection": @(primary)});
     }
     BOOL hiddenPresentation = [operation isEqual:@"hiddenAppPresentation"];
     if (hiddenPresentation || [operation isEqual:@"lockedAppPresentation"]) {
@@ -236,14 +238,19 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     if ([operation isEqual:@"createTweakFolder"]) {
         success = LCMEditableTweakName(name) && ![name hasSuffix:LCMDisabledSuffix] &&
             mkdirat(descriptor, name.fileSystemRepresentation, 0700) == 0;
-    } else if ([operation isEqual:@"setTweakEnabled"] || [operation isEqual:@"renameTweak"]) {
+    } else if ([operation isEqual:@"deleteTweak"] || [operation isEqual:@"setTweakEnabled"] ||
+               [operation isEqual:@"renameTweak"]) {
         struct stat attributes;
         if (LCMEditableTweakName(name) &&
             fstatat(descriptor, name.fileSystemRepresentation, &attributes, AT_SYMLINK_NOFOLLOW) == 0 &&
             (S_ISDIR(attributes.st_mode) || S_ISREG(attributes.st_mode))) {
             BOOL currentlyEnabled = ![name hasSuffix:LCMDisabledSuffix];
             NSString *destination = nil;
-            if ([operation isEqual:@"renameTweak"]) {
+            if ([operation isEqual:@"deleteTweak"]) {
+                success = S_ISDIR(attributes.st_mode)
+                    ? removefileat(descriptor, name.fileSystemRepresentation, NULL, REMOVEFILE_RECURSIVE) == 0
+                    : unlinkat(descriptor, name.fileSystemRepresentation, 0) == 0;
+            } else if ([operation isEqual:@"renameTweak"]) {
                 NSString *newName = LCMTweakName(request[@"newName"]);
                 if (LCMEditableTweakName(newName) && ![newName hasSuffix:LCMDisabledSuffix]) {
                     destination = currentlyEnabled ? newName : [newName stringByAppendingString:LCMDisabledSuffix];

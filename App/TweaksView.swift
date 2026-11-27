@@ -7,6 +7,8 @@ struct TweaksView: View {
     @State private var items: [HostTweakItem]?
     @State private var nameEditor: TweakNameEdit?
     @State private var failed = false
+    @State private var deletionFailed = false
+    @State private var canDelete = false
     private let actions = HostActionClient()
 
     var body: some View {
@@ -51,6 +53,9 @@ struct TweaksView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Check that the item still exists and the new name is available.")
+        }
+        .alert("Couldn’t Delete Tweak", isPresented: $deletionFailed) {
+            Button("OK", role: .cancel) {}
         }
         .sheet(item: $nameEditor) { edit in
             TweakNameView(edit: edit) { name in
@@ -97,7 +102,30 @@ struct TweaksView: View {
                 Button { nameEditor = .init(item: item) } label: {
                     Label("Rename", systemImage: "pencil")
                 }
+                if canDelete {
+                    Button(role: .destructive) { delete(item) } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
             }
+        }
+        .swipeActions {
+            if item.editable && canDelete {
+                Button(role: .destructive) { delete(item) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func delete(_ item: HostTweakItem) {
+        let folder = path
+        Task {
+            let success = await Task.detached(priority: .userInitiated) {
+                HostActionClient().deleteTweak(item, in: folder)
+            }.value
+            reload()
+            deletionFailed = !success
         }
     }
 
@@ -112,5 +140,6 @@ struct TweaksView: View {
 
     @MainActor private func reload() {
         items = actions.tweaks(in: path)
+        canDelete = items != nil && actions.canDeleteTweaks
     }
 }

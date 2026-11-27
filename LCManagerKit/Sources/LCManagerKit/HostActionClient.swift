@@ -370,6 +370,15 @@ public struct HostActionClient: Sendable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    public var canDeleteTweaks: Bool {
+        workspace(["operation": "capabilities"], as: [String: Bool].self)?["deletesTweaks"] == true
+    }
+
+    public func deleteTweak(_ item: HostTweakItem, in path: [String]) -> Bool {
+        workspace(["operation": "deleteTweak", "name": item.id, "path": path],
+                  as: [String: Bool].self)?["success"] == true
+    }
+
     public func createTweakFolder(named name: String, in path: [String]) -> Bool {
         workspace(["operation": "createTweakFolder", "name": name, "path": path],
                   as: [String: Bool].self)?["success"] == true

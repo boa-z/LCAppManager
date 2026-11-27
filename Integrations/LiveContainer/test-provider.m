@@ -894,6 +894,31 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
           @"Workspace path escaped the tweak root");
     Check(Workspace(@"{\"operation\":\"createTweakFolder\",\"path\":[\"Guest Tweaks.disabled\"],\"name\":\"Nested\"}",
                     defaults, home, YES) != nil, @"Could not create a nested tweak folder");
+    NSURL *nested = [tweaks URLByAppendingPathComponent:@"Guest Tweaks.disabled/Nested" isDirectory:YES];
+    NSURL *loader = [tweaks URLByAppendingPathComponent:@"TweakLoader.dylib"];
+    NSURL *library = [nested URLByAppendingPathComponent:@"Sample.dylib"];
+    NSURL *neighbor = [nested URLByAppendingPathComponent:@"Keep.dylib"];
+    NSData *sample = [@"fixture" dataUsingEncoding:NSUTF8StringEncoding];
+    Check([sample writeToURL:loader atomically:YES] && [sample writeToURL:library atomically:YES] &&
+          [sample writeToURL:neighbor atomically:YES], @"Could not create deletion fixtures");
+    Check([files createSymbolicLinkAtURL:[nested URLByAppendingPathComponent:@"Link"]
+                   withDestinationURL:loader error:NULL], @"Could not create nested symlink");
+    NSString *deleteLibrary = @"{\"operation\":\"deleteTweak\",\"path\":[\"Guest Tweaks.disabled\",\"Nested\"],\"name\":\"Sample.dylib\"}";
+    Check(Workspace(deleteLibrary, defaults, home, NO) == nil &&
+          [files fileExistsAtPath:library.path], @"Secondary instance deleted a tweak");
+    Check(Workspace(deleteLibrary, defaults, home, YES) != nil &&
+          ![files fileExistsAtPath:library.path] && [files fileExistsAtPath:neighbor.path],
+          @"Deleting a tweak did not preserve its neighbor");
+    Check(Workspace(deleteLibrary, defaults, home, YES) == nil, @"Missing tweak deletion succeeded");
+    Check(Workspace(@"{\"operation\":\"deleteTweak\",\"path\":[],\"name\":\"TweakLoader.dylib\"}",
+                    defaults, home, YES) == nil, @"Workspace allowed deleting the loader");
+    Check(Workspace(@"{\"operation\":\"deleteTweak\",\"path\":[],\"name\":\"Escape\"}",
+                    defaults, home, YES) == nil, @"Workspace allowed deleting a top-level symlink");
+    Check(Workspace(@"{\"operation\":\"deleteTweak\",\"path\":[\"Escape\"],\"name\":\"Documents\"}",
+                    defaults, home, YES) == nil, @"Workspace followed a symlink in a deletion path");
+    Check(Workspace(@"{\"operation\":\"deleteTweak\",\"path\":[\"Guest Tweaks.disabled\"],\"name\":\"Nested\"}",
+                    defaults, home, YES) != nil && ![files fileExistsAtPath:nested.path] &&
+          [files fileExistsAtPath:loader.path], @"Folder deletion followed a nested symlink or left contents behind");
 }
 
 int main(int argc, char *argv[]) {
