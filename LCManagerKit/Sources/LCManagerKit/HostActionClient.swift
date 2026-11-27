@@ -27,6 +27,18 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
     }
 
+    public func icon(for app: LCManagedApp, dark: Bool) -> Data? {
+        guard let data = invoke([
+            "scope": app.id.scope == .private ? "private" : "shared",
+            "directory": app.id.relativeBundleDirectory,
+            "bundleIdentifier": app.bundleIdentifier,
+            "appearance": dark ? "dark" : "light"
+        ], using: "lcManagerAppIconV1:") as? Data, data.count <= 1_000_000 else {
+            return nil
+        }
+        return data
+    }
+
     public func preferences() -> [String: Bool]? {
         workspace(["operation": "preferences"], as: [String: Bool].self)
     }

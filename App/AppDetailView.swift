@@ -12,6 +12,17 @@ struct AppDetailView: View {
                 DetailField(label: "Version", value: app.version)
                 DetailField(label: "Storage", value: app.id.scope.rawValue)
                 DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
+                if let remark = app.remark {
+                    DetailField(label: "Remark", value: remark)
+                }
+            }
+            if app.is32Bit || app.needsJIT {
+                Section("Runtime") {
+                    if app.is32Bit {
+                        DetailField(label: "Architecture", value: "32-bit")
+                    }
+                    DetailField(label: "Requires JIT", value: app.needsJIT ? "Yes" : "No")
+                }
             }
             if !app.containers.isEmpty {
                 Section("Containers") {

@@ -7,6 +7,7 @@
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
++ (NSData *)lcManagerAppIconV1:(NSData *)request;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
@@ -58,5 +59,15 @@
     NSString *suite = [@"LCM.Workspace." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     return LCMWorkspaceRequest(request, defaults, [root stringByAppendingPathComponent:@"Home"], YES);
+}
+
++ (NSData *)lcManagerAppIconV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return LCMAppIconRequest(request, [root stringByAppendingPathComponent:@"Home"],
+                            [root stringByAppendingPathComponent:@"Group"]);
 }
 @end

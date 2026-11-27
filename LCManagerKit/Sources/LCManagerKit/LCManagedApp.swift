@@ -5,14 +5,21 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
     public let version: String
     public let containers: [LCAppContainer]
     public let defaultContainerID: String?
+    public let remark: String?
+    public let needsJIT: Bool
+    public let is32Bit: Bool
 
     public init(id: LCAppID, name: String, bundleIdentifier: String, version: String,
-                containers: [LCAppContainer] = [], defaultContainerID: String? = nil) {
+                containers: [LCAppContainer] = [], defaultContainerID: String? = nil,
+                remark: String? = nil, needsJIT: Bool = false, is32Bit: Bool = false) {
         self.id = id
         self.name = name
         self.bundleIdentifier = bundleIdentifier
         self.version = version
         self.containers = containers
         self.defaultContainerID = defaultContainerID
+        self.remark = remark
+        self.needsJIT = needsJIT
+        self.is32Bit = is32Bit
     }
 }

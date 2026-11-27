@@ -2,6 +2,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -27,7 +28,7 @@ static NSURL *LCMApplicationsRoot(NSString *basePath, NSString *intermediate) {
     return LCMIsDirectory(parent) && LCMIsDirectory(root) ? root : nil;
 }
 
-static NSDictionary *LCMReadPlist(int directory, const char *filename) {
+static NSData *LCMReadFile(int directory, const char *filename) {
     int descriptor = openat(directory, filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (descriptor < 0) {
         return nil;
@@ -38,7 +39,12 @@ static NSDictionary *LCMReadPlist(int directory, const char *filename) {
         return nil;
     }
     NSData *data = [file readDataUpToLength:1000001 error:NULL];
-    if (!data || data.length > 1000000) {
+    return data.length <= 1000000 ? data : nil;
+}
+
+static NSDictionary *LCMReadPlist(int directory, const char *filename) {
+    NSData *data = LCMReadFile(directory, filename);
+    if (!data) {
         return nil;
     }
     id plist = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
@@ -92,6 +98,48 @@ static NSArray *LCMContainers(NSDictionary *metadata, NSString *defaultID) {
     return containers;
 }
 
+static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *scope, NSDictionary **manifest) {
+    NSDictionary *metadata = LCMReadPlist(descriptor, "LCAppInfo.plist");
+    id revision = metadata[@"LCPatchRevision"];
+    if (![revision isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)revision) != CFNumberGetTypeID() || !LCMAllowsVisibility(metadata)) {
+        return nil;
+    }
+    NSDictionary *info = LCMReadPlist(descriptor, "Info.plist");
+    if (!info || info[@"LCPatchRevision"] || !LCMAllowsVisibility(info) ||
+        ![metadata isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
+        return nil;
+    }
+    NSString *name = LCMString(info[@"CFBundleDisplayName"]) ?: LCMString(info[@"CFBundleName"]);
+    NSString *identifier = LCMString(metadata[@"LCOrignalBundleIdentifier"]) ?: LCMString(info[@"CFBundleIdentifier"]);
+    NSString *version = LCMString(info[@"CFBundleShortVersionString"]) ?: LCMString(info[@"CFBundleVersion"]);
+    if (!name || !identifier || !version) {
+        return nil;
+    }
+    NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
+    NSMutableDictionary *entry = [@{@"scope": scope, @"directory": directory, @"name": name,
+                                    @"bundleIdentifier": identifier, @"version": version,
+                                    @"containers": LCMContainers(metadata, defaultID)} mutableCopy];
+    if (defaultID && [[entry[@"containers"] valueForKey:@"id"] containsObject:defaultID]) {
+        entry[@"defaultContainerID"] = defaultID;
+    }
+    entry[@"remark"] = LCMString(metadata[@"remark"]);
+    for (NSString *key in @[@"isJITNeeded", @"is32bit"]) {
+        id value = metadata[key];
+        if ([value isKindOfClass:NSNumber.class]) {
+            entry[key] = @([value boolValue]);
+        }
+    }
+    if (manifest) {
+        *manifest = info;
+    }
+    return entry;
+}
+
+static BOOL LCMIsAppDirectory(NSString *directory) {
+    return [directory hasSuffix:@".app"] && directory.length > 4;
+}
+
 static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
     if (!root) {
         return YES;
@@ -105,8 +153,7 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
         return NO;
     }
     for (NSString *directory in entries) {
-        if (![directory hasSuffix:@".app"] || directory.length <= 4 ||
-            [directory containsString:@"\\"]) {
+        if (!LCMIsAppDirectory(LCMContainerFolder(directory))) {
             continue;
         }
         int appDescriptor = openat(rootDescriptor, directory.fileSystemRepresentation,
@@ -114,36 +161,101 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
         if (appDescriptor < 0) {
             continue;
         }
-        NSDictionary *metadata = LCMReadPlist(appDescriptor, "LCAppInfo.plist");
-        id revision = metadata[@"LCPatchRevision"];
-        if (![revision isKindOfClass:NSNumber.class] ||
-            CFGetTypeID((__bridge CFTypeRef)revision) != CFNumberGetTypeID() ||
-            !LCMAllowsVisibility(metadata)) {
-            close(appDescriptor);
-            continue;
-        }
-        NSDictionary *info = LCMReadPlist(appDescriptor, "Info.plist");
-        NSDictionary *currentMetadata = LCMReadPlist(appDescriptor, "LCAppInfo.plist");
+        NSDictionary *entry = LCMAppEntry(appDescriptor, directory, scope, NULL);
         close(appDescriptor);
-        if (!info || info[@"LCPatchRevision"] || !LCMAllowsVisibility(info) || ![metadata isEqual:currentMetadata]) {
-            continue;
-        }
-        NSString *name = LCMString(info[@"CFBundleDisplayName"]) ?: LCMString(info[@"CFBundleName"]);
-        NSString *identifier = LCMString(metadata[@"LCOrignalBundleIdentifier"]) ?: LCMString(info[@"CFBundleIdentifier"]);
-        NSString *version = LCMString(info[@"CFBundleShortVersionString"]) ?: LCMString(info[@"CFBundleVersion"]);
-        if (name && identifier && version) {
-            NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
-            NSMutableDictionary *entry = [@{@"scope": scope, @"directory": directory, @"name": name,
-                                            @"bundleIdentifier": identifier, @"version": version,
-                                            @"containers": LCMContainers(metadata, defaultID)} mutableCopy];
-            if (defaultID && [[entry[@"containers"] valueForKey:@"id"] containsObject:defaultID]) {
-                entry[@"defaultContainerID"] = defaultID;
-            }
+        if (entry) {
             [apps addObject:entry];
         }
     }
     close(rootDescriptor);
     return YES;
+}
+
+static NSData *LCMReadIconPNG(int descriptor, NSString *filename) {
+    static const unsigned char header[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    NSData *data = LCMReadFile(descriptor, filename.fileSystemRepresentation);
+    return data.length >= sizeof(header) && memcmp(data.bytes, header, sizeof(header)) == 0 ? data : nil;
+}
+
+static NSData *LCMAppArtwork(int descriptor, NSDictionary *manifest, BOOL dark) {
+    NSData *data = dark ? LCMReadIconPNG(descriptor, @"LCAppIconDark.png") : nil;
+    data = data ?: LCMReadIconPNG(descriptor, @"LCAppIconLight.png");
+    if (data) {
+        return data;
+    }
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSString *key in @[@"CFBundleIcons", @"CFBundleIcons~ipad"]) {
+        id icons = manifest[key];
+        id primary = [icons isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
+        id files = [primary isKindOfClass:NSDictionary.class] ? primary[@"CFBundleIconFiles"] : nil;
+        if ([files isKindOfClass:NSArray.class] && [files count] <= 32) {
+            [names addObjectsFromArray:files];
+        }
+    }
+    id legacy = manifest[@"CFBundleIconFiles"];
+    if ([legacy isKindOfClass:NSArray.class] && [legacy count] <= 32) {
+        [names addObjectsFromArray:legacy];
+    }
+    if (manifest[@"CFBundleIconFile"]) {
+        [names addObject:manifest[@"CFBundleIconFile"]];
+    }
+    for (id value in names.reverseObjectEnumerator) {
+        NSString *name = LCMContainerFolder(value);
+        if (!name) {
+            continue;
+        }
+        NSString *base = [name.pathExtension caseInsensitiveCompare:@"png"] == NSOrderedSame
+            ? name.stringByDeletingPathExtension : name;
+        for (NSString *suffix in @[@"@3x.png", @"@2x.png", @".png"]) {
+            NSData *image = LCMReadIconPNG(descriptor, [base stringByAppendingString:suffix]);
+            if (image) {
+                return image;
+            }
+        }
+    }
+    return nil;
+}
+
+static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup) {
+    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    NSString *directory = LCMContainerFolder(request[@"directory"]);
+    NSString *scope = LCMString(request[@"scope"]);
+    if (!LCMIsAppDirectory(directory) || (![scope isEqual:@"private"] && ![scope isEqual:@"shared"])) {
+        return nil;
+    }
+    NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+    if (!privateRoot || [privateRoot.path isEqualToString:sharedRoot.path]) {
+        sharedRoot = nil;
+    }
+    NSURL *root = [scope isEqual:@"private"] ? privateRoot : sharedRoot;
+    if (!root) {
+        return nil;
+    }
+    int rootDescriptor = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    if (rootDescriptor < 0) {
+        return nil;
+    }
+    int descriptor = openat(rootDescriptor, directory.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    close(rootDescriptor);
+    if (descriptor < 0) {
+        return nil;
+    }
+    NSDictionary *manifest = nil;
+    NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, &manifest);
+    NSData *icon = [entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]
+        ? LCMAppArtwork(descriptor, manifest, [request[@"appearance"] isEqual:@"dark"]) : nil;
+    if (icon && ![entry isEqual:LCMAppEntry(descriptor, directory, scope, NULL)]) {
+        icon = nil;
+    }
+    close(descriptor);
+    return icon;
 }
 
 static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {

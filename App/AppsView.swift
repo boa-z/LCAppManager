@@ -181,14 +181,21 @@ struct AppsView: View {
 
     private func appLabel(_ app: LCManagedApp) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "app.fill")
-                .font(.title2)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 48, height: 48)
-                .background(.background, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
+            AppArtworkView(app: app)
             VStack(alignment: .leading, spacing: 4) {
-                Text(app.name).font(.headline)
+                HStack(spacing: 6) {
+                    Text(app.name).font(.headline)
+                    if app.is32Bit {
+                        badge("32-bit", color: .blue)
+                    } else if app.needsJIT {
+                        badge("JIT", color: .purple)
+                    }
+                }
+                if let remark = app.remark {
+                    Text(remark)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Text("\(app.id.scope.rawValue) · \(app.version)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -202,6 +209,15 @@ struct AppsView: View {
         }
         .contentShape(Rectangle())
         .accessibilityIdentifier("app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+    }
+
+    private func badge(_ title: LocalizedStringKey, color: Color) -> some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
     }
 
     private func selectedContainer(for app: LCManagedApp) -> LCAppContainer? {

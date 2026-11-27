@@ -27,6 +27,14 @@ static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BO
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
+static NSData *AppIcon(NSString *directory, NSString *scope, NSString *bundleIdentifier, NSString *appearance,
+                       NSURL *home, NSURL *group) {
+    NSData *request = [NSJSONSerialization dataWithJSONObject:@{
+        @"directory": directory, @"scope": scope, @"bundleIdentifier": bundleIdentifier, @"appearance": appearance
+    } options:0 error:NULL];
+    return LCMAppIconRequest(request, home.path, group.path);
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -89,6 +97,23 @@ int main(int argc, char *argv[]) {
               @"Wrong scopes exported");
         Check(LCMVisibleAppCatalog([base.path stringByAppendingString:@"/missing"], group.path) == nil,
               @"Missing private root advertised a catalog");
+        NSData *icon = [[NSData alloc] initWithBase64EncodedString:
+            @"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=" options:0];
+        NSURL *visibleIcon = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppIconLight.png"];
+        Check([icon writeToURL:visibleIcon atomically:YES], @"Could not write icon fixture");
+        Check([icon writeToURL:[privateRoot URLByAppendingPathComponent:@"Hidden.app/LCAppIconLight.png"] atomically:YES] &&
+              [icon writeToURL:[sharedRoot URLByAppendingPathComponent:@"Locked.app/LCAppIconLight.png"] atomically:YES],
+              @"Could not write protected icon fixtures");
+        Check([NSFileManager.defaultManager createSymbolicLinkAtURL:
+            [sharedRoot URLByAppendingPathComponent:@"Reader.app/LCAppIconLight.png"]
+            withDestinationURL:visibleIcon error:NULL], @"Could not link icon fixture");
+        Check([AppIcon(@"Reader.app", @"private", @"test.reader", @"dark", home, group) isEqual:icon],
+              @"Visible app did not fall back to the light icon");
+        Check(AppIcon(@"Reader.app", @"private", @"test.other", @"light", home, group) == nil &&
+              AppIcon(@"Hidden.app", @"private", @"test.reader", @"light", home, group) == nil &&
+              AppIcon(@"Locked.app", @"shared", @"test.reader", @"light", home, group) == nil &&
+              AppIcon(@"Reader.app", @"shared", @"test.reader", @"light", home, group) == nil,
+              @"Mismatched, protected or symlinked icon was returned");
         NSString *suite = [@"LCManagerBridgeFixture." stringByAppendingString:NSUUID.UUID.UUIDString];
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
         NSData *locked = [@"{\"kind\":\"launch\",\"scope\":\"shared\",\"directory\":\"Locked.app\",\"bundleIdentifier\":\"test.reader\"}"

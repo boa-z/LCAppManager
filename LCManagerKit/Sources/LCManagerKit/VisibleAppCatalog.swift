@@ -13,6 +13,9 @@ struct VisibleAppCatalog: Decodable {
         let version: String
         let containers: [LCAppContainer]?
         let defaultContainerID: String?
+        let remark: String?
+        let isJITNeeded: Bool?
+        let is32bit: Bool?
     }
 
     static func decode(_ data: Data) throws(HostError) -> [LCManagedApp] {
@@ -40,7 +43,7 @@ struct VisibleAppCatalog: Decodable {
                 id: id, name: entry.name, bundleIdentifier: entry.bundleIdentifier, version: entry.version,
                 containers: containers, defaultContainerID: entry.defaultContainerID.flatMap {
                     containerIDs.contains($0) ? $0 : nil
-                }
+                }, remark: entry.remark, needsJIT: entry.isJITNeeded ?? false, is32Bit: entry.is32bit ?? false
             ))
         }
         return apps.sorted {

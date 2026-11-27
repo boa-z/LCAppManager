@@ -27,7 +27,7 @@ LCAppManager owns its SwiftUI screens. Host operations use explicit, versioned s
 
 | Area | Implemented in LCAppManager | Remaining |
 | --- | --- | --- |
-| Apps | Cards, search, name sorting, app details, choice of existing data container, direct classic-mode switching, HTTPS install request from the add menu | Real icons and badges, alternate sort modes, per-app settings and container lifecycle, hidden and locked apps, local IPA import, unattended install handoff, uninstall, multitask launch |
+| Apps | Cards, search, name sorting, app details, real icons where available, read-only notes and JIT and 32-bit badges, choice of existing data container, direct classic-mode switching, HTTPS install request from the add menu | Alternate sort modes, editable notes and per-app settings, container lifecycle, hidden and locked apps, local IPA import, unattended install handoff, uninstall, multitask launch |
 | Sources | HTTPS catalogs, version details, import and export of subscriptions, installed-version match, HTTPS install request | Compare native source management and download lifecycle end to end |
 | Tweaks | Primary Host list, nested browsing, folder creation, rename, enable and disable | Import, signing, deletion, and per-app tweak folder selection |
 | Settings | Host-backed shortcut framing and two confirmation preferences, diagnostics | Certificate and JIT tools, multi-instance and multiwindow options, appearance, storage and data management, and developer settings |
