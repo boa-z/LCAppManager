@@ -23,6 +23,39 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canManageTweaks: Bool? {
+        workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
+    }
+
+    public func preferences() -> [String: Bool]? {
+        workspace(["operation": "preferences"], as: [String: Bool].self)
+    }
+
+    public func setPreference(_ preference: HostPreference, enabled: Bool) -> [String: Bool]? {
+        workspace(["operation": "setPreference", "preference": preference.rawValue, "value": enabled],
+                  as: [String: Bool].self)
+    }
+
+    public func tweaks(in path: [String]) -> [HostTweakItem]? {
+        workspace(["operation": "listTweaks", "path": path], as: [HostTweakItem].self)?
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    public func createTweakFolder(named name: String, in path: [String]) -> Bool {
+        workspace(["operation": "createTweakFolder", "name": name, "path": path],
+                  as: [String: Bool].self)?["success"] == true
+    }
+
+    public func renameTweak(_ item: HostTweakItem, to name: String, in path: [String]) -> Bool {
+        workspace(["operation": "renameTweak", "name": item.id, "newName": name, "path": path],
+                  as: [String: Bool].self)?["success"] == true
+    }
+
+    public func setTweak(_ item: HostTweakItem, enabled: Bool, in path: [String]) -> Bool {
+        workspace(["operation": "setTweakEnabled", "name": item.id, "value": enabled, "path": path],
+                  as: [String: Bool].self)?["success"] == true
+    }
+
     @MainActor
     public func switchGuest(to app: LCManagedApp) -> Bool {
         request([
@@ -37,14 +70,24 @@ public struct HostActionClient: Sendable {
     }
 
     private func request(_ fields: [String: String], using name: String) -> Bool {
+        (invoke(fields, using: name) as? NSNumber)?.boolValue == true
+    }
+
+    private func workspace<Response: Decodable>(_ fields: [String: Any], as type: Response.Type) -> Response? {
+        guard let data = invoke(fields, using: "lcManagerWorkspaceV1:") as? Data,
+              data.count <= 1_000_000 else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private func invoke(_ fields: [String: Any], using name: String) -> AnyObject? {
         #if os(iOS)
         guard let (method, selector) = bridgeMethod(named: name),
-              let data = try? JSONSerialization.data(withJSONObject: fields) else { return false }
+              let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
         typealias Handler = @convention(c) (AnyClass, Selector, AnyObject) -> Unmanaged<AnyObject>?
         let handle = unsafeBitCast(method_getImplementation(method), to: Handler.self)
-        return (handle(UserDefaults.self, selector, data as NSData)?.takeUnretainedValue() as? NSNumber)?.boolValue == true
+        return handle(UserDefaults.self, selector, data as NSData)?.takeUnretainedValue()
         #else
-        return false
+        return nil
         #endif
     }
 

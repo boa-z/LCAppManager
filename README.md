@@ -1,8 +1,10 @@
 # LCAppManager
 
-Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-style app cards with separate details and Run controls, search, sorting, and refresh. The tab bar opens **Sources**, **Apps**, and **Settings**. Settings includes host diagnostics and a sample-data mode. A compatible Host Bridge provides the installed app catalog and Guest switching.
+Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-style app cards with separate details and Run controls, search, sorting, and refresh. The tab bar opens **Sources**, **Apps**, **Tweaks**, and **Settings**. LCAppManager owns these screens and a compatible Host supplies catalog, switch, and workspace operations.
 
 Tap **Run** on an app card in classic mode to switch Guests from LCAppManager. LiveContainer handles its normal switch confirmation and the **Switch App Without Asking** preference. The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
+
+On a compatible primary Host, **Tweaks** browses folders and lets you create, rename, enable, or disable entries. **Settings** writes the Host’s shortcut framing, Guest switch confirmation, and webpage confirmation preferences. Host diagnostics and the sample-data mode remain accessible from Settings. See [the interface coverage table](docs/architecture.md#livecontainer-interface-coverage) for remaining gaps.
 
 ## Software sources
 

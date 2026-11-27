@@ -20,3 +20,16 @@ SwiftUI uses `NavigationStack` starting on iOS 16 and `NavigationView` on iOS 15
 `App/Sources` contains subscription management and catalog browsing. It stores the user-entered URL and source name in an LCAppManager-specific preference, so use public feeds without credentials in query parameters. Catalogs stay in memory while browsing. `SourceClient` uses an ephemeral HTTPS session, checks redirects and transport status, and bounds the response body at 5 MB. `SourceCatalog` decodes the app and version metadata subset of the [AltStore source format](https://faq.altstore.io/distribute-your-apps/make-a-source), including legacy app-level version fields. The Sources tab operates independently of `LCHostClient` and the installed-app catalog.
 
 `SourceURLList` handles the portable subscription format, a UTF-8 text file with one URL per line. It normalizes HTTPS URLs, removes duplicates while retaining input order, and limits files to 1 MB. The import preview completes before a single preference write merges the accepted subscriptions. Imported rows acquire the publisher's name on their first successful catalog fetch.
+
+## LiveContainer interface coverage
+
+LCAppManager owns its SwiftUI screens. Host operations use explicit, versioned selectors. The production Host's SwiftUI screens are excluded from the Guest IPA.
+
+| Area | Implemented in LCAppManager | Remaining |
+| --- | --- | --- |
+| Apps | Cards, search, name sorting, app details, direct classic-mode switching, HTTPS install request from the add menu | Real icons and badges, alternate sort modes, per-app settings, containers, hidden and locked apps, local IPA import, unattended install handoff, uninstall, multitask launch |
+| Sources | HTTPS catalogs, version details, import and export of subscriptions, installed-version match, HTTPS install request | Compare native source management and download lifecycle end to end |
+| Tweaks | Primary Host list, nested browsing, folder creation, rename, enable and disable | Import, signing, deletion, and per-app tweak folder selection |
+| Settings | Host-backed shortcut framing and two confirmation preferences, diagnostics | Certificate and JIT tools, multi-instance and multiwindow options, appearance, storage and data management, and developer settings |
+
+The `lcManagerWorkspaceV1:` bridge accepts a bounded JSON request. It maps three preference names to their fixed Host defaults keys and scopes tweak operations to the primary Host’s `Documents/Tweaks` tree. Paths consist of relative components, symlinks are excluded from navigation, and rename and enable operations cannot overwrite an existing entry. The Host returns only the decoded settings or relative item metadata needed for rendering.

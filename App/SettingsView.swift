@@ -1,0 +1,74 @@
+import LCManagerKit
+import SwiftUI
+
+struct SettingsView: View {
+    let host: any LCHostClient
+    let switchMode: () -> Void
+    @State private var hostInfo: HostInfo?
+    @State private var values: [String: Bool]?
+    @State private var showsDiagnostics = false
+    @State private var failed = false
+    private let actions = HostActionClient()
+
+    var body: some View {
+        NavigationView {
+            Form {
+                if values != nil {
+                    Section("Miscellaneous") {
+                        preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
+                    }
+                    Section {
+                        preference(.switchWithoutAsking, title: "Switch Apps Without Asking")
+                    } footer: {
+                        Text("Switch to another Guest without showing the LiveContainer confirmation.")
+                    }
+                    Section {
+                        preference(.openWebPageWithoutAsking, title: "Open Web Pages Without Asking")
+                    } footer: {
+                        Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
+                    }
+                }
+                Section {
+                    Button {
+                        showsDiagnostics = true
+                    } label: {
+                        Label("Host Diagnostics", systemImage: "info.circle")
+                    }
+                    .disabled(hostInfo == nil)
+                } footer: {
+                    if values == nil {
+                        Text("LiveContainer preferences require a compatible Host.")
+                    }
+                }
+            }
+            .navigationTitle("Settings")
+            .alert("Couldn’t Update Setting", isPresented: $failed) {
+                Button("OK", role: .cancel) {}
+            }
+            .sheet(isPresented: $showsDiagnostics) {
+                if let hostInfo {
+                    HostStatusView(host: hostInfo, switchMode: switchMode)
+                }
+            }
+            .task {
+                values = actions.preferences()
+                hostInfo = await host.hostInfo()
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func preference(_ preference: HostPreference, title: LocalizedStringKey) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { values?[preference.rawValue] ?? false },
+            set: { enabled in
+                if let updated = actions.setPreference(preference, enabled: enabled) {
+                    self.values = updated
+                } else {
+                    failed = true
+                }
+            }
+        ))
+        .accessibilityIdentifier("host-preference-\(preference.rawValue)")
+    }
+}

@@ -1,4 +1,5 @@
 #include "LCManagerHostBridge.inc"
+#include "LCManagerWorkspace.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -18,6 +19,44 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
+    NSData *response = LCMWorkspaceRequest([request dataUsingEncoding:NSUTF8StringEncoding],
+                                            defaults, home.path, primary);
+    return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+}
+
+static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
+    NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([files createDirectoryAtURL:tweaks withIntermediateDirectories:YES attributes:nil error:NULL],
+          @"Could not create workspace fixtures");
+    Check([files createSymbolicLinkAtURL:[tweaks URLByAppendingPathComponent:@"Escape"]
+                   withDestinationURL:home error:NULL], @"Could not create a test symlink");
+    NSString *setPreference = @"{\"operation\":\"setPreference\",\"preference\":\"switchWithoutAsking\",\"value\":true}";
+    Check([Workspace(setPreference, defaults, home, YES)[@"switchWithoutAsking"] boolValue] &&
+          [defaults boolForKey:@"LCSwitchAppWithoutAsking"], @"Preference did not update Host defaults");
+    Check(Workspace(@"{\"operation\":\"setPreference\",\"preference\":\"LCStrictHiding\",\"value\":false}",
+                    defaults, home, YES) == nil, @"An unmanaged preference was accepted");
+    Check(Workspace(@"{\"operation\":\"setPreference\",\"preference\":\"switchWithoutAsking\",\"value\":1}",
+                    defaults, home, YES) == nil, @"A number was accepted as a boolean");
+    NSString *makeFolder = @"{\"operation\":\"createTweakFolder\",\"path\":[],\"name\":\"Sample\"}";
+    Check(Workspace(makeFolder, defaults, home, NO) == nil, @"Secondary instance modified Tweaks");
+    Check(Workspace(makeFolder, defaults, home, YES) != nil, @"Could not create a tweak folder");
+    Check(Workspace(makeFolder, defaults, home, YES) == nil, @"Duplicate folder accepted");
+    NSString *rename = @"{\"operation\":\"renameTweak\",\"path\":[],\"name\":\"Sample\",\"newName\":\"Guest Tweaks\"}";
+    Check(Workspace(rename, defaults, home, YES) != nil, @"Could not rename a tweak folder");
+    NSString *disable = @"{\"operation\":\"setTweakEnabled\",\"path\":[],\"name\":\"Guest Tweaks\",\"value\":false}";
+    Check(Workspace(disable, defaults, home, YES) != nil, @"Could not disable a tweak folder");
+    NSArray *items = Workspace(@"{\"operation\":\"listTweaks\",\"path\":[]}", defaults, home, YES);
+    Check(items.count == 1 && [items.firstObject[@"id"] isEqual:@"Guest Tweaks.disabled"] &&
+          ![items.firstObject[@"enabled"] boolValue], @"Wrong workspace entries after mutation");
+    Check(Workspace(@"{\"operation\":\"listTweaks\",\"path\":[\"Escape\"]}", defaults, home, YES) == nil &&
+          Workspace(@"{\"operation\":\"listTweaks\",\"path\":[\"..\"]}", defaults, home, YES) == nil,
+          @"Workspace path escaped the tweak root");
+    Check(Workspace(@"{\"operation\":\"createTweakFolder\",\"path\":[\"Guest Tweaks.disabled\"],\"name\":\"Nested\"}",
+                    defaults, home, YES) != nil, @"Could not create a nested tweak folder");
 }
 
 int main(int argc, char *argv[]) {
@@ -78,6 +117,7 @@ int main(int argc, char *argv[]) {
         Check([parts.scheme isEqual:@"livecontainer2"] && [parts.host isEqual:@"livecontainer-launch"] &&
               parts.queryItems.count == 1 && [parts.queryItems.firstObject.name isEqual:@"bundle-name"] &&
               [parts.queryItems.firstObject.value isEqual:@"Launch & Read.app"], @"Wrong native Guest switch route");
+        TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];
     }

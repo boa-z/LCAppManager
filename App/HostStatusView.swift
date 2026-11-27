@@ -3,7 +3,6 @@ import SwiftUI
 
 struct HostStatusView: View {
     let host: HostInfo
-    var inSettingsTab = false
     let switchMode: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -23,9 +22,7 @@ struct HostStatusView: View {
                 }
                 Section {
                     Button(host.connection == .demo ? "Exit Demo Mode" : "Browse Sample Apps") {
-                        if !inSettingsTab {
-                            dismiss()
-                        }
+                        dismiss()
                         switchMode()
                     }
                     .accessibilityIdentifier("switch-demo-mode")
@@ -45,13 +42,11 @@ struct HostStatusView: View {
                     }
                 }
             }
-            .navigationTitle(inSettingsTab ? "Settings" : "Host diagnostics")
-            .navigationBarTitleDisplayMode(inSettingsTab ? .large : .inline)
+            .navigationTitle("Host diagnostics")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    if !inSettingsTab {
-                        Button("Done") { dismiss() }
-                    }
+                    Button("Done") { dismiss() }
                 }
             }
         }

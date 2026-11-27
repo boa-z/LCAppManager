@@ -30,4 +30,35 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["My Apps"].exists)
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
+
+    @MainActor
+    func testTweaksAndSettingsUseHostBridge() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+
+        app.descendants(matching: .any).matching(identifier: "Tweaks").firstMatch.tap()
+        let disabled = app.switches["tweak-toggle-Guest Tweaks.disabled"]
+        XCTAssertTrue(disabled.waitForExistence(timeout: 5))
+        disabled.tap()
+        let enabled = app.switches["tweak-toggle-Guest Tweaks"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5))
+        enabled.tap()
+        XCTAssertTrue(disabled.waitForExistence(timeout: 5))
+
+        app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
+        let preference = app.switches["host-preference-switchWithoutAsking"]
+        XCTAssertTrue(preference.waitForExistence(timeout: 5))
+        let original = try XCTUnwrap(preference.value as? String)
+        let control = preference.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
+        control.tap()
+        let changed = NSPredicate(format: "value != %@", original)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: preference)], timeout: 5), .completed)
+        control.tap()
+        let restored = NSPredicate(format: "value == %@", original)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: preference)], timeout: 5), .completed)
+    }
 }

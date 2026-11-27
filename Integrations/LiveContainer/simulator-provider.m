@@ -1,10 +1,12 @@
 #include "LCManagerHostBridge.inc"
+#include "LCManagerWorkspace.inc"
 #include <stdlib.h>
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
++ (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
@@ -38,5 +40,16 @@
     NSString *root = [NSString stringWithUTF8String:path];
     return @(LCMGuestSwitchURL(request, [root stringByAppendingPathComponent:@"Home"],
                                [root stringByAppendingPathComponent:@"Group"], @"livecontainer") != nil);
+}
+
++ (NSData *)lcManagerWorkspaceV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    NSString *suite = [@"LCM.Workspace." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    return LCMWorkspaceRequest(request, defaults, [root stringByAppendingPathComponent:@"Home"], YES);
 }
 @end

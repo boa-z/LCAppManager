@@ -9,6 +9,7 @@ struct AppsView: View {
     @State private var query = ""
     @State private var isRefreshing = false
     @State private var showsHost = false
+    @State private var showsInstall = false
     @State private var failedSwitch = false
     @AppStorage("apps-sort-ascending") private var sortsAscending = true
 
@@ -51,6 +52,17 @@ struct AppsView: View {
         .refreshable { await refresh() }
         .task { await refresh() }
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if snapshot?.host.connection == .connected && HostActionClient().isAvailable {
+                    Menu {
+                        Button { showsInstall = true } label: {
+                            Label("Install from URL", systemImage: "link.badge.plus")
+                        }
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                    }
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Button {
                     Task { await refresh() }
@@ -85,6 +97,9 @@ struct AppsView: View {
             if let host = snapshot?.host {
                 HostStatusView(host: host, switchMode: switchMode)
             }
+        }
+        .sheet(isPresented: $showsInstall) {
+            InstallURLView()
         }
     }
 

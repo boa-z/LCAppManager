@@ -18,6 +18,7 @@ git -C "$source_checkout" archive "$revision" | tar -x -C "$output"
 git -C "$source_checkout/litehook" archive "$litehook_revision" | tar -x -C "$output/litehook"
 ditto "$source_checkout/Dependencies/OpenSSL.xcframework" "$output/Dependencies/OpenSSL.xcframework"
 cp "$integration/LCManagerHostBridge.inc" "$output/LiveContainer/"
+cp "$integration/LCManagerWorkspace.inc" "$output/LiveContainer/"
 cp "$integration/LCManagerApproval.swift" "$output/LiveContainerSwiftUI/Views/"
 (
     cd "$output"
