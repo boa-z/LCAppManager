@@ -20,9 +20,10 @@ ditto "$source_checkout/Dependencies/OpenSSL.xcframework" "$output/Dependencies/
 cp "$integration/LCManagerHostBridge.inc" "$output/LiveContainer/"
 cp "$integration/LCManagerWorkspace.inc" "$output/LiveContainer/"
 cp "$integration/LCManagerApproval.swift" "$output/LiveContainerSwiftUI/Views/"
+cp "$integration/LCIPAInstaller.swift" "$output/LiveContainerSwiftUI/Utilities/"
 (
     cd "$output"
-    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/bridge.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/bridge.patch" "$integration/installer.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'LCManagerApproval(' "$output/LiveContainerSwiftUI/Views/LCTabView.swift"
