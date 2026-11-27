@@ -1,5 +1,6 @@
 import LCManagerKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TweaksView: View {
     let path: [String]
@@ -9,7 +10,16 @@ struct TweaksView: View {
     @State private var failed = false
     @State private var deletionFailed = false
     @State private var canDelete = false
+    @State private var canImport = false
+    @State private var showsImporter = false
+    @State private var importing = false
+    @State private var importFailure = ""
+    @State private var showsImportFailure = false
     private let actions = HostActionClient()
+    private let importTypes = [
+        UTType(filenameExtension: "dylib"),
+        UTType(filenameExtension: "framework", conformingTo: .package)
+    ].compactMap { $0 }
 
     var body: some View {
         List {
@@ -38,6 +48,12 @@ struct TweaksView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if items != nil {
                     Menu {
+                        if canImport {
+                            Button { showsImporter = true } label: {
+                                Label("Import Tweaks", systemImage: "square.and.arrow.down")
+                            }
+                            .disabled(importing)
+                        }
                         Button { nameEditor = .init(item: nil) } label: {
                             Label("New Folder", systemImage: "folder.badge.plus")
                         }
@@ -49,6 +65,13 @@ struct TweaksView: View {
         }
         .task { reload() }
         .refreshable { reload() }
+        .fileImporter(isPresented: $showsImporter, allowedContentTypes: importTypes,
+                      allowsMultipleSelection: true, onCompletion: importFiles)
+        .alert("Couldn’t Import Tweak", isPresented: $showsImportFailure) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importFailure)
+        }
         .alert("Couldn’t Update Tweaks", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -129,6 +152,28 @@ struct TweaksView: View {
         }
     }
 
+    private func importFiles(_ result: Result<[URL], any Error>) {
+        switch result {
+        case let .failure(error):
+            importFailure = error.localizedDescription
+            showsImportFailure = true
+        case let .success(urls):
+            let folder = path
+            importing = true
+            Task {
+                let rejected = await Task.detached(priority: .userInitiated) {
+                    urls.first { !HostActionClient().importTweak(from: $0, in: folder) }
+                }.value
+                importing = false
+                reload()
+                if let rejected {
+                    importFailure = "\(rejected.lastPathComponent) could not be imported. Check that it is a compatible iOS library and its name is available."
+                    showsImportFailure = true
+                }
+            }
+        }
+    }
+
     private func image(for kind: HostTweakItem.Kind) -> String {
         switch kind {
         case .folder: "folder.fill"
@@ -141,5 +186,6 @@ struct TweaksView: View {
     @MainActor private func reload() {
         items = actions.tweaks(in: path)
         canDelete = items != nil && actions.canDeleteTweaks
+        canImport = items != nil && actions.canImportTweaks
     }
 }

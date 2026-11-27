@@ -864,6 +864,96 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
                                                 error:NULL], @"Could not remove the protection fixture");
 }
 
+static NSData *TweakTestImage(void) {
+    NSMutableData *data = [NSMutableData dataWithLength:4096];
+    struct mach_header_64 *header = data.mutableBytes;
+    header->magic = MH_MAGIC_64;
+    header->cputype = CPU_TYPE_ARM64;
+    header->filetype = MH_DYLIB;
+    header->ncmds = 1;
+    header->sizeofcmds = sizeof(struct segment_command_64) + sizeof(struct section_64);
+    struct segment_command_64 *segment = (struct segment_command_64 *)(header + 1);
+    segment->cmd = LC_SEGMENT_64;
+    segment->cmdsize = header->sizeofcmds;
+    segment->filesize = data.length;
+    segment->nsects = 1;
+    struct section_64 *section = (struct section_64 *)(segment + 1);
+    section->offset = 1024;
+    section->size = 1;
+    ((char *)data.mutableBytes)[section->offset] = 'X';
+    return data;
+}
+
+static void TestTweakImport(NSUserDefaults *defaults, NSURL *home) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
+    NSURL *destination = [tweaks URLByAppendingPathComponent:@"Guest Tweaks.disabled"];
+    NSURL *library = [home URLByAppendingPathComponent:@"Sample.dylib"];
+    NSURL *framework = [home URLByAppendingPathComponent:@"Sample.framework" isDirectory:YES];
+    NSData *image = TweakTestImage();
+    Check([image writeToURL:library atomically:YES] &&
+          [files createDirectoryAtURL:framework withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [@{@"CFBundleExecutable": @"Sample"} writeToURL:[framework URLByAppendingPathComponent:@"Info.plist"] error:NULL] &&
+          [image writeToURL:[framework URLByAppendingPathComponent:@"Sample"] atomically:YES],
+          @"Could not create tweak import fixtures");
+    id (^import)(NSURL *, NSString *, BOOL) = ^id(NSURL *url, NSString *name, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": @"importTweak",
+            @"name": name, @"source": url.path, @"path": @[@"Guest Tweaks.disabled"]} options:0 error:NULL];
+        return LCMWorkspaceRequest(request, defaults, defaults, home.path, primary, nil);
+    };
+    Check(import(library, @"Sample.dylib", NO) == nil, @"Secondary Host accepted a tweak import");
+    Check(import(library, @"TweakLoader.dylib", YES) == nil, @"Imported over the reserved loader name");
+    Check(import(home, @"Home.framework", YES) == nil, @"Import accepted an unrelated directory as a framework");
+    Check(import(library, @"Sample.dylib", YES) != nil, @"Could not import a thin library into a nested folder");
+    NSURL *importedLibrary = [destination URLByAppendingPathComponent:@"Sample.dylib"];
+    NSData *patched = [NSData dataWithContentsOfURL:importedLibrary];
+    size_t initialEnd = sizeof(struct mach_header_64) + sizeof(struct segment_command_64) + sizeof(struct section_64);
+    const struct mach_header_64 *header = patched.bytes;
+    Check(patched.length == image.length && header->ncmds == 3 && ((const char *)patched.bytes)[1024] == 'X' &&
+          strcmp((const char *)patched.bytes + initialEnd + sizeof(struct rpath_command), "@executable_path/../../Tweaks") == 0,
+          @"Imported library did not preserve its payload or add the native search paths");
+    Check([[NSData dataWithContentsOfURL:library] isEqualToData:image], @"Import changed the source library");
+    Check(import(library, @"Sample.dylib", YES) == nil &&
+          [[NSData dataWithContentsOfURL:importedLibrary] isEqualToData:patched], @"Import replaced an existing tweak");
+    Check(import(framework, @"Sample.framework", YES) != nil, @"Could not import an iOS framework");
+    Check([[NSData dataWithContentsOfURL:[destination URLByAppendingPathComponent:@"Sample.framework/Sample"]]
+          isEqualToData:patched], @"Framework executable was not prepared");
+    NSURL *alias = [home URLByAppendingPathComponent:@"Alias.framework"];
+    Check([files createSymbolicLinkAtURL:alias withDestinationURL:framework error:NULL] &&
+          import(alias, @"Alias.framework", YES) == nil, @"Import followed a symlink to a framework");
+    Check([files createSymbolicLinkAtURL:[framework URLByAppendingPathComponent:@"External"]
+                   withDestinationURL:library error:NULL] && import(framework, @"Unsafe.framework", YES) == nil,
+          @"Import accepted a symlink inside a framework");
+    NSMutableData *invalid = image.mutableCopy;
+    ((struct mach_header_64 *)invalid.mutableBytes)->sizeofcmds = UINT32_MAX;
+    Check([invalid writeToURL:library atomically:YES] && import(library, @"Malformed.dylib", YES) == nil,
+          @"Import accepted an out-of-bounds load command area");
+    invalid = image.mutableCopy;
+    ((char *)invalid.mutableBytes)[initialEnd] = 'X';
+    Check([invalid writeToURL:library atomically:YES] && import(library, @"No Padding.dylib", YES) == nil,
+          @"Import overwrote occupied header space");
+    NSMutableData *universal = [NSMutableData dataWithLength:8192];
+    struct fat_header *fat = universal.mutableBytes;
+    fat->magic = FAT_CIGAM;
+    fat->nfat_arch = CFSwapInt32HostToBig(1);
+    struct fat_arch *arch = (struct fat_arch *)(fat + 1);
+    arch->cputype = CFSwapInt32HostToBig(CPU_TYPE_ARM64);
+    arch->offset = CFSwapInt32HostToBig(4096);
+    arch->size = CFSwapInt32HostToBig((uint32_t)image.length);
+    memcpy((char *)universal.mutableBytes + 4096, image.bytes, image.length);
+    Check([universal writeToURL:library atomically:YES] && import(library, @"Universal.dylib", YES) != nil,
+          @"Import could not prepare a universal library");
+    NSArray *entries = [files contentsOfDirectoryAtPath:destination.path error:NULL];
+    Check(entries.count == 3, @"Import left temporary or rejected entries in Tweaks");
+    for (NSString *entry in entries) {
+        Check(![entry hasPrefix:@"."], @"Import leaked a staging directory");
+    }
+    for (NSString *entry in @[@"Sample.dylib", @"Sample.framework", @"Universal.dylib"]) {
+        Check([files removeItemAtURL:[destination URLByAppendingPathComponent:entry] error:NULL],
+              @"Could not clean up imported test fixtures");
+    }
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -1107,6 +1197,7 @@ int main(int argc, char *argv[]) {
         TestUninstall(privateRoot, sharedRoot, home, group);
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
+        TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);
         TestProtectedApps(home, group, defaults);

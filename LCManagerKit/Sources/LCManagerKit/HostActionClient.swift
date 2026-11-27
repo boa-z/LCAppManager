@@ -374,6 +374,28 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["deletesTweaks"] == true
     }
 
+    public var canImportTweaks: Bool {
+        workspace(["operation": "capabilities"], as: [String: Bool].self)?["importsTweaks"] == true
+    }
+
+    public func importTweak(from url: URL, in path: [String]) -> Bool {
+        #if os(iOS)
+        guard url.isFileURL, ["dylib", "framework"].contains(url.pathExtension) else { return false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var accepted = false
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { coordinatedURL in
+            accepted = workspace([
+                "operation": "importTweak", "source": coordinatedURL.path, "name": url.lastPathComponent, "path": path
+            ], as: [String: Bool].self)?["success"] == true
+        }
+        return error == nil && accepted
+        #else
+        return false
+        #endif
+    }
+
     public func deleteTweak(_ item: HostTweakItem, in path: [String]) -> Bool {
         workspace(["operation": "deleteTweak", "name": item.id, "path": path],
                   as: [String: Bool].self)?["success"] == true

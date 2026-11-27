@@ -401,6 +401,56 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testTweakImportUsesFilesAndHostBridge() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil && environment["LCM_TWEAK_PICKER_FILE"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let filename = try XCTUnwrap(environment["LCM_TWEAK_PICKER_FILE"])
+        let destination = URL(fileURLWithPath: fixture)
+            .appendingPathComponent("Home/Documents/Tweaks").appendingPathComponent(filename)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.descendants(matching: .any).matching(identifier: "Tweaks").firstMatch.tap()
+        app.navigationBars["Tweaks"].buttons["Add"].tap()
+        app.buttons["Import Tweaks"].firstMatch.tap()
+
+        let filenameStem = (filename as NSString).deletingPathExtension
+        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", filenameStem)).firstMatch
+        if !file.waitForExistence(timeout: 3) {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.waitForExistence(timeout: 2) { browse.tap() }
+            let localStorage = app.cells["DOC.sidebar.item.On My iPhone"]
+            if localStorage.waitForExistence(timeout: 2) { localStorage.tap() }
+            let provider = app.cells["LiveContainer, Container"]
+            if provider.waitForExistence(timeout: 3) {
+                provider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+            }
+            if !file.waitForExistence(timeout: 3) {
+                let search = app.searchFields.firstMatch
+                guard search.waitForExistence(timeout: 5) else {
+                    XCTFail(app.debugDescription)
+                    return
+                }
+                search.tap()
+                search.typeText("\(filenameStem)\n")
+            }
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription)
+        file.tap()
+        let open = app.buttons["Open"].firstMatch
+        if open.waitForExistence(timeout: 2) { open.tap() }
+
+        let imported = app.switches["tweak-toggle-\(filename)"]
+        XCTAssertTrue(imported.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @MainActor
     func testMultitaskAutoLaunchPersistsInHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

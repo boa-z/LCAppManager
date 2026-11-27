@@ -30,6 +30,8 @@ static BOOL LCMEditableTweakName(NSString *name) {
         [name caseInsensitiveCompare:@"TweakLoader.dylib.disabled"] != NSOrderedSame;
 }
 
+#include "LCManagerTweakImport.inc"
+
 static int LCMOpenTweakDirectory(NSString *home, id path) {
     if (![home isAbsolutePath] || ![path isKindOfClass:NSArray.class] || [path count] > 12) {
         return -1;
@@ -192,7 +194,7 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     }
     if ([operation isEqual:@"capabilities"]) {
         return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"deletesTweaks": @(primary),
-                                  @"managesProtection": @(primary)});
+                                  @"importsTweaks": @(primary), @"managesProtection": @(primary)});
     }
     BOOL hiddenPresentation = [operation isEqual:@"hiddenAppPresentation"];
     if (hiddenPresentation || [operation isEqual:@"lockedAppPresentation"]) {
@@ -238,6 +240,8 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     if ([operation isEqual:@"createTweakFolder"]) {
         success = LCMEditableTweakName(name) && ![name hasSuffix:LCMDisabledSuffix] &&
             mkdirat(descriptor, name.fileSystemRepresentation, 0700) == 0;
+    } else if ([operation isEqual:@"importTweak"]) {
+        success = LCMImportTweak(descriptor, name, request[@"source"]);
     } else if ([operation isEqual:@"deleteTweak"] || [operation isEqual:@"setTweakEnabled"] ||
                [operation isEqual:@"renameTweak"]) {
         struct stat attributes;
