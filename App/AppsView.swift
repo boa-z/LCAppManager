@@ -29,12 +29,26 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var failedCopyLaunchURL = false
+    @State private var homeScreenRequest: HomeScreenRequest?
+    @State private var showsIconStyle = false
+    @State private var iconDocument: AppIconDocument?
+    @State private var iconFilename = ""
+    @State private var showsIconExporter = false
+    @State private var webClipURL: URL?
+    @State private var showsWebClipInstaller = false
+    @State private var failedHomeScreenItem = false
     @State private var failedOpenDataFolder = false
     @State private var uninstallResult: String?
     @State private var isUninstalling = false
     @State private var chosenContainers: [LCAppID: String] = [:]
     @AppStorage("apps-sort-mode") private var savedSortMode: String?
     @AppStorage("apps-sort-custom") private var savedCustomOrder = Data()
+
+    private struct HomeScreenRequest {
+        let item: HostActionClient.HomeScreenItem
+        let app: LCManagedApp
+        let container: LCAppContainer?
+    }
 
     private var sortMode: AppSortOrder {
         if let savedSortMode, let mode = AppSortOrder(rawValue: savedSortMode) {
@@ -168,6 +182,24 @@ struct AppsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Refresh the app list and check that the selected copy and container are still available.")
+        }
+        .alert("Icon Style", isPresented: $showsIconStyle, presenting: homeScreenRequest) { request in
+            ForEach(HostActionClient.ShortcutIconStyle.allCases, id: \.self) { style in
+                Button(style.rawValue.capitalized) { exportHomeScreenItem(request, style: style) }
+            }
+            Button("Cancel", role: .cancel) { homeScreenRequest = nil }
+        }
+        .alert("Couldn’t Prepare Home Screen Item", isPresented: $failedHomeScreenItem) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that the selected app and container are still available.")
+        }
+        .fileExporter(isPresented: $showsIconExporter, document: iconDocument, contentType: .png,
+                      defaultFilename: iconFilename) { result in
+            if case .failure = result { failedHomeScreenItem = true }
+        }
+        .sheet(isPresented: $showsWebClipInstaller, onDismiss: { webClipURL = nil }) {
+            if let webClipURL { WebClipInstaller(url: webClipURL).ignoresSafeArea() }
         }
         .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
             Button("OK", role: .cancel) {}
@@ -376,20 +408,8 @@ struct AppsView: View {
                 if snapshot.host.connection == .connected, let container = selectedContainer(for: app) {
                     OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
                 }
-                if snapshot.host.connection == .connected && HostActionClient().canCopyLaunchURL {
-                    Menu {
-                        Button {
-                            if let url = HostActionClient().launchURL(for: app, container: selectedContainer(for: app)) {
-                                UIPasteboard.general.string = url.absoluteString
-                            } else {
-                                failedCopyLaunchURL = true
-                            }
-                        } label: {
-                            Label("Copy Launch URL", systemImage: "link")
-                        }
-                    } label: {
-                        Label("Add to Home Screen", systemImage: "plus.app")
-                    }
+                if snapshot.host.connection == .connected {
+                    homeScreenMenu(for: app)
                 }
                 if snapshot.host.connection == .connected, app.id.scope == .private,
                    app.bundleIdentifier != Bundle.main.bundleIdentifier, HostActionClient().canUninstallApps {
@@ -411,6 +431,68 @@ struct AppsView: View {
             Text("Opening apps requires the LiveContainer Guest switching bridge.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func homeScreenMenu(for app: LCManagedApp) -> some View {
+        let host = HostActionClient()
+        if host.canCopyLaunchURL || host.canExportHomeScreenItems {
+            Menu {
+                if host.canCopyLaunchURL {
+                    Button {
+                        if let url = host.launchURL(for: app, container: selectedContainer(for: app)) {
+                            UIPasteboard.general.string = url.absoluteString
+                        } else {
+                            failedCopyLaunchURL = true
+                        }
+                    } label: {
+                        Label("Copy Launch URL", systemImage: "link")
+                    }
+                }
+                if host.canExportHomeScreenItems {
+                    Button { selectShortcutIconStyle(for: .icon, app: app) } label: {
+                        Label("Save App Icon", systemImage: "square.and.arrow.down")
+                    }
+                    Button { selectShortcutIconStyle(for: .profile, app: app) } label: {
+                        Label("Create App Clip", systemImage: "appclip")
+                    }
+                }
+            } label: {
+                Label("Add to Home Screen", systemImage: "plus.app")
+            }
+        }
+    }
+
+    private func selectShortcutIconStyle(for item: HostActionClient.HomeScreenItem, app: LCManagedApp) {
+        let request = HomeScreenRequest(item: item, app: app, container: selectedContainer(for: app))
+        if #available(iOS 18, *) {
+            homeScreenRequest = request
+            showsIconStyle = true
+        } else {
+            exportHomeScreenItem(request, style: .light)
+        }
+    }
+
+    private func exportHomeScreenItem(_ request: HomeScreenRequest, style: HostActionClient.ShortcutIconStyle) {
+        homeScreenRequest = nil
+        guard let data = HostActionClient().homeScreenItem(request.item, style: style,
+                                                        for: request.app, container: request.container) else {
+            failedHomeScreenItem = true
+            return
+        }
+        switch request.item {
+        case .icon:
+            iconDocument = AppIconDocument(data: data)
+            iconFilename = request.app.name.replacingOccurrences(of: "/", with: "_") + " Icon"
+            showsIconExporter = true
+        case .profile:
+            guard let url = URL(string: "data:application/x-apple-aspen-config;base64,\(data.base64EncodedString())") else {
+                failedHomeScreenItem = true
+                return
+            }
+            webClipURL = url
+            showsWebClipInstaller = true
         }
     }
 

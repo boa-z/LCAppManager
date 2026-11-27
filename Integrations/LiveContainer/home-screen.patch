@@ -1,0 +1,179 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 9f2f0f4..a143e0a 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -19,6 +19,7 @@
+ #include <mach-o/ldsyms.h>
+ 
+ #include "LCManagerHostBridge.inc"
++#include "LCManagerHomeScreen.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
+ static NSString *lcmHostHome;
+@@ -26,6 +27,13 @@
+ static Class lcmInstallerClass;
+ static NSString *lcmActiveInstallID;
+ 
++@protocol LCMHomeScreenIconSource <NSObject>
+++ (UIImage *)shortcutIconForBundleURL:(NSURL *)url style:(NSInteger)style hostBundle:(NSBundle *)hostBundle
++                               framed:(BOOL)framed;
+++ (NSDictionary *)webClipConfigForLaunchURL:(NSString *)url icon:(NSData *)icon appName:(NSString *)name
++                                 bundleName:(NSString *)bundleName bundleIdentifier:(NSString *)identifier;
++@end
++
+ @protocol LCMIPAInstallSession
+ + (BOOL)startWithArchive:(NSURL *)archive applications:(NSURL *)applications sharedApplications:(NSURL *)shared
+            offersChoices:(BOOL)offersChoices;
+@@ -68,6 +76,41 @@ +(NSData *)lcManagerAppIconV1:(NSData *)request {
+     return LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath);
+ }
+ 
+++(NSData *)lcManagerHomeScreenV1:(NSData *)request {
++    if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return LCMHomeScreenRequest(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme,
++                                ^NSData *(NSURL *bundle, NSURL *route, NSDictionary *app, NSInteger style) {
++        Class<LCMHomeScreenIconSource> source = NSClassFromString(@"LCAppInfo");
++        if (!source) {
++            NSString *binary = [lcMainBundle.privateFrameworksPath stringByAppendingPathComponent:
++                                @"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
++            if (binary && dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL)) {
++                source = NSClassFromString(@"LCAppInfo");
++            }
++        }
++        if (![source respondsToSelector:@selector(shortcutIconForBundleURL:style:hostBundle:framed:)] ||
++            ![source respondsToSelector:@selector(webClipConfigForLaunchURL:icon:appName:bundleName:bundleIdentifier:)]) {
++            return nil;
++        }
++        @try {
++            UIImage *image = [source shortcutIconForBundleURL:bundle style:style hostBundle:lcMainBundle
++                                                      framed:[lcUserDefaults boolForKey:@"LCFrameShortcutIcons"]];
++            NSData *icon = image ? UIImagePNGRepresentation(image) : nil;
++            if (!route || !icon.length || icon.length > 1000000) {
++                return route ? nil : icon;
++            }
++            NSDictionary *profile = [source webClipConfigForLaunchURL:route.absoluteString icon:icon appName:app[@"name"]
++                                                         bundleName:app[@"directory"] bundleIdentifier:app[@"bundleIdentifier"]];
++            return profile ? [NSPropertyListSerialization dataWithPropertyList:profile format:NSPropertyListXMLFormat_v1_0
++                                                                       options:0 error:NULL] : nil;
++        } @catch (NSException *exception) {
++            return nil;
++        }
++    });
++}
++
+ +(NSData *)lcManagerAppSettingsV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.h b/LiveContainerSwiftUI/Models/LCAppInfo.h
+index c4b6938..28e4dec 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.h
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.h
+@@ -69,6 +69,10 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
+ - (instancetype)initWithBundlePath:(NSString*)bundlePath;
+ - (UIImage *)generateLiveContainerWrappedIconWithStyle:(GeneratedIconStyle)style;
+ - (NSDictionary *)generateWebClipConfigWithContainerId:(NSString*)containerId iconStyle:(GeneratedIconStyle)style;
+++ (UIImage *)shortcutIconForBundleURL:(NSURL *)url style:(GeneratedIconStyle)style hostBundle:(NSBundle *)hostBundle
++                               framed:(BOOL)framed;
+++ (NSDictionary *)webClipConfigForLaunchURL:(NSString *)url icon:(NSData *)icon appName:(NSString *)name
++                                 bundleName:(NSString *)bundleName bundleIdentifier:(NSString *)identifier;
+ - (void)save;
+ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSString* errorInfo))completetionHandler progressHandler:(void(^)(NSProgress* progress))progressHandler  forceSign:(BOOL)forceSign;
+ @end
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.m b/LiveContainerSwiftUI/Models/LCAppInfo.m
+index 35d3e30..e842a43 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.m
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.m
+@@ -228,12 +228,22 @@ - (void)clearIconCache {
+ }
+ 
+ - (UIImage *)generateLiveContainerWrappedIconWithStyle:(GeneratedIconStyle)style {
+-    UIImage* icon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:style hasBorder:NO];
+-    if (![NSUserDefaults.standardUserDefaults boolForKey:@"LCFrameShortcutIcons"]) {
++    return [LCAppInfo shortcutIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:style
++                                    hostBundle:NSBundle.mainBundle
++                                        framed:[NSUserDefaults.standardUserDefaults boolForKey:@"LCFrameShortcutIcons"]];
++}
++
+++ (UIImage *)shortcutIconForBundleURL:(NSURL *)url style:(GeneratedIconStyle)style hostBundle:(NSBundle *)hostBundle
++                               framed:(BOOL)framed {
++    UIImage *icon = [UIImage generateIconForBundleURL:url style:style hasBorder:NO];
++    if (!icon || !framed) {
+         return icon;
+     }
+ 
+-    UIImage *lcIcon = [UIImage imageNamed:@"AppIcon60x60@2x"];
++    UIImage *lcIcon = [UIImage imageNamed:@"AppIcon60x60@2x" inBundle:hostBundle compatibleWithTraitCollection:nil];
++    if (!lcIcon) {
++        return icon;
++    }
+     CGFloat iconXY = (lcIcon.size.width - 40) / 2;
+     UIGraphicsBeginImageContextWithOptions(lcIcon.size, NO, 0.0);
+     [lcIcon drawInRect:CGRectMake(0, 0, lcIcon.size.width, lcIcon.size.height)];
+@@ -253,32 +263,41 @@ - (NSDictionary *)generateWebClipConfigWithContainerId:(NSString*)containerId ic
+         appClipUrl = [NSString stringWithFormat:@"livecontainer://livecontainer-launch?bundle-name=%@", self.bundlePath.lastPathComponent];
+     }
+     
+-    UIImage* icon = [self generateLiveContainerWrappedIconWithStyle:style];
+-    
++    return [LCAppInfo webClipConfigForLaunchURL:appClipUrl
++                                         icon:UIImagePNGRepresentation([self generateLiveContainerWrappedIconWithStyle:style])
++                                      appName:self.displayName bundleName:self.bundlePath.lastPathComponent
++                             bundleIdentifier:self.bundleIdentifier];
++}
++
+++ (NSDictionary *)webClipConfigForLaunchURL:(NSString *)url icon:(NSData *)icon appName:(NSString *)name
++                                 bundleName:(NSString *)bundleName bundleIdentifier:(NSString *)identifier {
++    if (!url.length || !icon.length || !name.length || !bundleName.length || !identifier.length) {
++        return nil;
++    }
+     NSDictionary *payload = @{
+         @"FullScreen": @YES,
+-        @"Icon": UIImagePNGRepresentation(icon),
++        @"Icon": icon,
+         @"IgnoreManifestScope": @YES,
+         @"IsRemovable": @YES,
+-        @"Label": self.displayName,
+-        @"PayloadDescription": [NSString stringWithFormat:@"Web Clip for launching %@ (%@) in LiveContainer", self.displayName, self.bundlePath.lastPathComponent],
+-        @"PayloadDisplayName": self.displayName,
+-        @"PayloadIdentifier": self.bundleIdentifier,
++        @"Label": name,
++        @"PayloadDescription": [NSString stringWithFormat:@"Web Clip for launching %@ (%@) in LiveContainer", name, bundleName],
++        @"PayloadDisplayName": name,
++        @"PayloadIdentifier": identifier,
+         @"PayloadType": @"com.apple.webClip.managed",
+         @"PayloadUUID": NSUUID.UUID.UUIDString,
+         @"PayloadVersion": @(1),
+         @"Precomposed": @NO,
+         @"toPayloadOrganization": @"LiveContainer",
+-        @"URL": appClipUrl
++        @"URL": url
+     };
+     return @{
+         @"ConsentText": @{
+-            @"default": [NSString stringWithFormat:@"This profile installs a web clip which opens %@ (%@) in LiveContainer", self.displayName, self.bundlePath.lastPathComponent]
++            @"default": [NSString stringWithFormat:@"This profile installs a web clip which opens %@ (%@) in LiveContainer", name, bundleName]
+         },
+         @"PayloadContent": @[payload],
+         @"PayloadDescription": payload[@"PayloadDescription"],
+-        @"PayloadDisplayName": self.displayName,
+-        @"PayloadIdentifier": self.bundleIdentifier,
++        @"PayloadDisplayName": name,
++        @"PayloadIdentifier": identifier,
+         @"PayloadOrganization": @"LiveContainer",
+         @"PayloadRemovalDisallowed": @(NO),
+         @"PayloadType": @"Configuration",
+diff --git a/LiveContainerSwiftUI/Utilities/IconServices.m b/LiveContainerSwiftUI/Utilities/IconServices.m
+index 8717b83..da4b795 100644
+--- a/LiveContainerSwiftUI/Utilities/IconServices.m
++++ b/LiveContainerSwiftUI/Utilities/IconServices.m
+@@ -346,7 +346,7 @@ + (instancetype)generateIconForBundleURL:(NSURL*)url style:(GeneratedIconStyle)s
+         [iconsNeedToGenerateOriginalIcon removeObject:icon];
+     }
+ 
+-    return [UIImage imageWithCGImage:imageRef];
++    return imageRef ? [UIImage imageWithCGImage:imageRef] : nil;
+ }
+ 
+ @end

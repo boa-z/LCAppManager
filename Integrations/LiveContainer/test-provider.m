@@ -1,4 +1,5 @@
 #include "LCManagerHostBridge.inc"
+#include "LCManagerHomeScreen.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
 #include <stdlib.h>
@@ -143,6 +144,44 @@ static NSData *AppIcon(NSString *directory, NSString *scope, NSString *bundleIde
         @"directory": directory, @"scope": scope, @"bundleIdentifier": bundleIdentifier, @"appearance": appearance
     } options:0 error:NULL];
     return LCMAppIconRequest(request, home.path, group.path);
+}
+
+static void TestHomeScreen(NSURL *home, NSURL *group, NSData *icon) {
+    NSDictionary *base = @{@"scope": @"private", @"directory": @"Launch & Read.app",
+                           @"bundleIdentifier": @"test.reader", @"container": @"sandbox",
+                           @"kind": @"profile", @"style": @"dark"};
+    __block NSUInteger renders = 0;
+    NSData *(^request)(NSDictionary *) = ^NSData *(NSDictionary *overrides) {
+        NSMutableDictionary *fields = [base mutableCopy];
+        [fields addEntriesFromDictionary:overrides];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        return LCMHomeScreenRequest(data, home.path, group.path, @"livecontainer2",
+                                    ^NSData *(NSURL *bundle, NSURL *route, NSDictionary *app, NSInteger style) {
+            renders++;
+            Check([bundle.lastPathComponent isEqual:fields[@"directory"]] &&
+                  [app[@"bundleIdentifier"] isEqual:@"test.reader"],
+                  @"Home Screen renderer was given the wrong app");
+            if (!route) {
+                Check([fields[@"kind"] isEqual:@"icon"] && style == -1, @"Incorrect icon style");
+                return icon;
+            }
+            NSURLComponents *parts = [NSURLComponents componentsWithURL:route resolvingAgainstBaseURL:NO];
+            Check(style == 1 && [parts.scheme isEqual:@"livecontainer2"] &&
+                  [parts.queryItems.firstObject.value isEqual:@"Launch & Read.app"] &&
+                  [parts.queryItems.lastObject.value isEqual:@"sandbox"], @"Incorrect Web Clip launch route");
+            return icon;
+        });
+    };
+    Check([request(@{}) isEqual:icon] &&
+          [request(@{@"kind": @"icon", @"directory": @"Reader.app", @"style": @"original"}) isEqual:icon],
+          @"The bridge did not export a visible app");
+    Check(!request(@{@"style": @"unexpected"}) && !request(@{@"container": @"another"}) &&
+          !request(@{@"directory": @"Reader.app", @"container": NSNull.null}) &&
+          !request(@{@"directory": @"Hidden.app", @"kind": @"icon", @"style": @"original"}) &&
+          !request(@{@"scope": @"shared", @"directory": @"Locked.app", @"kind": @"icon", @"style": @"original"}) &&
+          !request(@{@"directory": @"Alias.app", @"kind": @"icon", @"style": @"original"}) &&
+          !request(@{@"bundleIdentifier": @"incorrect"}) && renders == 2,
+          @"An invalid or protected Home Screen request reached the renderer");
 }
 
 static BOOL ChangeAppSetting(NSString *operation, NSString *scope, NSString *directory, NSString *expected,
@@ -557,6 +596,7 @@ int main(int argc, char *argv[]) {
                                  @"bookmarkData": [@"private" dataUsingEncoding:NSUTF8StringEncoding]},
                                @{@"folderName": @"../outside", @"name": @"Invalid"}]
         });
+        TestHomeScreen(home, group, icon);
         NSData *unique = [@"{\"scope\":\"private\",\"directory\":\"Launch & Read.app\",\"bundleIdentifier\":\"test.reader\"}"
                           dataUsingEncoding:NSUTF8StringEncoding];
         NSURL *route = LCMGuestSwitchURL(unique, home.path, group.path, @"livecontainer2");

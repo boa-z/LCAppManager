@@ -31,6 +31,33 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canExportHomeScreenItems: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerHomeScreenV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    public enum HomeScreenItem: String, Sendable {
+        case icon, profile
+    }
+
+    public enum ShortcutIconStyle: String, CaseIterable, Sendable {
+        case light, dark, original
+    }
+
+    @MainActor
+    public func homeScreenItem(_ item: HomeScreenItem, style: ShortcutIconStyle, for app: LCManagedApp,
+                               container: LCAppContainer?) -> Data? {
+        var fields = launchFields(for: app, container: container)
+        fields["kind"] = item.rawValue
+        fields["style"] = style.rawValue
+        guard let bytes = invoke(fields, using: "lcManagerHomeScreenV1:") as? Data,
+              !bytes.isEmpty, bytes.count <= (item == .icon ? 1_000_000 : 2_000_000) else { return nil }
+        return bytes
+    }
+
     public var canUninstallApps: Bool {
         #if os(iOS)
         bridgeMethod(named: "lcManagerUninstallV1:") != nil
