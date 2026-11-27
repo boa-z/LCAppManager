@@ -7,10 +7,11 @@ final class HostBridgeSmokeTests: XCTestCase {
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
         let app = XCUIApplication()
         app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
-        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
         app.launch()
 
-        let card = app.staticTexts["Launch & Read"].firstMatch
+        let card = app.staticTexts["app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         card.press(forDuration: 1)
         app.buttons["Hide App"].firstMatch.tap()
@@ -25,6 +26,18 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
         target.tap()
+        let run = app.buttons["Run"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5), app.debugDescription)
+        run.tap()
+        let record = URL(fileURLWithPath: fixture).appendingPathComponent("protected-launch.txt")
+        let recorded = NSPredicate { _, _ in FileManager.default.fileExists(atPath: record.path) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: recorded, object: nil)],
+                                      timeout: 5), .completed)
+        let route = URLComponents(string: try String(contentsOf: record, encoding: .utf8))
+        XCTAssertEqual(route?.host, "livecontainer-launch")
+        XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "bundle-name" })?.value, "Launch & Read.app")
+        XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
+        XCTAssertFalse(card.exists)
         let unhide = app.buttons["Unhide App"].firstMatch
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
         unhide.tap()

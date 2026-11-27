@@ -865,16 +865,26 @@ static BOOL LCMClearLocalContainerData(int dataRoot, NSString *identity, NSStrin
     return YES;
 }
 
+static BOOL LCMMatchesProtectedLaunch(NSDictionary *entry, NSDictionary *request) {
+    return ([entry[@"isHidden"] boolValue] || [entry[@"isLocked"] boolValue]) &&
+           LCMIsBoolean(request[@"expectedHidden"]) && LCMIsBoolean(request[@"expectedLocked"]) &&
+           [entry[@"isHidden"] isEqual:request[@"expectedHidden"]] &&
+           [entry[@"isLocked"] isEqual:request[@"expectedLocked"]];
+}
+
 static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString *hostHome, NSString *hostGroup,
-                                 BOOL (^containerInUse)(NSString *), BOOL *cleanupPending) {
+                                 BOOL (^containerInUse)(NSString *), BOOL *cleanupPending, BOOL protectedLaunch) {
     NSDictionary *original = LCMReadPlist(directory, "LCAppInfo.plist");
-    NSDictionary *entry = LCMAppEntry(directory, request[@"directory"], request[@"scope"], NULL);
+    NSDictionary *entry = LCMAppEntryWithProtection(directory, request[@"directory"], request[@"scope"], NULL,
+                                                    protectedLaunch);
+    id operation = request[@"operation"];
     if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+        (protectedLaunch && (![operation isEqual:@"prepareFirstContainer"] ||
+                             !LCMMatchesProtectedLaunch(entry, request))) ||
         ![original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")]) {
         return NO;
     }
     NSMutableDictionary *updated = [original mutableCopy];
-    id operation = request[@"operation"];
     if ([operation isEqual:@"setRemark"]) {
         id remark = request[@"value"];
         if (![remark isKindOfClass:NSString.class] || [remark length] > 1024 ||
@@ -990,7 +1000,7 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
             response = LCMContainerPreferencesRequest(descriptor, request, hostHome, hostGroup, containerInUse);
         } else {
             BOOL cleanupPending = NO;
-            if (LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse, &cleanupPending)) {
+            if (LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse, &cleanupPending, NO)) {
                 response = cleanupPending ? [@"{\"success\":true,\"cleanupPending\":true}" dataUsingEncoding:NSUTF8StringEncoding]
                                           : [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding];
             }
@@ -1023,8 +1033,8 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
     return LCMAppCatalog(hostHome, hostGroup, NO);
 }
 
-static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *hostGroup,
-                               NSString *scheme, BOOL prepareContainer) {
+static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, NSString *hostGroup,
+                                             NSString *scheme, BOOL prepareContainer, BOOL protectedLaunch) {
     if (!scheme.length || ![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -1032,13 +1042,14 @@ static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *host
     if (![request isKindOfClass:NSDictionary.class]) {
         return nil;
     }
-    NSData *catalog = LCMVisibleAppCatalog(hostHome, hostGroup);
+    NSData *catalog = LCMAppCatalog(hostHome, hostGroup, protectedLaunch);
     NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
     for (NSDictionary *app in response[@"apps"]) {
         NSString *scope = app[@"scope"];
         NSString *directory = app[@"directory"];
         if (![scope isEqual:request[@"scope"]] || ![directory isEqual:request[@"directory"]] ||
-            ![app[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
+            ![app[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+            (protectedLaunch && !LCMMatchesProtectedLaunch(app, request))) {
             continue;
         }
         NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
@@ -1067,18 +1078,34 @@ static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *host
             }
             [queryItems addObject:[NSURLQueryItem queryItemWithName:@"container-folder-name" value:identity]];
         } else if (prepareContainer && [app[@"containers"] count] == 0) {
-            NSData *prepare = [NSJSONSerialization dataWithJSONObject:@{
-                @"operation": @"prepareFirstContainer", @"scope": scope, @"directory": directory,
-                @"bundleIdentifier": app[@"bundleIdentifier"], @"expectedContainers": @[]
-            } options:0 error:NULL];
-            if (!LCMAppSettingsRequest(prepare, hostHome, hostGroup, [scheme.lowercaseString isEqual:@"livecontainer"], nil)) {
+            if ([scope isEqual:@"shared"] && ![scheme.lowercaseString isEqual:@"livecontainer"]) {
                 return nil;
+            }
+            NSMutableDictionary *prepare = [request mutableCopy];
+            prepare[@"operation"] = @"prepareFirstContainer";
+            prepare[@"expectedContainers"] = @[];
+            prepare[@"value"] = nil;
+            @synchronized (NSUserDefaults.class) {
+                int descriptor = LCMOpenRequestedApp(prepare, hostHome, hostGroup);
+                if (descriptor < 0) {
+                    return nil;
+                }
+                BOOL created = LCMUpdateAppSettings(descriptor, prepare, hostHome, hostGroup, nil, NULL, protectedLaunch);
+                close(descriptor);
+                if (!created) {
+                    return nil;
+                }
             }
         }
         route.queryItems = queryItems;
         return route.URL;
     }
     return nil;
+}
+
+static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *hostGroup,
+                               NSString *scheme, BOOL prepareContainer) {
+    return LCMGuestLaunchURLWithProtection(data, hostHome, hostGroup, scheme, prepareContainer, NO);
 }
 
 static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *hostGroup, NSString *scheme) {

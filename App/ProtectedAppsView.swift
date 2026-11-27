@@ -5,9 +5,12 @@ struct ProtectedAppsView: View {
     let reload: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openNativeGuestWindow) private var openNativeGuestWindow
     @State private var apps: [LCManagedApp]?
     @State private var isLoading = true
     @State private var failed = false
+    @State private var launchFailed = false
+    @State private var launchError: String?
     private let actions = HostActionClient()
 
     var body: some View {
@@ -39,6 +42,11 @@ struct ProtectedAppsView: View {
             .alert("Couldn’t Update Protection", isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             }
+            .alert("Couldn’t Open App", isPresented: $launchFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(launchError ?? "The app or its data container is no longer available in this session.")
+            }
         }
         .navigationViewStyle(.stack)
         .privacySensitive()
@@ -62,6 +70,9 @@ struct ProtectedAppsView: View {
                 ForEach(AppSortOrder.alphabetical.sort(apps)) { app in
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 0) {
+                            if actions.canLaunchProtectedApps {
+                                launchControls(for: app)
+                            }
                             if app.isHidden {
                                 Button("Unhide App") { change(.unhide, app: app) }
                             } else {
@@ -78,6 +89,38 @@ struct ProtectedAppsView: View {
                         .accessibilityIdentifier("protected-app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func launchControls(for app: LCManagedApp) -> some View {
+        Button("Run") {
+            launch(app, container: app.containers.first { $0.id == app.defaultContainerID })
+        }
+        if app.containers.count > 1 {
+            Menu("Run in Data Container") {
+                ForEach(app.containers) { container in
+                    Button(container.name) { launch(app, container: container) }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func launch(_ app: LCManagedApp, container: LCAppContainer?) {
+        isLoading = true
+        Task {
+            defer { isLoading = false }
+            switch await actions.launchGuest(app, container: container,
+                                             supportsNativeWindows: openNativeGuestWindow != nil) {
+            case .opened:
+                break
+            case .nativeWindow(let ticket):
+                openNativeGuestWindow?(ticket)
+            case .refused(let error):
+                launchError = error
+                launchFailed = true
             }
         }
     }

@@ -53,6 +53,19 @@
     return @(route != nil);
 }
 
++ (NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return @NO;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    NSURL *route = LCMGuestLaunchURLWithProtection(request, [root stringByAppendingPathComponent:@"Home"],
+                                                  [root stringByAppendingPathComponent:@"Group"],
+                                                  @"livecontainer", YES, YES);
+    NSString *record = [root stringByAppendingPathComponent:@"protected-launch.txt"];
+    return @(route && [route.absoluteString writeToFile:record atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+}
+
 + (NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
     id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];

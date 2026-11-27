@@ -1,0 +1,121 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 5448850..cf01e97 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -31,11 +31,13 @@
+ static NSString *lcmActiveInstallID;
+ static LAContext *lcmProtectionContext;
+ static BOOL lcmProtectionAuthorized;
++static NSUInteger lcmProtectionGeneration;
+ 
+ static void LCMCloseProtectionSession(void) {
+     LAContext *context = lcmProtectionContext;
+     lcmProtectionContext = nil;
+     lcmProtectionAuthorized = NO;
++    lcmProtectionGeneration++;
+     [context invalidate];
+ }
+ 
+@@ -57,7 +59,7 @@ + (BOOL)discardReview;
+ @protocol LCMMultitaskLaunch
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
+-              nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative
++              nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
+                 validate:(BOOL (^)(NSString *))validate completion:(void (^)(NSDictionary *))completion;
+ @end
+ 
+@@ -82,6 +84,12 @@ + (void)releaseTicket:(NSString *)ticket;
+ bool isSideStore = false;
+ bool sideStoreExist = false;
+ 
++static BOOL LCMCanLaunchProtectedGuest(void) {
++    return lcmProtectionAuthorized && !lcmActiveInstallID &&
++           [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] &&
++           UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
++}
++
+ @interface UIImage (LCMHostArtwork)
+ + (instancetype)generateIconForBundleURL:(NSURL *)url style:(NSInteger)style hasBorder:(BOOL)hasBorder;
+ @end
+@@ -277,6 +285,15 @@ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+ 
+++(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
++    if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        !LCMCanLaunchProtectedGuest()) {
++        return @NO;
++    }
++    NSURL *url = LCMGuestLaunchURLWithProtection(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, YES);
++    return @(url && [LCSharedUtils launchToGuestAppWithURL:url]);
++}
++
+ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
+     if (!completion) return;
+     if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
+@@ -286,11 +303,19 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+     }
+     if (@available(iOS 16.0, *)) {
+         if ([lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
+-            if (!LCMGuestSwitchURL(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme)) {
++            id request = [data isKindOfClass:NSData.class] && data.length <= 8192
++                ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
++            if (![request isKindOfClass:NSDictionary.class]) {
++                completion(@{@"state": @"failed"});
++                return;
++            }
++            BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
++            NSUInteger protectionGeneration = lcmProtectionGeneration;
++            if ((protectedLaunch && !LCMCanLaunchProtectedGuest()) ||
++                !LCMGuestLaunchURLWithProtection(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, protectedLaunch)) {
+                 completion(@{@"state": @"failed"});
+                 return;
+             }
+-            NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+             BOOL shared = [request[@"scope"] isEqual:@"shared"];
+             NSURL *root = shared ? LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer")
+                                  : LCMApplicationsRoot(lcmHostHome, @"Documents");
+@@ -311,12 +336,15 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+                     hostDocuments:documents defaultMultitask:[lcUserDefaults boolForKey:@"LCLaunchInMultitaskMode"]
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
++                    authorizedProtection:protectedLaunch
+                     validate:^BOOL(NSString *container) {
+-                        if (lcmActiveInstallID) return NO;
++                        if (lcmActiveInstallID || (protectedLaunch && (!LCMCanLaunchProtectedGuest() ||
++                            protectionGeneration != lcmProtectionGeneration))) return NO;
+                         NSMutableDictionary *target = [request mutableCopy];
+                         target[@"container"] = container;
+                         NSData *selection = [NSJSONSerialization dataWithJSONObject:target options:0 error:NULL];
+-                        return LCMGuestLaunchURL(selection, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, NO) != nil;
++                        return LCMGuestLaunchURLWithProtection(selection, lcmHostHome, lcAppGroupPath, lcAppUrlScheme,
++                                                               NO, protectedLaunch) != nil;
+                     } completion:completion];
+                 return;
+             }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index 61ea189..f352c8d 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -6,16 +6,18 @@ import UIKit
+ final class LCManagerMultitask: NSObject {
+     private static var launchInProgress = false
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:nativeMode:canOpenNative:validate:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:nativeMode:canOpenNative:authorizedProtection:validate:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
++                       authorizedProtection: Bool,
+                        validate: @escaping (String) -> Bool,
+                        completion: @escaping (NSDictionary) -> Void) {
+         guard !launchInProgress else {
+             completion(["state": "failed", "message": "LiveContainer is already starting an app."])
+             return
+         }
+-        guard let app = LCAppInfo(bundlePath: bundle.path), !app.isLocked, !app.isHidden else {
++        guard let app = LCAppInfo(bundlePath: bundle.path),
++              authorizedProtection == (app.isLocked || app.isHidden) else {
+             completion(["state": "failed"])
+             return
+         }

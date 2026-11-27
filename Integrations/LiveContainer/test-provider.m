@@ -587,12 +587,33 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     NSPredicate *fixture = [NSPredicate predicateWithFormat:@"directory == %@", @"Protection Fixture.app"];
     NSDictionary *entry = [response[@"apps"] filteredArrayUsingPredicate:fixture].firstObject;
     Check([entry[@"isHidden"] isEqual:@YES] && [entry[@"isLocked"] isEqual:@YES], @"Protected catalog lost the flags");
+    NSMutableDictionary *target = [@{@"directory": @"Protection Fixture.app", @"scope": @"private",
+        @"bundleIdentifier": @"test.reader", @"expectedHidden": @YES, @"expectedLocked": @YES} mutableCopy];
+    NSURL *(^launch)(BOOL) = ^NSURL *(BOOL protectedLaunch) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:target options:0 error:NULL];
+        return LCMGuestLaunchURLWithProtection(data, home.path, group.path, @"livecontainer", YES, protectedLaunch);
+    };
+    Check(!launch(NO), @"Public launch accepted a protected app");
+    target[@"expectedHidden"] = @NO;
+    Check(!launch(YES), @"Protected launch accepted stale flags");
+    target[@"expectedHidden"] = @YES;
+    target[@"container"] = @"unknown-container";
+    Check(!launch(YES), @"Protected launch accepted an unbound data container");
+    [target removeObjectForKey:@"container"];
+    Check([launch(YES).host isEqual:@"livecontainer-launch"], @"Protected launch did not build the native route");
+    NSURL *metadataURL = [[manifestURL URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"LCAppInfo.plist"];
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfURL:metadataURL];
+    target[@"container"] = metadata[@"LCDataUUID"];
+    Check([metadata[@"isHidden"] isEqual:@YES] && [metadata[@"isLocked"] isEqual:@YES] && target[@"container"] &&
+          [[[NSURLComponents componentsWithURL:launch(YES) resolvingAgainstBaseURL:NO] queryItems].lastObject.value
+           isEqual:target[@"container"]], @"Protected first launch modified visibility or lost the selected container");
     NSData *publicCatalog = LCMVisibleAppCatalog(home.path, group.path);
     NSDictionary *visible = [NSJSONSerialization JSONObjectWithData:publicCatalog options:0 error:NULL];
     Check([visible[@"apps"] filteredArrayUsingPredicate:fixture].count == 0, @"Protected app leaked into the public catalog");
     Check(request(@"unhide", YES, YES, YES) && request(@"unlock", NO, YES, YES) &&
           [[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
           @"Unhide or unlock did not restore visibility and routing");
+    Check(!launch(YES) && launch(NO), @"Formerly protected copy did not return to the public launch path");
     Check([NSFileManager.defaultManager removeItemAtURL:[root URLByAppendingPathComponent:@"Protection Fixture.app"]
                                                 error:NULL], @"Could not remove the protection fixture");
 }

@@ -105,6 +105,15 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canLaunchProtectedApps: Bool {
+        #if os(iOS)
+        canManageProtectedApps &&
+            bridgeMethod(named: "lcManagerSwitchProtectedGuestV1:", argumentTypes: ["@"]) != nil
+        #else
+        false
+        #endif
+    }
+
     @MainActor
     public func protectedApps() async -> [LCManagedApp]? {
         guard let data = await protectionRequest(["operation": "list"]) else { return nil }
@@ -329,8 +338,14 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
                             supportsNativeWindows: Bool = false) async -> GuestLaunchResult {
-        #if os(iOS)
+        let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
+        if protectedLaunch {
+            guard canLaunchProtectedApps else { return .refused(nil) }
+            fields["expectedHidden"] = app.isHidden
+            fields["expectedLocked"] = app.isLocked
+        }
+        #if os(iOS)
         fields["nativeWindow"] = supportsNativeWindows
         if let (method, selector) = bridgeMethod(named: "lcManagerLaunchMultitaskV1:completion:",
                                                  resultType: "v", argumentTypes: ["@", "@?"]),
@@ -355,6 +370,9 @@ public struct HostActionClient: Sendable {
             }
         }
         #endif
+        if protectedLaunch {
+            return request(fields, using: "lcManagerSwitchProtectedGuestV1:") ? .opened : .refused(nil)
+        }
         return switchGuest(to: app, container: container) ? .opened : .refused(nil)
     }
 
@@ -494,7 +512,7 @@ public struct HostActionClient: Sendable {
         invoke(operation as NSString, using: "lcManagerInPlaceInstallV1:") as? [String: Any]
     }
 
-    private func request(_ fields: [String: String], using name: String) -> Bool {
+    private func request(_ fields: [String: Any], using name: String) -> Bool {
         (invoke(fields, using: name) as? NSNumber)?.boolValue == true
     }
 
