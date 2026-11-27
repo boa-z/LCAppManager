@@ -9,6 +9,9 @@ struct ContainerDetailView: View {
     @State private var saving = false
     @State private var confirmingUnbind = false
     @State private var confirmingDelete = false
+    @State private var confirmingClearData = false
+    @State private var dataCleared = false
+    @State private var dataCleanupIncomplete = false
     @State private var cleanupPending = false
     @State private var failed = false
     @State private var original: HostContainerPreferences?
@@ -55,6 +58,9 @@ struct ContainerDetailView: View {
             }
             Section {
                 Button("Unbind Container", role: .destructive) { confirmingUnbind = true }
+                if container.isExternal != true && HostActionClient().canClearLocalContainerData {
+                    Button("Delete Data", role: .destructive) { confirmingClearData = true }
+                }
                 if container.isExternal != true && HostActionClient().canDeleteLocalContainers {
                     Button("Remove Container", role: .destructive) { confirmingDelete = true }
                 }
@@ -74,6 +80,20 @@ struct ContainerDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This permanently deletes the local data folder for \(container.name).")
+        }
+        .alert("Delete Data?", isPresented: $confirmingClearData) {
+            Button("Delete", role: .destructive, action: clearData)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes app data in \(original?.name ?? container.name). The container, its settings, and its Keychain entries are kept.")
+        }
+        .alert("Container Data Cleared", isPresented: $dataCleared) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert("Data Cleanup Incomplete", isPresented: $dataCleanupIncomplete) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The container is still bound to this app. Some files may have been removed.")
         }
         .alert("Container Cleanup Incomplete", isPresented: $cleanupPending) {
             Button("OK", action: closeAndReload)
@@ -152,6 +172,21 @@ struct ContainerDetailView: View {
                 failed = true
             }
             saving = false
+        }
+    }
+
+    private func clearData() {
+        saving = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { [app, container] in
+                HostActionClient().clearContainerData(container, in: app)
+            }.value
+            saving = false
+            switch result {
+            case .deleted: dataCleared = true
+            case .cleanupPending: dataCleanupIncomplete = true
+            case .refused: failed = true
+            }
         }
     }
 

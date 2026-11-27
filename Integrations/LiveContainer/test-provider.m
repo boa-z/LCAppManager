@@ -183,11 +183,19 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     NSString *fallback = state[@"LCContainers"][1][@"folderName"];
     NSURL *deletionFolder = [dataRoot URLByAppendingPathComponent:toDelete];
     NSURL *linkedSample = [deletionFolder URLByAppendingPathComponent:@"Linked Sample"];
+    NSURL *localData = [deletionFolder URLByAppendingPathComponent:@"Documents/sample.txt"];
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([files createDirectoryAtURL:localData.URLByDeletingLastPathComponent withIntermediateDirectories:NO
+                            attributes:nil error:NULL] &&
+          [@"data" writeToURL:localData atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+          @"Could not create reset data fixture");
     Check([NSFileManager.defaultManager createSymbolicLinkAtURL:linkedSample withDestinationURL:sample error:NULL],
           @"Could not create linked data fixture");
     MakeApp(sharedRoot, @"Reserved For Deletion", @{@"LCPatchRevision": @6, @"LCDataUUID": toDelete.lowercaseString, @"isHidden": @YES});
     Check(!ChangeContainers(@"deleteContainer", @"private", target, @[toDelete, fallback], toDelete, home, group, YES) &&
           [NSFileManager.defaultManager fileExistsAtPath:deletionFolder.path], @"Container held by a hidden app was deleted");
+    Check(!ChangeContainers(@"clearContainerData", @"private", target, @[toDelete, fallback], toDelete, home, group, YES) &&
+          [files fileExistsAtPath:localData.path], @"Container data held by another app was erased");
     Check([NSFileManager.defaultManager removeItemAtURL:[sharedRoot URLByAppendingPathComponent:@"Reserved For Deletion.app"]
                                           error:NULL], @"Could not remove disposable reference");
     if (geteuid() != 0) {
@@ -198,6 +206,33 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
         Check(!moved && [[NSDictionary dictionaryWithContentsOfURL:settings][@"LCDataUUID"] isEqual:toDelete] &&
               [NSFileManager.defaultManager fileExistsAtPath:deletionFolder.path],
               @"Failed staging move did not restore the binding and preserve data");
+    }
+    NSURL *resetMetadataURL = [deletionFolder URLByAppendingPathComponent:@"LCContainerInfo.plist"];
+    NSData *resetMetadata = [NSData dataWithContentsOfURL:resetMetadataURL];
+    NSData *resetBindings = [NSData dataWithContentsOfURL:settings];
+    NSDictionary *cleared = ContainersRequest(@"clearContainerData", @"private", target, @[toDelete, fallback],
+                                              toDelete, home, group, YES);
+    NSArray *remaining = [files contentsOfDirectoryAtPath:deletionFolder.path error:NULL];
+    Check([cleared[@"success"] boolValue] && ![cleared[@"cleanupPending"] boolValue] &&
+          [remaining isEqual:@[@"LCContainerInfo.plist"]] && [files fileExistsAtPath:sample.path] &&
+          [resetMetadata isEqual:[NSData dataWithContentsOfURL:resetMetadataURL]] &&
+          [resetBindings isEqual:[NSData dataWithContentsOfURL:settings]],
+          @"Clear data changed the binding or metadata or removed data outside the target");
+    NSData *launchReset = [NSJSONSerialization dataWithJSONObject:@{@"scope": @"private", @"directory": target,
+        @"bundleIdentifier": @"test.reader", @"container": toDelete} options:0 error:NULL];
+    NSURL *launchURL = LCMGuestSwitchURL(launchReset, home.path, group.path, @"livecontainer");
+    NSArray *parameters = [NSURLComponents componentsWithURL:launchURL resolvingAgainstBaseURL:NO].queryItems;
+    Check([[parameters.lastObject value] isEqual:toDelete], @"Reset container was no longer selectable for launch");
+    if (geteuid() != 0) {
+        NSURL *blockedFile = [deletionFolder URLByAppendingPathComponent:@"Read-only fixture"];
+        Check([@"data" writeToURL:blockedFile atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+              chmod(deletionFolder.fileSystemRepresentation, 0500) == 0, @"Could not restrict disposable container");
+        NSDictionary *incomplete = ContainersRequest(@"clearContainerData", @"private", target, @[toDelete, fallback],
+                                                     toDelete, home, group, YES);
+        Check(chmod(deletionFolder.fileSystemRepresentation, 0700) == 0, @"Could not restore disposable container");
+        Check([incomplete[@"cleanupPending"] boolValue] && [files fileExistsAtPath:blockedFile.path] &&
+              [resetBindings isEqual:[NSData dataWithContentsOfURL:settings]],
+              @"Failed cleanup did not report remaining data and preserve the binding");
     }
     NSDictionary *deleted = ContainersRequest(@"deleteContainer", @"private", target, @[toDelete, fallback], toDelete,
                                               home, group, YES);
@@ -231,6 +266,8 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(!ChangeContainers(@"deleteContainer", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
                             home, group, YES) && [NSFileManager.defaultManager fileExistsAtPath:running.path],
           @"Running container was deleted");
+    Check(!ChangeContainers(@"clearContainerData", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
+                            home, group, YES), @"Running container data was cleared");
     NSDictionary *runningPreferences = ContainerPreferences(@"Active Container Test.app", @"in-use", nil, nil, home, group);
     Check(runningPreferences && !ContainerPreferences(@"Active Container Test.app", @"in-use", runningPreferences,
                                                       draft, home, group), @"Running container accepted a settings change");
@@ -245,6 +282,8 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(!ChangeContainers(@"deleteContainer", @"private", @"External Container Test.app", @[@"external"], @"external",
                             home, group, YES) && [NSFileManager.defaultManager fileExistsAtPath:external.path],
           @"An external binding selected a local directory for deletion");
+    Check(!ChangeContainers(@"clearContainerData", @"private", @"External Container Test.app", @[@"external"], @"external",
+                            home, group, YES), @"An external binding selected local data for reset");
 }
 
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {

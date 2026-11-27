@@ -85,6 +85,10 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?["deleteLocalContainer"] == true
     }
 
+    public var canClearLocalContainerData: Bool {
+        appSettings(["operation": "capabilities"])?["clearLocalContainerData"] == true
+    }
+
     public var canEditContainerPreferences: Bool {
         appSettings(["operation": "capabilities"])?["containerPreferences"] == true
     }
@@ -104,11 +108,11 @@ public struct HostActionClient: Sendable {
     }
 
     public func deleteContainer(_ container: LCAppContainer, from app: LCManagedApp) -> HostContainerDeletion {
-        let fields = containerRequest("deleteContainer", value: container.id, for: app)
-        guard container.isExternal != true, let result = appSettings(fields), result["success"] == true else {
-            return .refused
-        }
-        return result["cleanupPending"] == true ? .cleanupPending : .deleted
+        removeLocalContainerData("deleteContainer", container: container, app: app)
+    }
+
+    public func clearContainerData(_ container: LCAppContainer, in app: LCManagedApp) -> HostContainerDeletion {
+        removeLocalContainerData("clearContainerData", container: container, app: app)
     }
 
     public func preferences() -> [String: Bool]? {
@@ -169,6 +173,15 @@ public struct HostActionClient: Sendable {
 
     private func changeContainers(_ operation: String, value: String, for app: LCManagedApp) -> Bool {
         appSettings(containerRequest(operation, value: value, for: app))?["success"] == true
+    }
+
+    private func removeLocalContainerData(_ operation: String, container: LCAppContainer,
+                                          app: LCManagedApp) -> HostContainerDeletion {
+        let fields = containerRequest(operation, value: container.id, for: app)
+        guard container.isExternal != true, let result = appSettings(fields), result["success"] == true else {
+            return .refused
+        }
+        return result["cleanupPending"] == true ? .cleanupPending : .deleted
     }
 
     private func containerRequest(_ operation: String, value: Any, for app: LCManagedApp) -> [String: Any] {

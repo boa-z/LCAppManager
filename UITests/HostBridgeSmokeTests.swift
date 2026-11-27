@@ -48,6 +48,16 @@ final class HostBridgeSmokeTests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: generated, object: vendor)],
                                       timeout: 5), .completed)
+        app.buttons["Delete Data"].tap()
+        let reset = app.alerts["Delete Data?"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.buttons["Cancel"].tap()
+        app.buttons["Delete Data"].tap()
+        reset.buttons["Delete"].tap()
+        let resetComplete = app.alerts["Container Data Cleared"]
+        XCTAssertTrue(resetComplete.waitForExistence(timeout: 5))
+        resetComplete.buttons["OK"].tap()
+        XCTAssertTrue(vendor.exists)
         app.buttons["Remove Container"].tap()
         let confirmation = app.alerts["Remove Container?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
