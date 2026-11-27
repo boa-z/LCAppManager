@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SourcesView: View {
     let repository: AppRepository
+    let install: (URL) -> Void
     @AppStorage("LCAppManager.sourceSubscriptions.v1") private var stored = Data("[]".utf8)
     @State private var showsAddSource = false
     @State private var showsImport = false
@@ -30,7 +31,7 @@ struct SourcesView: View {
                 }
                 ForEach(subscriptions) { source in
                     NavigationLink {
-                        SourceCatalogView(source: source, repository: repository) { name in
+                        SourceCatalogView(source: source, repository: repository, install: install) { name in
                             updateName(name, for: source.url)
                         }
                     } label: {

@@ -4,6 +4,7 @@ import UIKit
 
 struct AppsView: View {
     let repository: AppRepository
+    @Binding var sourceInstallURL: URL?
     let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
@@ -13,6 +14,7 @@ struct AppsView: View {
     @State private var showsFilePicker = false
     @State private var isFilePickerOnScreen = false
     @State private var pickedArchive: URL?
+    @State private var downloadedArchive: URL?
     @State private var isStagingInstall = false
     @State private var installFraction: Double?
     @State private var installArchiveName = ""
@@ -85,6 +87,15 @@ struct AppsView: View {
                     prompt: "Name or bundle identifier")
         .refreshable { await refresh() }
         .task { await refresh() }
+        .task(id: sourceInstallURL) {
+            if sourceInstallURL != nil {
+                if isStagingInstall || installFraction != nil || localInstallReady || showsInstallChoices || needsHostReview {
+                    sourceInstallURL = nil
+                } else {
+                    showsInstall = true
+                }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 if snapshot?.host.connection == .connected && HostActionClient().isAvailable {
@@ -154,8 +165,10 @@ struct AppsView: View {
                 HostStatusView(host: host, switchMode: switchMode)
             }
         }
-        .sheet(isPresented: $showsInstall) {
-            InstallURLView()
+        .sheet(isPresented: $showsInstall, onDismiss: downloadSheetDidDismiss) {
+            InstallURLView(initialURL: sourceInstallURL) { file in
+                downloadedArchive = file
+            }
         }
         .sheet(isPresented: $showsFilePicker, onDismiss: filePickerDidDismiss) {
             IPAFilePicker { url in
@@ -236,13 +249,27 @@ struct AppsView: View {
     private func stagePickedArchive() {
         guard let url = pickedArchive else { return }
         pickedArchive = nil
+        stageArchive(url, downloaded: false)
+    }
+
+    @MainActor
+    private func downloadSheetDidDismiss() {
+        sourceInstallURL = nil
+        guard let file = downloadedArchive else { return }
+        downloadedArchive = nil
+        stageArchive(file, downloaded: true)
+    }
+
+    @MainActor
+    private func stageArchive(_ url: URL, downloaded: Bool) {
         isStagingInstall = true
         installError = nil
         installArchiveName = url.lastPathComponent
         Task {
             let client = HostActionClient()
             let accepted = await Task.detached(priority: .userInitiated) {
-                client.requestLocalInstall(from: url)
+                defer { if downloaded { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
+                return client.requestLocalInstall(from: url)
             }.value
             isStagingInstall = false
             if accepted {

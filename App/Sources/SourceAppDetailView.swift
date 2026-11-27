@@ -4,6 +4,7 @@ import SwiftUI
 struct SourceAppDetailView: View {
     let app: SourceApp
     let repository: AppRepository
+    let install: (URL) -> Void
     @State private var installed: [LCManagedApp] = []
 
     var body: some View {
@@ -63,7 +64,11 @@ struct SourceAppDetailView: View {
                                 Label("Share Download URL", systemImage: "square.and.arrow.up")
                             }
                         }
-                        if let url = release.httpsDownloadURL, HostActionClient().isAvailable {
+                        if let url = release.httpsDownloadURL, HostActionClient().canInstallInPlace {
+                            Button { install(url) } label: {
+                                Label("Install", systemImage: "arrow.down.circle")
+                            }
+                        } else if let url = release.httpsDownloadURL, HostActionClient().isAvailable {
                             HostActionButton(label: "Request Install in LiveContainer", systemImage: "arrow.down.circle") {
                                 HostActionClient().requestInstall(from: url)
                             }

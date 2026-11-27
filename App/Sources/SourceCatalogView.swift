@@ -4,6 +4,7 @@ import SwiftUI
 struct SourceCatalogView: View {
     let source: SourceSubscription
     let repository: AppRepository
+    let install: (URL) -> Void
     let updateName: (String) -> Void
     @State private var catalog: SourceCatalog?
     @State private var query = ""
@@ -23,7 +24,7 @@ struct SourceCatalogView: View {
                 }
                 ForEach(apps) { app in
                     NavigationLink {
-                        SourceAppDetailView(app: app, repository: repository)
+                        SourceAppDetailView(app: app, repository: repository, install: install)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(app.name).font(.headline)

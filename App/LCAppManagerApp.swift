@@ -9,6 +9,7 @@ struct LCAppManagerApp: App {
 
     @State private var isDemo: Bool
     @State private var tab = Tab.apps
+    @State private var sourceInstallURL: URL?
 
     init() {
         _isDemo = State(initialValue: CommandLine.arguments.contains("--demo"))
@@ -18,11 +19,15 @@ struct LCAppManagerApp: App {
         WindowGroup {
             TabView(selection: $tab) {
                 let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
-                SourcesView(repository: AppRepository(host: LiveContainerHostClient()))
+                SourcesView(repository: AppRepository(host: LiveContainerHostClient())) { url in
+                    isDemo = false
+                    sourceInstallURL = url
+                    tab = .apps
+                }
                     .tabItem { Label("Sources", systemImage: "books.vertical") }
                     .tag(Tab.sources)
 
-                AppsView(repository: AppRepository(host: host)) {
+                AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL) {
                     isDemo.toggle()
                 }
                 .id(isDemo)
