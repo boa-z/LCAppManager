@@ -39,6 +39,14 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canOpenDataFolder: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerDataFolderURLV1:") != nil
+        #else
+        false
+        #endif
+    }
+
     public func uninstall(_ app: LCManagedApp, deleteData: Bool) -> HostContainerDeletion {
         guard app.id.scope == .private else { return .refused }
         var fields = containerRequest("uninstall", value: "", for: app)
@@ -184,6 +192,13 @@ public struct HostActionClient: Sendable {
 
     public func launchURL(for app: LCManagedApp, container: LCAppContainer? = nil) -> URL? {
         invoke(launchFields(for: app, container: container), using: "lcManagerCopyLaunchURLV1:") as? URL
+    }
+
+    public func dataFolderURL(for app: LCManagedApp, container: LCAppContainer) -> URL? {
+        guard app.id.scope == .private, container.isExternal != true,
+              let url = invoke(launchFields(for: app, container: container), using: "lcManagerDataFolderURLV1:") as? URL,
+              url.scheme == "shareddocuments" else { return nil }
+        return url
     }
 
     private func launchFields(for app: LCManagedApp, container: LCAppContainer?) -> [String: String] {

@@ -1,0 +1,81 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 2a96e02..9f2f0f4 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -101,6 +101,13 @@ +(NSURL *)lcManagerCopyLaunchURLV1:(NSData *)request {
+     return LCMGuestLaunchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, NO);
+ }
+ 
+++(NSURL *)lcManagerDataFolderURLV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return [LCSharedUtils filesURLForDirectory:LCMDataFolderRequest(request, lcmHostHome)];
++}
++
+ +(NSDictionary *)lcManagerUninstallV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+diff --git a/LiveContainer/LCSharedUtils.h b/LiveContainer/LCSharedUtils.h
+index 11dcab9..c976eab 100644
+--- a/LiveContainer/LCSharedUtils.h
++++ b/LiveContainer/LCSharedUtils.h
+@@ -6,6 +6,7 @@
+ + (NSURL*) appGroupPath;
+ + (NSString *)certificatePassword;
+ + (BOOL)removeKeychainItemsForContainer:(NSString *)identity NS_SWIFT_NAME(removeKeychainItems(container:));
+++ (NSURL *)filesURLForDirectory:(NSURL *)directory NS_SWIFT_NAME(filesURL(forDirectory:));
+ + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
+ + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
+ + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;
+diff --git a/LiveContainer/LCSharedUtils.m b/LiveContainer/LCSharedUtils.m
+index eb01c9c..5c33b11 100644
+--- a/LiveContainer/LCSharedUtils.m
++++ b/LiveContainer/LCSharedUtils.m
+@@ -14,6 +14,17 @@
+ 
+ @implementation LCSharedUtils
+ 
+++ (NSURL *)filesURLForDirectory:(NSURL *)directory {
++    if (!directory.isFileURL || !directory.path.isAbsolutePath) {
++        return nil;
++    }
++    NSURLComponents *components = [NSURLComponents new];
++    components.scheme = @"shareddocuments";
++    components.host = @"";
++    components.path = directory.path;
++    return components.URL;
++}
++
+ + (BOOL)removeKeychainItemsForContainer:(NSString *)identity {
+     if (identity.length == 0) {
+         return NO;
+diff --git a/LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift b/LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift
+index 2a06026..e49a3bb 100644
+--- a/LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift
++++ b/LiveContainerSwiftUI/Views/AppList/AppSettings/LCContainerView.swift
+@@ -255,8 +255,9 @@ struct LCContainerView : View {
+     }
+     
+     func openDataFolder() {
+-        let url = URL(string:"shareddocuments://\(LCPath.dataPath.path)/\(container.folderName)")
+-        UIApplication.shared.open(url!)
++        if let url = LCSharedUtils.filesURL(forDirectory: LCPath.dataPath.appendingPathComponent(container.folderName)) {
++            UIApplication.shared.open(url)
++        }
+     }
+     
+     func setAsDefault() {
+diff --git a/LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerViewController.swift b/LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerViewController.swift
+index 50b8311..84c112d 100644
+--- a/LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerViewController.swift
++++ b/LiveContainerSwiftUI/Views/AppList/LCAppBanner/LCAppBannerViewController.swift
+@@ -237,7 +237,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
+ 
+     private func openDataFolder() {
+         guard let folderName = configuration.model.uiSelectedContainer?.folderName,
+-              let url = URL(string: "shareddocuments://\(LCPath.dataPath.path)/\(folderName)") else {
++              let url = LCSharedUtils.filesURL(forDirectory: LCPath.dataPath.appendingPathComponent(folderName)) else {
+             return
+         }
+         UIApplication.shared.open(url)

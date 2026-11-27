@@ -449,6 +449,53 @@ static NSMutableArray *LCMBoundContainerRecords(NSDictionary *metadata, NSDictio
     return [records mutableCopy];
 }
 
+static inline NSURL *LCMDataFolderRequest(NSData *data, NSString *hostHome) {
+    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class] || ![request[@"scope"] isEqual:@"private"]) {
+        return nil;
+    }
+    NSString *folder = LCMContainerFolder(request[@"container"]);
+    if (!folder || [LCMContainerReferenceKey(folder) hasPrefix:LCMRemovedContainerPrefix]) {
+        return nil;
+    }
+    @synchronized (NSUserDefaults.class) {
+        int app = LCMOpenRequestedApp(request, hostHome, nil);
+        if (app < 0) {
+            return nil;
+        }
+        NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
+        NSDictionary *entry = LCMAppEntry(app, request[@"directory"], @"private", NULL);
+        NSArray *records = LCMBoundContainerRecords(metadata, entry);
+        BOOL allowed = NO;
+        if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
+            [metadata isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
+            for (NSDictionary *record in records) {
+                if ([record[@"folderName"] isEqual:folder] && !record[@"bookmarkData"]) {
+                    allowed = YES;
+                    break;
+                }
+            }
+        }
+        close(app);
+        int root = allowed ? LCMOpenDataRoot(hostHome, nil, @"private", NO) : -1;
+        if (root < 0) {
+            return nil;
+        }
+        int directory = openat(root, folder.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+        close(root);
+        if (directory < 0) {
+            return nil;
+        }
+        char path[PATH_MAX];
+        BOOL found = fcntl(directory, F_GETPATH, path) == 0;
+        close(directory);
+        return found ? [NSURL fileURLWithFileSystemRepresentation:path isDirectory:YES relativeToURL:nil] : nil;
+    }
+}
+
 static NSArray *LCMDirectoryNames(int directory) {
     int duplicate = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (duplicate < 0) {

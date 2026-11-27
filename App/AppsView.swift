@@ -29,6 +29,7 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var failedCopyLaunchURL = false
+    @State private var failedOpenDataFolder = false
     @State private var uninstallResult: String?
     @State private var isUninstalling = false
     @State private var chosenContainers: [LCAppID: String] = [:]
@@ -167,6 +168,11 @@ struct AppsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Refresh the app list and check that the selected copy and container are still available.")
+        }
+        .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that the selected container still exists and Files is available.")
         }
         .alert("Uninstall", isPresented: Binding(get: { uninstallResult != nil }, set: {
             if !$0 { uninstallResult = nil }
@@ -366,6 +372,9 @@ struct AppsView: View {
                             }
                         }
                     }
+                }
+                if snapshot.host.connection == .connected, let container = selectedContainer(for: app) {
+                    OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
                 }
                 if snapshot.host.connection == .connected && HostActionClient().canCopyLaunchURL {
                     Menu {

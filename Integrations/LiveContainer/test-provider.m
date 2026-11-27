@@ -56,6 +56,40 @@ static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSUR
           @"Recovery kept an expired request or archive");
 }
 
+static void TestDataFolder(NSURL *privateRoot, NSURL *home) {
+    NSString *folder = @"Fixtures & Files #1";
+    NSURL *dataRoot = [home URLByAppendingPathComponent:@"Documents/Data/Application"];
+    NSURL *bound = [dataRoot URLByAppendingPathComponent:folder isDirectory:YES];
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([files createDirectoryAtURL:bound withIntermediateDirectories:YES attributes:nil error:NULL] &&
+          [files createSymbolicLinkAtURL:[dataRoot URLByAppendingPathComponent:@"Linked"]
+                     withDestinationURL:bound error:NULL], @"Could not create data folder fixtures");
+    NSDictionary *records = @{@"LCPatchRevision": @6, @"LCContainers": @[
+        @{@"folderName": folder, @"name": @"Local"},
+        @{@"folderName": @"Linked", @"name": @"Linked"},
+        @{@"folderName": @"External", @"name": @"External", @"bookmarkData": [NSData data]}
+    ]};
+    MakeApp(privateRoot, @"Open Folder", records);
+    MakeApp(privateRoot, @"Hidden Folder", @{@"LCPatchRevision": @6, @"isHidden": @YES, @"LCDataUUID": folder});
+    NSURL *(^resolve)(NSString *, NSString *, NSString *, NSString *) =
+        ^NSURL *(NSString *app, NSString *scope, NSString *identifier, NSString *container) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{
+            @"directory": app, @"scope": scope, @"bundleIdentifier": identifier, @"container": container
+        } options:0 error:NULL];
+        return LCMDataFolderRequest(request, home.path);
+    };
+    NSURL *folderURL = resolve(@"Open Folder.app", @"private", @"test.reader", folder);
+    Check([folderURL.path isEqual:bound.URLByResolvingSymlinksInPath.path] &&
+          !resolve(@"Open Folder.app", @"private", @"test.other", folder) &&
+          !resolve(@"Open Folder.app", @"shared", @"test.reader", folder) &&
+          !resolve(@"Open Folder.app", @"private", @"test.reader", @"Not Bound") &&
+          !resolve(@"Open Folder.app", @"private", @"test.reader", @"External") &&
+          !resolve(@"Open Folder.app", @"private", @"test.reader", @"Linked") &&
+          !resolve(@"Open Folder.app", @"private", @"test.reader", @"../") &&
+          !resolve(@"Hidden Folder.app", @"private", @"test.reader", folder),
+          @"Data folder lookup escaped the visible private binding or lost the folder name");
+}
+
 static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *dataRoot = [home URLByAppendingPathComponent:@"Documents/Data/Application"];
@@ -569,6 +603,7 @@ int main(int argc, char *argv[]) {
         Check([NSDictionary dictionaryWithContentsOfURL:settings][@"remark"] == nil, @"Empty remark did not clear the key");
         TestContainerLifecycle(privateRoot, sharedRoot, home, group);
         TestUninstall(privateRoot, sharedRoot, home, group);
+        TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

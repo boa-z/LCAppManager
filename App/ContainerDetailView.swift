@@ -14,6 +14,7 @@ struct ContainerDetailView: View {
     @State private var dataCleanupIncomplete = false
     @State private var cleanupPending = false
     @State private var failed = false
+    @State private var failedOpenDataFolder = false
     @State private var original: HostContainerPreferences?
     @State private var draft = HostContainerPreferences(name: "", isolateAppGroup: false, spoofIdentifierForVendor: false)
     @State private var vendorID = ""
@@ -57,6 +58,7 @@ struct ContainerDetailView: View {
                 }
             }
             Section {
+                OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
                 Button("Unbind Container", role: .destructive) { confirmingUnbind = true }
                 if container.isExternal != true && HostActionClient().canClearLocalContainerData {
                     Button("Delete Data", role: .destructive) { confirmingClearData = true }
@@ -104,6 +106,11 @@ struct ContainerDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer couldn’t verify that the container is available for this change.")
+        }
+        .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that the selected container still exists and Files is available.")
         }
     }
 
