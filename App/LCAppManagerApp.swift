@@ -46,7 +46,7 @@ struct LCAppManagerApp: App {
             .tag(Tab.sources)
 
             AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL,
-                     strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue]) {
+                     strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue], isSelected: tab == .apps) {
                 isDemo.toggle()
             }
             .id(isDemo)

@@ -130,7 +130,9 @@ static BOOL fixtureProtectionSession;
         return;
     }
     NSString *root = [NSString stringWithUTF8String:path];
-    fixtureProtectionSession = ![request[@"operation"] isEqual:@"close"];
+    if (![request[@"operation"] isEqual:@"listActive"]) {
+        fixtureProtectionSession = ![request[@"operation"] isEqual:@"close"];
+    }
     completion(LCMProtectedAppsRequest(request, fixtureProtectionSession, [root stringByAppendingPathComponent:@"Home"],
                                       [root stringByAppendingPathComponent:@"Group"], nil));
 }

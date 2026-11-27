@@ -115,8 +115,8 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func protectedApps() async -> [LCManagedApp]? {
-        guard let data = await protectionRequest(["operation": "list"]) else { return nil }
+    public func protectedApps(authenticate: Bool = true) async -> [LCManagedApp]? {
+        guard let data = await protectionRequest(["operation": authenticate ? "list" : "listActive"]) else { return nil }
         return try? VisibleAppCatalog.decode(data, protectedOnly: true)
     }
 

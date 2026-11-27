@@ -6,6 +6,7 @@ struct AppsView: View {
     let repository: AppRepository
     @Binding var sourceInstallURL: URL?
     let strictHiding: Bool?
+    let isSelected: Bool
     let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
@@ -31,12 +32,16 @@ struct AppsView: View {
     @State private var failedSwitch = false
     @State private var launchInProgress = false
     @State private var launchError: String?
-    @State private var showsProtectedApps = false
+    @State private var protectedApps: [LCManagedApp]?
+    @State private var protectionSessionID: UUID?
+    @State private var closingProtection = false
+    @State private var protectedSettingsApp: LCManagedApp?
     @State private var hiddenPlaceholderCount: Int?
     @State private var hiddenPresentationRequest = UUID()
     @State private var updatingProtection = false
     @State private var protectionFailed = false
     @Environment(\.openNativeGuestWindow) private var openNativeGuestWindow
+    @Environment(\.scenePhase) private var scenePhase
     @State private var failedCopyLaunchURL = false
     @State private var homeScreenRequest: HomeScreenRequest?
     @State private var showsIconStyle = false
@@ -74,15 +79,26 @@ struct AppsView: View {
     }
 
     var body: some View {
-        if #available(iOS 16, *) {
-            NavigationStack {
-                screen.navigationDestination(for: LCManagedApp.self) { app in
-                    details(for: app, isDemo: snapshot?.host.connection == .demo)
+        Group {
+            if #available(iOS 16, *) {
+                NavigationStack {
+                    screen.navigationDestination(for: LCManagedApp.self) { app in
+                        details(for: app, isDemo: snapshot?.host.connection == .demo)
+                    }
                 }
+            } else {
+                NavigationView { screen }
+                    .navigationViewStyle(.stack)
             }
-        } else {
-            NavigationView { screen }
-                .navigationViewStyle(.stack)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { closeProtection() }
+        }
+        .onChange(of: isSelected) { selected in
+            if !selected { closeProtection() }
+        }
+        .onDisappear {
+            closeProtection()
         }
     }
 
@@ -314,8 +330,17 @@ struct AppsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showsProtectedApps) {
-            ProtectedAppsView(reload: refresh)
+        .sheet(item: $protectedSettingsApp) { app in
+            NavigationView {
+                AppLaunchSettingsView(app: app, canEdit: true)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { protectedSettingsApp = nil }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+            .privacySensitive()
         }
         .alert("Couldn’t Update Protection", isPresented: $protectionFailed) {
             Button("OK", role: .cancel) {}
@@ -395,7 +420,10 @@ struct AppsView: View {
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
         let apps = sortMode.sort(AppRepository.filter(snapshot.apps, query: query), customOrder: customOrder)
         let supportsProtection = snapshot.host.connection == .connected && HostActionClient().canManageProtectedApps
-        if apps.isEmpty {
+        let protectedMatches = protectedApps.map {
+            sortMode.sort(AppRepository.filter($0, query: query), customOrder: customOrder)
+        }
+        if apps.isEmpty && protectedMatches?.isEmpty != false {
             Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
                 .foregroundStyle(.secondary)
         }
@@ -465,24 +493,8 @@ struct AppsView: View {
             }
         }
         if supportsProtection {
-            if let hiddenPlaceholderCount {
-                if strictHiding != true && hiddenPlaceholderCount > 0 {
-                    hiddenAppPlaceholders(count: hiddenPlaceholderCount)
-                }
-                Text("Apps: \(apps.count)")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("protected-app-count")
-                    .onTapGesture(count: 3, perform: showProtectedApps)
-                    .accessibilityAction(named: Text("Protected Apps"), showProtectedApps)
-            } else {
-                Button(action: showProtectedApps) {
-                    Label("Protected Apps", systemImage: "lock.shield")
-                }
-                .disabled(updatingProtection)
-            }
-        }
-        if !apps.isEmpty && (!supportsProtection || hiddenPlaceholderCount == nil) {
+            protectionSection(publicCount: apps.count, matches: protectedMatches)
+        } else if !apps.isEmpty {
             Text("Apps: \(apps.count)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -491,6 +503,87 @@ struct AppsView: View {
             Text("Opening apps requires the LiveContainer Guest switching bridge.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func protectionSection(publicCount: Int, matches: [LCManagedApp]?) -> some View {
+        if let matches {
+            protectedRows("Hidden Apps", apps: matches.filter(\.isHidden))
+            protectedRows("Locked Apps", apps: matches.filter { !$0.isHidden })
+            if protectedApps?.isEmpty == true && publicCount > 0 {
+                Text("No hidden or locked apps.").foregroundStyle(.secondary)
+            }
+            Button("Conceal Protected Apps", action: closeProtection)
+            appCount(publicCount + matches.count)
+        } else if let hiddenPlaceholderCount {
+            if strictHiding != true && hiddenPlaceholderCount > 0 {
+                hiddenAppPlaceholders(count: hiddenPlaceholderCount)
+            }
+            appCount(publicCount)
+                .onTapGesture(count: 3, perform: showProtectedApps)
+                .accessibilityAction(named: Text("Protected Apps"), showProtectedApps)
+        } else {
+            Button(action: showProtectedApps) {
+                Label("Protected Apps", systemImage: "lock.shield")
+            }
+            .disabled(updatingProtection || protectionSessionID != nil || closingProtection)
+        }
+    }
+
+    private func appCount(_ count: Int) -> some View {
+        Text("Apps: \(count)")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("protected-app-count")
+    }
+
+    @ViewBuilder
+    private func protectedRows(_ title: LocalizedStringKey, apps: [LCManagedApp]) -> some View {
+        if !apps.isEmpty {
+            let actions = HostActionClient()
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text(title)
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(apps) { app in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if actions.canLaunchProtectedApps {
+                                Button("Run") { run(app) }
+                                if app.containers.count > 1 {
+                                    Menu("Run in Data Container") {
+                                        ForEach(app.containers) { container in
+                                            Button(container.name) {
+                                                chosenContainers[app.id] = container.id
+                                                run(app)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if actions.canEditProtectedLaunchPreferences {
+                                Button("Launch Settings") { protectedSettingsApp = app }
+                            }
+                            if app.isHidden {
+                                Button("Unhide App") { protect(.unhide, app: app) }
+                            } else {
+                                Button("Hide App") { protect(.hide, app: app) }
+                            }
+                            Button("Unlock App") { protect(.unlock, app: app) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.borderless)
+                        .padding(.top, 8)
+                        .disabled(updatingProtection || launchInProgress)
+                    } label: {
+                        appLabel(app, image: nil)
+                    }
+                    .padding(12)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                }
+            }
+            .privacySensitive()
         }
     }
 
@@ -518,28 +611,52 @@ struct AppsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Unlock Hidden Apps")
-                .disabled(updatingProtection)
+                .disabled(updatingProtection || protectionSessionID != nil || closingProtection)
             }
         }
     }
 
     private func showProtectedApps() {
-        guard !updatingProtection else { return }
-        showsProtectedApps = true
+        guard !updatingProtection, protectionSessionID == nil, !closingProtection, isSelected else { return }
+        let session = UUID()
+        protectionSessionID = session
+        Task {
+            let apps = await HostActionClient().protectedApps()
+            guard protectionSessionID == session else { return }
+            protectedApps = apps
+            if apps == nil { closeProtection() }
+        }
+    }
+
+    private func closeProtection() {
+        guard protectionSessionID != nil else { return }
+        protectionSessionID = nil
+        for app in protectedApps ?? [] {
+            chosenContainers.removeValue(forKey: app.id)
+        }
+        protectedApps = nil
+        protectedSettingsApp = nil
+        closingProtection = true
+        Task {
+            await HostActionClient().closeProtectionSession()
+            closingProtection = false
+        }
     }
 
     private func protect(_ action: HostProtectionAction, app: LCManagedApp) {
-        guard !updatingProtection else { return }
+        guard !updatingProtection, !closingProtection, protectionSessionID == nil || protectedApps != nil else { return }
         updatingProtection = true
         Task {
+            defer { updatingProtection = false }
             let actions = HostActionClient()
             let changed = await actions.updateProtection(action, for: app)
-            await actions.closeProtectionSession()
+            if protectedApps == nil {
+                await actions.closeProtectionSession()
+            }
             protectionFailed = !changed
             if changed {
                 await refresh()
             }
-            updatingProtection = false
         }
     }
 
@@ -653,6 +770,12 @@ struct AppsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(app.name).font(.headline)
+                    if app.isLocked && !app.isHidden {
+                        Image(systemName: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Locked")
+                    }
                     if app.is32Bit {
                         badge("32-bit", color: .blue)
                     } else if app.needsJIT {
@@ -676,7 +799,7 @@ struct AppsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
-        .accessibilityIdentifier("app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+        .accessibilityIdentifier("\(app.isHidden || app.isLocked ? "protected-app" : "app")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
     }
 
     private func badge(_ title: LocalizedStringKey, color: Color) -> some View {
@@ -731,6 +854,15 @@ struct AppsView: View {
         let updated = await repository.refresh()
         if !Task.isCancelled {
             snapshot = updated
+            if updated.host.connection != .connected {
+                closeProtection()
+            } else if let session = protectionSessionID, protectedApps != nil {
+                let current = await HostActionClient().protectedApps(authenticate: false)
+                if protectionSessionID == session {
+                    protectedApps = current
+                    if current == nil { closeProtection() }
+                }
+            }
             await refreshHiddenAppPresentation()
         }
     }

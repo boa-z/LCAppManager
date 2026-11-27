@@ -605,7 +605,7 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
                                          @"expectedHidden": @(hidden), @"expectedLocked": @(locked)},
                                        authorized, home.path, group.path, shared);
     };
-    Check(!request(@"list", NO, NO, NO) && !request(@"hide", NO, NO, NO),
+    Check(!request(@"list", NO, NO, NO) && !request(@"listActive", NO, NO, NO) && !request(@"hide", NO, NO, NO),
           @"An unauthorized session accessed protected apps");
     Check(request(@"hide", NO, NO, YES) != nil && !request(@"unlock", NO, NO, YES) &&
           ![[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
@@ -617,6 +617,9 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     [shared setBool:NO forKey:@"LCStrictHiding"];
     NSData *catalog = request(@"list", NO, NO, YES);
     NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];
+    NSData *activeCatalog = request(@"listActive", NO, NO, YES);
+    Check(activeCatalog && [response isEqual:[NSJSONSerialization JSONObjectWithData:activeCatalog options:0 error:NULL]],
+          @"Active protection refresh returned a different catalog");
     NSPredicate *fixture = [NSPredicate predicateWithFormat:@"directory == %@", @"Protection Fixture.app"];
     NSDictionary *entry = [response[@"apps"] filteredArrayUsingPredicate:fixture].firstObject;
     Check([entry[@"isHidden"] isEqual:@YES] && [entry[@"isLocked"] isEqual:@YES], @"Protected catalog lost the flags");

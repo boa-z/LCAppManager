@@ -25,7 +25,11 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(protection.isHittable, app.debugDescription)
         protection.tap()
         let target = app.descendants(matching: .any)["protected-app-Private-Launch & Read.app"].firstMatch
+        for _ in 0..<3 where !target.isHittable {
+            app.swipeUp()
+        }
         XCTAssertTrue(target.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["My Apps"].exists)
         XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
         target.tap()
         let run = app.buttons["Run"].firstMatch
@@ -61,7 +65,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: metadata, object: nil)],
                                       timeout: 5), .completed)
-        app.navigationBars["Launch Settings"].buttons.firstMatch.tap()
+        app.navigationBars["Launch Settings"].buttons["Done"].tap()
         let unhide = app.buttons["Unhide App"].firstMatch
         XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
         unhide.tap()
@@ -71,7 +75,14 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(unlock.waitForExistence(timeout: 5), app.debugDescription)
         unlock.tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)
-        app.buttons["Done"].firstMatch.tap()
+        let conceal = app.buttons["Conceal Protected Apps"]
+        for _ in 0..<3 where !conceal.isHittable {
+            app.swipeUp()
+        }
+        conceal.tap()
+        for _ in 0..<6 where !card.isHittable {
+            app.swipeDown()
+        }
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
     }
 
@@ -102,8 +113,12 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Hidden Apps"].exists)
         XCTAssertFalse(app.buttons["Unlock Hidden Apps"].firstMatch.exists)
         count.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        XCTAssertTrue(app.navigationBars["Protected Apps"].waitForExistence(timeout: 8), app.debugDescription)
-        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Conceal Protected Apps"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
+        app.tabBars.buttons["Settings"].tap()
+        app.tabBars.buttons["Apps"].tap()
+        XCTAssertFalse(app.buttons["Conceal Protected Apps"].exists)
+        XCTAssertFalse(app.staticTexts["Hidden Apps"].exists)
         app.tabBars.buttons["Settings"].tap()
         if strict.value as? String == "1" {
             switchTarget.tap()
