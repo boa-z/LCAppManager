@@ -44,15 +44,21 @@ static BOOL ChangeAppSetting(NSString *operation, NSString *scope, NSString *dir
     return LCMAppSettingsRequest(data, home.path, group.path, primary, nil) != nil;
 }
 
-static BOOL ChangeContainers(NSString *operation, NSString *scope, NSString *directory, NSArray *expected,
-                             NSString *value, NSURL *home, NSURL *group, BOOL primary) {
+static id ContainersRequest(NSString *operation, NSString *scope, NSString *directory, NSArray *expected,
+                            id value, NSURL *home, NSURL *group, BOOL primary) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{
         @"operation": operation, @"scope": scope, @"directory": directory, @"bundleIdentifier": @"test.reader",
         @"expectedContainers": expected, @"value": value
     } options:0 error:NULL];
-    return LCMAppSettingsRequest(data, home.path, group.path, primary, ^BOOL(NSString *folder) {
+    NSData *response = LCMAppSettingsRequest(data, home.path, group.path, primary, ^BOOL(NSString *folder) {
         return [folder isEqual:@"in-use"];
-    }) != nil;
+    });
+    return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+}
+
+static BOOL ChangeContainers(NSString *operation, NSString *scope, NSString *directory, NSArray *expected,
+                             NSString *value, NSURL *home, NSURL *group, BOOL primary) {
+    return ContainersRequest(operation, scope, directory, expected, value, home, group, primary) != nil;
 }
 
 static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {
@@ -93,6 +99,29 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
           @"Could not unbind the final container");
     state = [NSDictionary dictionaryWithContentsOfURL:settings];
     Check(state[@"LCDataUUID"] == nil && [state[@"LCContainers"] count] == 0, @"Final unbind retained a stale default");
+    MakeApp(sharedRoot, @"Reserved Container", @{@"LCPatchRevision": @6, @"LCDataUUID": second, @"isHidden": @YES});
+    NSURL *alias = [dataRoot URLByAppendingPathComponent:@"Container Alias"];
+    Check([NSFileManager.defaultManager createSymbolicLinkAtURL:alias withDestinationURL:firstFolder error:NULL],
+          @"Could not create symlink fixture");
+    NSString *target = @"Container Test.app";
+    NSArray *unused = ContainersRequest(@"listUnusedContainers", @"private", target, @[], @[], home, group, YES);
+    Check(unused.count == 1 && [unused.firstObject[@"id"] isEqual:first] && [unused.firstObject[@"name"] isEqual:@"First"],
+          @"Picker included a symlink or a container held by a hidden app");
+    Check(!ContainersRequest(@"bindContainers", @"private", target, @[], @[first, second], home, group, YES) &&
+          [NSDictionary dictionaryWithContentsOfURL:settings][@"LCDataUUID"] == nil, @"A partial bind was committed");
+    Check([NSFileManager.defaultManager removeItemAtURL:[sharedRoot URLByAppendingPathComponent:@"Reserved Container.app"]
+                                          error:NULL], @"Could not release test binding");
+    Check(ContainersRequest(@"bindContainers", @"private", target, @[], @[second, first], home, group, YES) != nil,
+          @"Could not rebind original containers");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check([state[@"LCDataUUID"] isEqual:second] && [state[@"LCContainers"] count] == 2 &&
+          [firstInfo isEqual:[NSDictionary dictionaryWithContentsOfURL:
+              [firstFolder URLByAppendingPathComponent:@"LCContainerInfo.plist"]]] &&
+          [NSFileManager.defaultManager fileExistsAtPath:sample.path],
+          @"Rebinding changed container metadata or data");
+    Check(ChangeContainers(@"unbindContainer", @"private", target, @[second, first], first, home, group, YES) &&
+          ChangeContainers(@"unbindContainer", @"private", target, @[second], second, home, group, YES),
+          @"Could not restore fixture after rebinding");
     NSData *launch = [@"{\"scope\":\"private\",\"directory\":\"Container Test.app\",\"bundleIdentifier\":\"test.reader\"}"
                       dataUsingEncoding:NSUTF8StringEncoding];
     Check(LCMGuestSwitchURL(launch, home.path, group.path, @"livecontainer") != nil, @"First launch did not prepare a container");

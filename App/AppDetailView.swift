@@ -9,6 +9,7 @@ struct AppDetailView: View {
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var showsNewContainer = false
+    @State private var showsUnusedContainers = false
 
     private var canEdit: Bool {
         !isDemo && HostActionClient().canEditSettings(for: app.id.scope)
@@ -80,6 +81,11 @@ struct AppDetailView: View {
                         Button("Create Data Container") {
                             showsNewContainer = true
                         }
+                        if app.id.scope == .private && HostActionClient().canRebindPrivateContainers {
+                            Button("Select Unused Containers") {
+                                showsUnusedContainers = true
+                            }
+                        }
                     }
                 }
             }
@@ -91,6 +97,9 @@ struct AppDetailView: View {
         .onChange(of: app.remark) { updated in remark = updated ?? "" }
         .sheet(isPresented: $showsNewContainer) {
             NewContainerView(app: app, reload: reload)
+        }
+        .sheet(isPresented: $showsUnusedContainers) {
+            UnusedContainersView(app: app, reload: reload)
         }
         .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}

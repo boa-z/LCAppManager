@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreFoundation/CoreFoundation.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -298,7 +299,7 @@ static BOOL LCMWriteMetadata(int directory, const char *name, NSDictionary *orig
     return saved;
 }
 
-static int LCMOpenDataRoot(NSString *hostHome, NSString *hostGroup, NSString *scope) {
+static int LCMOpenDataRoot(NSString *hostHome, NSString *hostGroup, NSString *scope, BOOL create) {
     BOOL shared = [scope isEqual:@"shared"];
     NSURL *apps = LCMApplicationsRoot(shared ? hostGroup : hostHome, shared ? @"LiveContainer" : @"Documents");
     int descriptor = apps ? open(apps.URLByDeletingLastPathComponent.fileSystemRepresentation,
@@ -308,7 +309,7 @@ static int LCMOpenDataRoot(NSString *hostHome, NSString *hostGroup, NSString *sc
             return -1;
         }
         const char *name = component.fileSystemRepresentation;
-        if (mkdirat(descriptor, name, 0700) != 0 && errno != EEXIST) {
+        if (create && mkdirat(descriptor, name, 0700) != 0 && errno != EEXIST) {
             close(descriptor);
             return -1;
         }
@@ -319,12 +320,23 @@ static int LCMOpenDataRoot(NSString *hostHome, NSString *hostGroup, NSString *sc
     return descriptor;
 }
 
-static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
-    const NSInteger groupCount = 128;
+static const NSInteger LCMKeychainGroupCount = 128;
+
+static NSInteger LCMKeychainGroup(NSDictionary *info) {
+    id group = info[@"keychainGroupId"];
+    if (![group isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)group) != CFNumberGetTypeID() ||
+        [group doubleValue] != [group integerValue] || [group integerValue] < 0 ||
+        [group integerValue] >= LCMKeychainGroupCount) {
+        return -1;
+    }
+    return [group integerValue];
+}
+
+static NSMutableIndexSet *LCMUsedKeychainGroups(int dataRoot, NSArray *records) {
     NSMutableIndexSet *used = [NSMutableIndexSet indexSet];
     for (NSDictionary *record in records) {
         if (record[@"bookmarkData"]) {
-            return -1;
+            return nil;
         }
         NSString *folderName = record[@"folderName"];
         int descriptor = openat(dataRoot, folderName.fileSystemRepresentation,
@@ -334,24 +346,28 @@ static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
                 [used addIndex:0];
                 continue;
             }
-            return -1;
+            return nil;
         }
         NSDictionary *info = LCMReadPlist(descriptor, "LCContainerInfo.plist");
         struct stat attributes;
         BOOL absent = !info && fstatat(descriptor, "LCContainerInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 &&
                       errno == ENOENT;
         close(descriptor);
-        id group = info[@"keychainGroupId"];
-        if (absent) {
-            [used addIndex:0];
-            continue;
+        NSInteger group = absent ? 0 : LCMKeychainGroup(info);
+        if (group < 0) {
+            return nil;
         }
-        if (![group isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)group) != CFNumberGetTypeID() ||
-            [group doubleValue] != [group integerValue] || [group integerValue] < 0 || [group integerValue] >= groupCount) {
-            return -1;
-        }
-        [used addIndex:[group integerValue]];
+        [used addIndex:group];
     }
+    return used;
+}
+
+static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
+    NSIndexSet *used = LCMUsedKeychainGroups(dataRoot, records);
+    if (!used) {
+        return -1;
+    }
+    NSInteger groupCount = LCMKeychainGroupCount;
     NSInteger start = arc4random_uniform((uint32_t)groupCount);
     for (NSInteger offset = 0; offset < groupCount; offset++) {
         NSInteger group = (start + offset) % groupCount;
@@ -362,9 +378,17 @@ static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
     return -1;
 }
 
+static void LCMAppendBinding(NSMutableDictionary *updated, NSMutableArray *records, NSString *identity, NSString *name) {
+    if (![[records valueForKey:@"folderName"] containsObject:updated[@"LCDataUUID"] ?: NSNull.null]) {
+        updated[@"LCDataUUID"] = identity;
+    }
+    [records addObject:@{@"folderName": identity, @"name": name}];
+    updated[@"LCContainers"] = records;
+}
+
 static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NSMutableArray *records,
                                NSString *name, NSString *appIdentifier) {
-    if (records.count >= 128) {
+    if (records.count >= (NSUInteger)LCMKeychainGroupCount) {
         return NO;
     }
     NSInteger keychainGroup = LCMFreeKeychainGroup(dataRoot, records);
@@ -385,11 +409,7 @@ static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NS
     NSDictionary *metadata = @{@"appIdentifier": appIdentifier, @"name": name, @"keychainGroupId": @(keychainGroup),
                                @"isolateAppGroup": @NO, @"spoofIdentifierForVendor": @NO};
     NSMutableDictionary *updated = [original mutableCopy];
-    if (![[records valueForKey:@"folderName"] containsObject:original[@"LCDataUUID"] ?: NSNull.null]) {
-        updated[@"LCDataUUID"] = identity;
-    }
-    [records addObject:@{@"folderName": identity, @"name": name}];
-    updated[@"LCContainers"] = records;
+    LCMAppendBinding(updated, records, identity, name);
     BOOL wroteContainer = LCMWriteMetadata(container, "LCContainerInfo.plist", nil, metadata);
     BOOL saved = wroteContainer && LCMWriteMetadata(app, "LCAppInfo.plist", original, updated);
     if (!saved) {
@@ -412,6 +432,149 @@ static NSMutableArray *LCMBoundContainerRecords(NSDictionary *metadata, NSDictio
         return nil;
     }
     return [records mutableCopy];
+}
+
+static NSArray *LCMDirectoryNames(int directory) {
+    int duplicate = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (duplicate < 0) {
+        return nil;
+    }
+    DIR *stream = fdopendir(duplicate);
+    if (!stream) {
+        close(duplicate);
+        return nil;
+    }
+    NSMutableArray *names = [NSMutableArray array];
+    while (names.count < 8192) {
+        errno = 0;
+        struct dirent *entry = readdir(stream);
+        if (!entry) {
+            BOOL complete = errno == 0;
+            closedir(stream);
+            return complete ? names : nil;
+        }
+        NSString *name = LCMContainerFolder([NSString stringWithUTF8String:entry->d_name]);
+        if (name) {
+            [names addObject:name];
+        }
+    }
+    closedir(stream);
+    return nil;
+}
+
+static BOOL LCMCollectContainerReferences(NSURL *root, NSMutableSet *references) {
+    int directory = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    if (directory < 0) {
+        return NO;
+    }
+    NSArray *names = LCMDirectoryNames(directory);
+    BOOL complete = names != nil;
+    for (NSString *name in names) {
+        if (!LCMIsAppDirectory(name)) {
+            continue;
+        }
+        const char *entry = name.fileSystemRepresentation;
+        struct stat attributes;
+        if (fstatat(directory, entry, &attributes, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISDIR(attributes.st_mode)) {
+            continue;
+        }
+        int app = openat(directory, entry, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+        if (app < 0) {
+            complete = NO;
+            break;
+        }
+        NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
+        if (!metadata && fstatat(app, "LCAppInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT) {
+            metadata = LCMReadPlist(app, "Info.plist");
+        }
+        close(app);
+        id records = metadata[@"LCContainers"];
+        if (!metadata || (records && ![records isKindOfClass:NSArray.class])) {
+            complete = NO;
+            break;
+        }
+        NSString *defaultID = LCMContainerFolder(metadata[@"LCDataUUID"]);
+        if (defaultID) {
+            [references addObject:defaultID];
+        }
+        for (id record in records) {
+            NSString *identity = [record isKindOfClass:NSDictionary.class] ? LCMContainerFolder(record[@"folderName"]) : nil;
+            if (identity) {
+                [references addObject:identity];
+            }
+        }
+    }
+    close(directory);
+    return complete;
+}
+
+static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHome, NSString *hostGroup,
+                               BOOL (^containerInUse)(NSString *)) {
+    NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
+    NSDictionary *entry = LCMAppEntry(app, request[@"directory"], @"private", NULL);
+    NSMutableArray *records = LCMBoundContainerRecords(original, entry);
+    NSString *identifier = entry[@"bundleIdentifier"];
+    if (!containerInUse || ![request[@"scope"] isEqual:@"private"] || ![identifier isEqual:request[@"bundleIdentifier"]] ||
+        !records || ![original isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
+        return nil;
+    }
+    BOOL listing = [request[@"operation"] isEqual:@"listUnusedContainers"];
+    id selected = listing ? @[] : request[@"value"];
+    if (![selected isKindOfClass:NSArray.class] || (!listing &&
+        ([selected count] == 0 || [selected count] + records.count > (NSUInteger)LCMKeychainGroupCount ||
+         ![[records valueForKey:@"folderName"] isEqual:request[@"expectedContainers"]]))) {
+        return nil;
+    }
+    NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+    NSMutableSet *references = [NSMutableSet set];
+    if (!privateRoot || !LCMCollectContainerReferences(privateRoot, references) ||
+        (sharedRoot && ![privateRoot.path isEqual:sharedRoot.path] && !LCMCollectContainerReferences(sharedRoot, references))) {
+        return nil;
+    }
+    int dataRoot = LCMOpenDataRoot(hostHome, nil, @"private", NO);
+    if (dataRoot < 0) {
+        return listing && errno == ENOENT ? [@"[]" dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    }
+    NSMutableIndexSet *used = LCMUsedKeychainGroups(dataRoot, records);
+    NSArray *names = listing ? LCMDirectoryNames(dataRoot) : selected;
+    if (!used || !names) {
+        close(dataRoot);
+        return nil;
+    }
+    NSMutableArray *choices = [NSMutableArray array];
+    NSMutableDictionary *updated = [original mutableCopy];
+    for (id value in names) {
+        NSString *identity = LCMContainerFolder(value);
+        if (!identity || [references containsObject:identity]) {
+            continue;
+        }
+        int container = openat(dataRoot, identity.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+        if (container < 0) {
+            continue;
+        }
+        NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
+        close(container);
+        NSString *name = LCMString(metadata[@"name"]);
+        NSInteger group = LCMKeychainGroup(metadata);
+        if (!name || ![identifier isEqual:metadata[@"appIdentifier"]] || group < 0 ||
+            [used containsIndex:group] || containerInUse(identity)) {
+            continue;
+        }
+        [choices addObject:@{@"id": identity, @"name": name}];
+        if (!listing) {
+            [used addIndex:group];
+            [references addObject:identity];
+            LCMAppendBinding(updated, records, identity, name);
+        }
+    }
+    close(dataRoot);
+    if (listing) {
+        NSData *response = [NSJSONSerialization dataWithJSONObject:choices options:0 error:NULL];
+        return response.length <= 1000000 ? response : nil;
+    }
+    return choices.count == [selected count] && LCMWriteMetadata(app, "LCAppInfo.plist", original, updated)
+        ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
 }
 
 static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString *hostHome, NSString *hostGroup,
@@ -450,7 +613,7 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
             if ((first && records.count != 0) || (!first && !name)) {
                 return NO;
             }
-            int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"]);
+            int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"], YES);
             if (dataRoot < 0) {
                 return NO;
             }
@@ -486,7 +649,8 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
     }
     if ([request[@"operation"] isEqual:@"capabilities"]) {
         return [NSJSONSerialization dataWithJSONObject:@{@"private": @YES, @"shared": @(primary),
-                                                        @"containerLifecycle": @YES} options:0 error:NULL];
+                                                        @"containerLifecycle": @YES, @"rebindContainers": @YES}
+                                              options:0 error:NULL];
     }
     if (!primary && [request[@"scope"] isEqual:@"shared"]) {
         return nil;
@@ -496,9 +660,15 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
         if (descriptor < 0) {
             return nil;
         }
-        BOOL saved = LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse);
+        id operation = request[@"operation"];
+        NSData *response = nil;
+        if ([operation isEqual:@"listUnusedContainers"] || [operation isEqual:@"bindContainers"]) {
+            response = LCMRebindRequest(descriptor, request, hostHome, hostGroup, containerInUse);
+        } else if (LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse)) {
+            response = [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding];
+        }
         close(descriptor);
-        return saved ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
+        return response;
     }
 }
 

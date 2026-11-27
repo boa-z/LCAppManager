@@ -21,7 +21,7 @@ To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=
 
 To test portable subscriptions, open **Sources → Manage Sources → Import Sources**, paste a valid HTTPS URL, a repeated URL and an HTTP URL on separate lines, and tap **Review**. Confirm that only new HTTPS URLs appear, then save. Export from the same menu into Files and re-import the exported `.txt` file. Review should report duplicates for subscriptions already saved. Package tests cover BOM, mixed line endings, order, duplicate filtering, malformed input and file round-trip.
 
-Run `bash Integrations/LiveContainer/test.sh` to check the Host catalog, queue, switch route, container lifecycle, Tweaks and preferences against disposable roots. Pass a Simulator UUID to load the same producers in a test-only library. The UI tests exercise the card's Run button, reject an ambiguous directory, create and unbind a container from app details, select a container for a unique target, enable and disable a tweak folder, and write and restore the switch confirmation setting. The fixture does not run LiveContainer's device switch handler.
+Run `bash Integrations/LiveContainer/test.sh` to check the Host catalog, queue, switch route, container lifecycle, Tweaks and preferences against disposable roots. Pass a Simulator UUID to load the same producers in a test-only library. The UI tests exercise the card's Run button, reject an ambiguous directory, create, unbind and rebind a container from app details, select a container for a unique target, enable and disable a tweak folder, and write and restore the switch confirmation setting. The fixture does not run LiveContainer's device switch handler.
 
 ## Device IPA and CI
 

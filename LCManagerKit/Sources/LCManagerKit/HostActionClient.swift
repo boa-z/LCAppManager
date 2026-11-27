@@ -49,6 +49,22 @@ public struct HostActionClient: Sendable {
             capabilities[scope == .private ? "private" : "shared"] == true
     }
 
+    public var canRebindPrivateContainers: Bool {
+        appSettings(["operation": "capabilities"])?["rebindContainers"] == true
+    }
+
+    public func unusedContainers(for app: LCManagedApp) -> [LCAppContainer]? {
+        let fields = containerRequest("listUnusedContainers", value: [], for: app)
+        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data,
+              data.count <= 1_000_000,
+              let options = try? JSONDecoder().decode([LCAppContainer].self, from: data) else { return nil }
+        return options.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    public func bindContainers(_ identifiers: [String], to app: LCManagedApp) -> Bool {
+        appSettings(containerRequest("bindContainers", value: identifiers, for: app))?["success"] == true
+    }
+
     public func setRemark(_ remark: String, for app: LCManagedApp) -> Bool {
         updateAppSettings("setRemark", value: remark, expected: app.remark ?? "", app: app)
     }
@@ -122,11 +138,15 @@ public struct HostActionClient: Sendable {
     }
 
     private func changeContainers(_ operation: String, value: String, for app: LCManagedApp) -> Bool {
-        appSettings([
+        appSettings(containerRequest(operation, value: value, for: app))?["success"] == true
+    }
+
+    private func containerRequest(_ operation: String, value: Any, for app: LCManagedApp) -> [String: Any] {
+        [
             "operation": operation, "value": value, "expectedContainers": app.containers.map(\.id),
             "scope": app.id.scope == .private ? "private" : "shared",
             "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
-        ])?["success"] == true
+        ]
     }
 
     private func appSettings(_ fields: [String: Any]) -> [String: Bool]? {
