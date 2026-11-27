@@ -19,6 +19,8 @@ struct AppsView: View {
     @State private var installError: String?
     @State private var signingWarning: String?
     @State private var localInstallReady = false
+    @State private var showsInstallChoices = false
+    @State private var installChoices: [HostActionClient.LocalInstallChoice] = []
     @State private var needsHostReview = false
     @State private var localInstallFailed = false
     @State private var localInstallHandoffFailed = false
@@ -163,10 +165,28 @@ struct AppsView: View {
             }
         }
         .alert("Install IPA?", isPresented: $localInstallReady) {
-            Button("Install", action: installArchive)
+            Button("Install") { installArchive() }
             Button("Cancel", role: .cancel) { HostActionClient().discardStagedArchive() }
         } message: {
             Text(installArchiveName)
+        }
+        .alert("Installation", isPresented: $showsInstallChoices) {
+            ForEach(installChoices) { choice in
+                Button(role: choice.replaces ? .destructive : nil) { installArchive(choice: choice.id) } label: {
+                    if choice.replaces {
+                        Text(choice.scope == "shared" ? "\(choice.directory) · Shared" : choice.directory)
+                    } else {
+                        Text("Install as New App")
+                    }
+                }
+            }
+            Button("Abort Installation", role: .cancel) { HostActionClient().discardStagedArchive() }
+        } message: {
+            if installChoices.contains(where: \.replaces) {
+                Text("Choose an existing copy to replace, or install a new copy.")
+            } else {
+                Text("You can install the archive as a separate copy.")
+            }
         }
         .alert("Review in LiveContainer", isPresented: $needsHostReview) {
             Button("Open LiveContainer") {
@@ -238,10 +258,10 @@ struct AppsView: View {
     }
 
     @MainActor
-    private func installArchive() {
+    private func installArchive(choice: UUID? = nil) {
         installFraction = 0
         Task {
-            let result = await HostActionClient().installStagedArchive { fraction in
+            let result = await HostActionClient().installStagedArchive(choice: choice) { fraction in
                 installFraction = min(max(fraction, 0), 1)
             }
             installFraction = nil
@@ -252,6 +272,9 @@ struct AppsView: View {
             case .failed(let message):
                 installError = message
                 localInstallFailed = true
+            case .choices(let options):
+                installChoices = options
+                showsInstallChoices = true
             case .hostReview:
                 needsHostReview = true
             }

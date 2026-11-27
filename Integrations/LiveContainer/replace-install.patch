@@ -1,0 +1,96 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 19c2324..e2bbbf7 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -26,8 +26,11 @@
+ static NSString *lcmActiveInstallID;
+ 
+ @protocol LCMIPAInstallSession
+-+ (BOOL)startWithArchive:(NSURL *)archive applications:(NSURL *)applications sharedApplications:(NSURL *)shared;
+++ (BOOL)startWithArchive:(NSURL *)archive applications:(NSURL *)applications sharedApplications:(NSURL *)shared
++           offersChoices:(BOOL)offersChoices;
+ + (NSDictionary *)status;
+++ (BOOL)choose:(NSString *)identifier;
+++ (BOOL)discardReview;
+ @end
+ 
+ extern char **environ;
+@@ -94,7 +97,9 @@ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return @NO;
+     }
+-    return @(LCMQueueManagerRequest(lcUserDefaults, request, lcmHostHome, lcAppGroupPath));
++    @synchronized (lcUserDefaults) {
++        return @(!lcmActiveInstallID && LCMQueueManagerRequest(lcUserDefaults, request, lcmHostHome, lcAppGroupPath));
++    }
+ }
+ 
+ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+@@ -112,7 +117,9 @@ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+         return @YES;
+     }
+     if ([operation isEqual:@"stage"]) {
+-        return @(LCMStageManagerInstall(lcUserDefaults, request, lcmHostHome));
++        @synchronized (lcUserDefaults) {
++            return @(!lcmActiveInstallID && LCMStageManagerInstall(lcUserDefaults, request, lcmHostHome));
++        }
+     }
+     if ([operation isEqual:@"open"] && NSThread.isMainThread) {
+         if (lcmActiveInstallID) {
+@@ -138,18 +145,33 @@ +(NSDictionary *)lcManagerInPlaceInstallV1:(NSString *)operation {
+         return nil;
+     }
+     if ([operation isEqual:@"capabilities"]) {
+-        return @{@"state": @"available"};
++        return @{@"state": @"available", @"replacementChoices": @YES};
+     }
+     @synchronized (lcUserDefaults) {
+         NSDictionary *pending = [lcUserDefaults dictionaryForKey:LCMPendingRequestKey];
+         BOOL local = [pending[@"kind"] isEqual:@"installLocal"];
++        BOOL sameRequest = local && [pending[@"id"] isEqual:lcmActiveInstallID];
++        if (lcmActiveInstallID && [operation isEqual:@"discard"] &&
++            [(Class<LCMIPAInstallSession>)lcmInstallerClass discardReview]) {
++            lcmActiveInstallID = nil;
++            if (!sameRequest) {
++                return @{@"state": @"discarded"};
++            }
++        }
++        if (lcmActiveInstallID && [operation hasPrefix:@"choose:"] && operation.length == 43) {
++            if (sameRequest && LCMPendingRequestIsCurrent(pending) &&
++                [(Class<LCMIPAInstallSession>)lcmInstallerClass choose:[operation substringFromIndex:7]]) {
++                return [(Class<LCMIPAInstallSession>)lcmInstallerClass status];
++            }
++            return @{@"state": @"failed", @"message": @"This installation choice is no longer available."};
++        }
+         if ([operation isEqual:@"status"]) {
+             if (!lcmActiveInstallID) {
+                 return nil;
+             }
+             NSDictionary *status = [(Class<LCMIPAInstallSession>)lcmInstallerClass status];
+             if ([status[@"state"] isEqual:@"installed"] || [status[@"state"] isEqual:@"failed"]) {
+-                if (local && [pending[@"id"] isEqual:lcmActiveInstallID]) {
++                if (sameRequest) {
+                     LCMDiscardExpiredInstall(pending, lcmHostHome);
+                     [lcUserDefaults removeObjectForKey:LCMPendingRequestKey];
+                 }
+@@ -167,7 +189,8 @@ +(NSDictionary *)lcManagerInPlaceInstallV1:(NSString *)operation {
+             [lcUserDefaults removeObjectForKey:LCMPendingRequestKey];
+             return @{@"state": @"discarded"};
+         }
+-        if (![operation isEqual:@"start"] || !LCMPendingRequestIsCurrent(pending)) {
++        BOOL offersChoices = [operation isEqual:@"startReview"];
++        if ((!offersChoices && ![operation isEqual:@"start"]) || !LCMPendingRequestIsCurrent(pending)) {
+             return nil;
+         }
+         NSString *filename = LCMStagedInstallName(pending[@"id"]);
+@@ -193,8 +216,8 @@ +(NSDictionary *)lcManagerInPlaceInstallV1:(NSString *)operation {
+         NSURL *archive = [[applications.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Inbox"]
+                           URLByAppendingPathComponent:filename];
+         NSURL *shared = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
+-        if (![(Class<LCMIPAInstallSession>)lcmInstallerClass startWithArchive:archive
+-                                              applications:applications sharedApplications:shared]) {
++        if (![(Class<LCMIPAInstallSession>)lcmInstallerClass startWithArchive:archive applications:applications
++                                              sharedApplications:shared offersChoices:offersChoices]) {
+             return @{@"state": @"hostReview"};
+         }
+         lcmActiveInstallID = pending[@"id"];

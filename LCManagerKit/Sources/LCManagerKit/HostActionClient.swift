@@ -166,7 +166,15 @@ public struct HostActionClient: Sendable {
     public enum LocalInstallState: Sendable {
         case installed(String?)
         case failed(String?)
+        case choices([LocalInstallChoice])
         case hostReview
+    }
+
+    public struct LocalInstallChoice: Decodable, Identifiable, Sendable {
+        public let id: UUID
+        public let directory: String
+        public let scope: String
+        public let replaces: Bool
     }
 
     @MainActor
@@ -175,8 +183,15 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func installStagedArchive(onProgress: (Double) -> Void) async -> LocalInstallState {
-        var response = inPlaceInstall("start")
+    public func installStagedArchive(choice: UUID? = nil, onProgress: (Double) -> Void) async -> LocalInstallState {
+        let operation = if let choice {
+            "choose:\(choice.uuidString)"
+        } else if inPlaceInstall("capabilities")?["replacementChoices"] as? Bool == true {
+            "startReview"
+        } else {
+            "start"
+        }
+        var response = inPlaceInstall(operation)
         while response?["state"] as? String == "installing" {
             onProgress(response?["fraction"] as? Double ?? 0)
             do {
@@ -188,7 +203,17 @@ public struct HostActionClient: Sendable {
         }
         switch response?["state"] as? String {
         case "installed": return .installed(response?["message"] as? String)
-        case "failed": return .failed(response?["message"] as? String)
+        case "failed":
+            if choice != nil { discardStagedArchive() }
+            return .failed(response?["message"] as? String)
+        case "choices":
+            if let payload = response?["choices"] as? [[String: Any]], !payload.isEmpty,
+               let bytes = try? JSONSerialization.data(withJSONObject: payload),
+               let options = try? JSONDecoder().decode([LocalInstallChoice].self, from: bytes) {
+                return .choices(options)
+            }
+            discardStagedArchive()
+            return .failed(nil)
         default: return .hostReview
         }
     }
