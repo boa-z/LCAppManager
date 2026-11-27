@@ -1,3 +1,7 @@
+static NSString *LCMTweakName(id value);
+static int LCMOpenTweakDirectory(NSString *home, id path);
+static NSArray *LCMListTweaks(int descriptor);
+
 static NSArray<NSString *> *LCMLaunchFixKeys(void) {
     return @[@"fixFilePickerNew", @"fixLocalNotification", @"fixBackgroundTaskIdentifiers", @"doSymlinkInbox"];
 }
@@ -106,6 +110,59 @@ static BOOL LCMSetClassicMode(int descriptor, NSDictionary *manifest, NSMutableD
     return YES;
 }
 
+static NSDictionary *LCMAppTweakFolder(NSDictionary *request, NSDictionary *original, int descriptor,
+                                      NSString *home, BOOL save) {
+    BOOL shared = [request[@"scope"] isEqual:@"shared"];
+    NSString *current = LCMTweakName(original[@"LCTweakFolder"]) ?: @"";
+    NSMutableDictionary *result = [@{@"selected": current} mutableCopy];
+    if (shared) {
+        return save ? nil : result;
+    }
+
+    int root = LCMOpenTweakDirectory(home, @[]);
+    if (root < 0) {
+        return save ? nil : result;
+    }
+    NSArray *items = LCMListTweaks(root);
+    if (!items) {
+        close(root);
+        return save ? nil : result;
+    }
+    NSMutableSet *folders = [NSMutableSet set];
+    for (NSDictionary *item in items) {
+        NSString *name = LCMTweakName(item[@"name"]);
+        NSString *kind = item[@"kind"];
+        if (!name || [name hasSuffix:@".disabled"] ||
+            (![kind isEqual:@"folder"] && ![kind isEqual:@"framework"])) {
+            continue;
+        }
+        struct stat active;
+        BOOL exists = fstatat(root, name.fileSystemRepresentation, &active, AT_SYMLINK_NOFOLLOW) == 0;
+        if (exists ? S_ISDIR(active.st_mode) : errno == ENOENT && ![item[@"enabled"] boolValue]) {
+            [folders addObject:name];
+        }
+    }
+    close(root);
+    if (folders.count > 128) {
+        return save ? nil : result;
+    }
+    result[@"folders"] = [folders.allObjects sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+    if (save) {
+        id selection = request[@"selection"];
+        if (![current isEqual:request[@"expectedSelection"]] || ![selection isKindOfClass:NSString.class] ||
+            ([selection length] && ![folders containsObject:selection])) {
+            return nil;
+        }
+        NSMutableDictionary *updated = [original mutableCopy];
+        updated[@"LCTweakFolder"] = [selection length] ? selection : nil;
+        if (!LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
+            return nil;
+        }
+        result[@"selected"] = selection;
+    }
+    return result;
+}
+
 static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
                                            BOOL protectedSession, LCMClassicModeProbe probe) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
@@ -115,9 +172,11 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
     if (![request isKindOfClass:NSDictionary.class]) {
         return nil;
     }
-    BOOL save = [request[@"operation"] isEqual:@"save"];
+    id operation = request[@"operation"];
+    BOOL tweakFolder = [operation isEqual:@"readTweakFolder"] || [operation isEqual:@"saveTweakFolder"];
+    BOOL save = [operation isEqual:@"save"] || [operation isEqual:@"saveTweakFolder"];
     if ((save && !primary && [request[@"scope"] isEqual:@"shared"]) ||
-        (!save && ![request[@"operation"] isEqual:@"read"])) {
+        (!save && !tweakFolder && ![operation isEqual:@"read"])) {
         return nil;
     }
     @synchronized (NSUserDefaults.class) {
@@ -134,7 +193,9 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
             (!protectedSession || LCMMatchesProtectedLaunch(entry, request)) &&
             [original isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
             NSString *currentLanguage = LCMAppLanguage(original[@"LCSelectedLanguage"]) ?: @"";
-            if (!save) {
+            if (tweakFolder) {
+                result = LCMAppTweakFolder(request, original, descriptor, home, save);
+            } else if (!save) {
                 NSMutableDictionary *values = LCMLaunchPreferences(original, YES, probe != nil);
                 if (LCMIsBoolean(request[@"includeLanguages"]) && [request[@"includeLanguages"] boolValue]) {
                     NSArray *languages = LCMAppLanguages(descriptor);

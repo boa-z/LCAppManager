@@ -9,10 +9,16 @@ struct AppLaunchSettingsView: View {
     @State private var draft: HostLaunchPreferences?
     @State private var busy = true
     @State private var saveFailed = false
+    @State private var tweakFolder: HostAppTweakFolder?
 
     var body: some View {
         Form {
             if let preferences = Binding($draft) {
+                if tweakFolder != nil {
+                    Section {
+                        AppTweakFolderRow(app: app, canEdit: canEdit, setting: $tweakFolder)
+                    }
+                }
                 Section {
                     Toggle("Allow Helper Processes", isOn: preferences.helperProcesses)
                         .disabled(app.is32Bit)
@@ -137,6 +143,9 @@ struct AppLaunchSettingsView: View {
         }
         saved = preferences
         draft = preferences
+        if app.isLocked || app.isHidden {
+            tweakFolder = HostActionClient().appTweakFolder(for: app)
+        }
         busy = false
     }
 

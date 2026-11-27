@@ -212,6 +212,59 @@ static void TestClassicMode(NSURL *home, NSURL *group) {
           @"Turning compatibility mode off did not clear the native cache");
 }
 
+static void TestAppTweakFolder(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Tweak Test Home"];
+    NSURL *group = [base URLByAppendingPathComponent:@"Tweak Test Group"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Tweaks"];
+    NSURL *privateApps = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *sharedApps = [group URLByAppendingPathComponent:@"LiveContainer/Applications"];
+    MakeApp(privateApps, @"Selection", @{@"LCPatchRevision": @6, @"remark": @"Preserve"});
+    MakeApp(privateApps, @"Protected Selection", @{@"LCPatchRevision": @6, @"isLocked": @YES});
+    MakeApp(sharedApps, @"Selection", @{@"LCPatchRevision": @6, @"LCTweakFolder": @"Shared Folder"});
+
+    NSFileManager *files = NSFileManager.defaultManager;
+    for (NSString *name in @[@"Enabled", @"Enabled.disabled", @"Paused.disabled", @"Alias.disabled"]) {
+        Check([files createDirectoryAtURL:[root URLByAppendingPathComponent:name] withIntermediateDirectories:YES
+                               attributes:nil error:NULL], @"Could not create tweak selection fixtures");
+    }
+    Check([files createSymbolicLinkAtURL:[root URLByAppendingPathComponent:@"Alias"]
+                           withDestinationURL:[root URLByAppendingPathComponent:@"Enabled"] error:NULL] &&
+          [[NSData data] writeToURL:[root URLByAppendingPathComponent:@"library.dylib"] atomically:YES],
+          @"Could not create a tweak symlink or file fixture");
+
+    NSDictionary *(^request)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *overrides, BOOL protectedSession) {
+        NSMutableDictionary *fields = [@{@"scope": @"private",
+            @"directory": protectedSession ? @"Protected Selection.app" : @"Selection.app",
+            @"bundleIdentifier": @"test.reader", @"operation": @"readTweakFolder",
+            @"expectedHidden": @NO, @"expectedLocked": @(protectedSession)} mutableCopy];
+        [fields addEntriesFromDictionary:overrides];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, YES, protectedSession, nil);
+        return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+    };
+    NSDictionary *initial = request(@{}, NO);
+    Check([initial isEqual:@{@"selected": @"", @"folders": @[@"Enabled", @"Paused"]}] &&
+          [request(@{@"scope": @"shared"}, NO) isEqual:@{@"selected": @"Shared Folder"}],
+          @"Tweak folder choices included an invalid path or were exposed for a shared copy");
+    NSDictionary *save = @{@"operation": @"saveTweakFolder", @"selection": @"Paused", @"expectedSelection": @""};
+    Check([request(save, NO)[@"selected"] isEqual:@"Paused"] && !request(save, NO) &&
+          !request(@{@"operation": @"saveTweakFolder", @"selection": @"Enabled", @"expectedSelection": @"Shared Folder",
+                     @"scope": @"shared"}, NO) &&
+          !request(@{@"operation": @"saveTweakFolder", @"selection": @"Alias", @"expectedSelection": @"Paused"}, NO),
+          @"Tweak folder settings accepted a stale, shared, or symlinked selection");
+    NSURL *metadataURL = [privateApps URLByAppendingPathComponent:@"Selection.app/LCAppInfo.plist"];
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfURL:metadataURL];
+    Check([metadata[@"LCTweakFolder"] isEqual:@"Paused"] && [metadata[@"remark"] isEqual:@"Preserve"],
+          @"Tweak selection did not persist the native folder name");
+    Check([request(@{@"operation": @"saveTweakFolder", @"selection": @"", @"expectedSelection": @"Paused"}, NO)
+             isEqual:initial] && ![NSDictionary dictionaryWithContentsOfURL:metadataURL][@"LCTweakFolder"],
+          @"Selecting None did not clear the native folder");
+    Check(!request(@{@"directory": @"Protected Selection.app"}, NO) && [request(save, YES)[@"selected"] isEqual:@"Paused"] &&
+          [[NSDictionary dictionaryWithContentsOfURL:[privateApps URLByAppendingPathComponent:
+           @"Protected Selection.app/LCAppInfo.plist"]][@"isLocked"] isEqual:@YES],
+          @"Protected tweak selection failed to respect the session or visibility");
+}
+
 static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSURL *active) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *inbox = active.URLByDeletingLastPathComponent;
@@ -885,6 +938,7 @@ int main(int argc, char *argv[]) {
         TestAppListPresentation(home, group, privateRoot, sharedRoot);
         TestLaunchPreferences(home, group);
         TestClassicMode(home, group);
+        TestAppTweakFolder(base);
         NSData *icon = [[NSData alloc] initWithBase64EncodedString:
             @"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=" options:0];
         NSURL *visibleIcon = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppIconLight.png"];

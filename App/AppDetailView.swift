@@ -10,6 +10,7 @@ struct AppDetailView: View {
     @State private var saveFailed = false
     @State private var showsNewContainer = false
     @State private var showsUnusedContainers = false
+    @State private var tweakFolder: HostAppTweakFolder?
 
     private var canEdit: Bool {
         !isDemo && HostActionClient().canEditSettings(for: app.id.scope)
@@ -44,6 +45,9 @@ struct AppDetailView: View {
                     }
                 } else if let remark = app.remark {
                     DetailField(label: "Remark", value: remark)
+                }
+                if tweakFolder != nil {
+                    AppTweakFolderRow(app: app, canEdit: canEdit, setting: $tweakFolder)
                 }
             }
             if app.is32Bit || app.needsJIT {
@@ -110,6 +114,11 @@ struct AppDetailView: View {
         .disabled(isSaving)
         .onAppear { remark = app.remark ?? "" }
         .onChange(of: app.remark) { updated in remark = updated ?? "" }
+        .task {
+            if !isDemo {
+                tweakFolder = HostActionClient().appTweakFolder(for: app)
+            }
+        }
         .sheet(isPresented: $showsNewContainer) {
             NewContainerView(app: app, reload: reload)
         }
@@ -130,6 +139,55 @@ struct AppDetailView: View {
             await reload()
             isSaving = false
             saveFailed = !saved
+        }
+    }
+}
+
+struct AppTweakFolderRow: View {
+    let app: LCManagedApp
+    let canEdit: Bool
+    @Binding var setting: HostAppTweakFolder?
+    @State private var saveFailed = false
+
+    var body: some View {
+        if let setting {
+            Group {
+                if canEdit, let folders = setting.folders {
+                    Picker("Tweak Folder", selection: Binding(
+                        get: { setting.selected },
+                        set: { select($0, expected: setting.selected) }
+                    )) {
+                        Label("None", systemImage: "nosign").tag("")
+                        ForEach(folders, id: \.self) { folder in
+                            Text(folder).tag(folder)
+                        }
+                        if !setting.selected.isEmpty && !folders.contains(setting.selected) {
+                            Text(setting.selected).tag(setting.selected)
+                                .disabled(true)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("app-tweak-folder")
+                } else {
+                    DetailField(label: "Tweak Folder", value: setting.selected.isEmpty ? "None" : setting.selected)
+                }
+            }
+            .alert("Couldn’t Change Tweak Folder", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("The folder or its assignment changed. Check the available folders and try again.")
+            }
+        }
+    }
+
+    private func select(_ folder: String, expected: String) {
+        guard folder != expected else { return }
+        let host = HostActionClient()
+        if let updated = host.appTweakFolder(for: app, selection: folder, expected: expected) {
+            setting = updated
+        } else {
+            setting = host.appTweakFolder(for: app)
+            saveFailed = true
         }
     }
 }

@@ -82,6 +82,10 @@ final class HostBridgeSmokeTests: XCTestCase {
         let settings = app.buttons["Launch Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
+        let tweakFolder = app.descendants(matching: .any)["app-tweak-folder"].firstMatch
+        XCTAssertTrue(tweakFolder.waitForExistence(timeout: 5), app.debugDescription)
+        tweakFolder.tap()
+        app.buttons["Guest Tweaks"].firstMatch.tap()
         let helperProcesses = app.switches["Allow Helper Processes"]
         XCTAssertTrue(helperProcesses.waitForExistence(timeout: 5), app.debugDescription)
         helperProcesses.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -115,6 +119,7 @@ final class HostBridgeSmokeTests: XCTestCase {
             return values["helperProcessesSupport"] as? Bool == true &&
                 values["fixFilePickerNew"] as? Bool == true &&
                 values["LCSelectedLanguage"] as? String == "zh-Hant" &&
+                values["LCTweakFolder"] as? String == "Guest Tweaks" &&
                 values["isHidden"] as? Bool == true && values["isLocked"] as? Bool == true
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: metadata, object: nil)],

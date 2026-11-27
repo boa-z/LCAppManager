@@ -230,6 +230,24 @@ public struct HostActionClient: Sendable {
         return try? JSONDecoder().decode(HostLaunchPreferences.self, from: data)
     }
 
+    @MainActor
+    public func appTweakFolder(for app: LCManagedApp, selection: String? = nil,
+                               expected: String? = nil) -> HostAppTweakFolder? {
+        guard (selection == nil) == (expected == nil) else { return nil }
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = selection == nil ? "readTweakFolder" : "saveTweakFolder"
+        fields["selection"] = selection
+        fields["expectedSelection"] = expected
+        let protected = app.isHidden || app.isLocked
+        if protected {
+            fields["expectedHidden"] = app.isHidden
+            fields["expectedLocked"] = app.isLocked
+        }
+        let selector = protected ? "lcManagerProtectedLaunchPreferencesV1:" : "lcManagerLaunchPreferencesV1:"
+        guard let data = invoke(fields, using: selector) as? Data, data.count <= 65_536 else { return nil }
+        return try? JSONDecoder().decode(HostAppTweakFolder.self, from: data)
+    }
+
     public func canManageContainers(for scope: LCAppID.Scope) -> Bool {
         guard let capabilities = appSettings(["operation": "capabilities"]) else { return false }
         return capabilities["containerLifecycle"] == true &&

@@ -9,3 +9,8 @@ public struct HostTweakItem: Decodable, Identifiable, Sendable {
     public let enabled: Bool
     public let editable: Bool
 }
+
+public struct HostAppTweakFolder: Decodable, Equatable, Sendable {
+    public let selected: String
+    public let folders: [String]?
+}
