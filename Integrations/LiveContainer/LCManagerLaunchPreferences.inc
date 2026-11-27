@@ -1,20 +1,46 @@
-static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata) {
+static NSArray<NSString *> *LCMLaunchFixKeys(void) {
+    return @[@"fixFilePickerNew", @"fixLocalNotification", @"fixBackgroundTaskIdentifiers", @"doSymlinkInbox"];
+}
+
+static NSDictionary *LCMLaunchPreferences(NSDictionary *metadata, BOOL includeFixes) {
     int orientation = [metadata[@"LCOrientationLock"] isKindOfClass:NSNumber.class]
         ? [metadata[@"LCOrientationLock"] intValue] : 0;
     int multitask = [metadata[@"MultitaskSpecified"] isKindOfClass:NSNumber.class]
         ? [metadata[@"MultitaskSpecified"] intValue] : 0;
     id helpers = metadata[@"helperProcessesSupport"];
-    return @{
+    NSMutableDictionary *preferences = [@{
         @"orientation": @(orientation >= 0 && orientation <= 2 ? orientation : 0),
         @"multitask": @(multitask >= 0 && multitask <= 2 ? multitask : 0),
         @"helperProcesses": @((BOOL)([helpers isKindOfClass:NSNumber.class] && [helpers boolValue]))
-    };
+    } mutableCopy];
+    if (includeFixes) {
+        NSMutableDictionary *fixes = [NSMutableDictionary dictionary];
+        for (NSString *key in LCMLaunchFixKeys()) {
+            id value = metadata[key];
+            fixes[key] = @((BOOL)([value isKindOfClass:NSNumber.class] && [value boolValue]));
+        }
+        preferences[@"fixes"] = fixes;
+    }
+    return preferences;
 }
 
 static BOOL LCMValidLaunchChoice(id value) {
     return [value isKindOfClass:NSNumber.class] &&
            CFGetTypeID((__bridge CFTypeRef)value) == CFNumberGetTypeID() &&
            ([value isEqual:@0] || [value isEqual:@1] || [value isEqual:@2]);
+}
+
+static BOOL LCMValidLaunchFixes(id fixes) {
+    NSArray<NSString *> *keys = LCMLaunchFixKeys();
+    if (![fixes isKindOfClass:NSDictionary.class] || [fixes count] != keys.count) {
+        return NO;
+    }
+    for (NSString *key in keys) {
+        if (!LCMIsBoolean(fixes[key])) {
+            return NO;
+        }
+    }
+    return YES;
 }
 
 static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
@@ -43,26 +69,34 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
         if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
             (!protectedSession || LCMMatchesProtectedLaunch(entry, request)) &&
             [original isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
-            NSDictionary *current = LCMLaunchPreferences(original);
-            id next = request[@"preferences"];
             if (!save) {
-                result = current;
-            } else if ([next isKindOfClass:NSDictionary.class] && [next count] == 3 &&
-                       [current isEqual:request[@"expected"]] && LCMValidLaunchChoice(next[@"orientation"]) &&
-                       LCMValidLaunchChoice(next[@"multitask"]) && LCMIsBoolean(next[@"helperProcesses"]) &&
-                       (![entry[@"is32bit"] boolValue] || [next[@"helperProcesses"] isEqual:current[@"helperProcesses"]])) {
-                NSMutableDictionary *updated = [original mutableCopy];
-                if (![next[@"orientation"] isEqual:current[@"orientation"]]) {
-                    updated[@"LCOrientationLock"] = next[@"orientation"];
-                }
-                if (![next[@"multitask"] isEqual:current[@"multitask"]]) {
-                    updated[@"MultitaskSpecified"] = next[@"multitask"];
-                }
-                if (![next[@"helperProcesses"] isEqual:current[@"helperProcesses"]]) {
-                    updated[@"helperProcessesSupport"] = next[@"helperProcesses"];
-                }
-                if (LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
-                    result = LCMLaunchPreferences(updated);
+                result = LCMLaunchPreferences(original, YES);
+            } else if ([request[@"preferences"] isKindOfClass:NSDictionary.class]) {
+                NSDictionary *next = request[@"preferences"];
+                id fixes = next[@"fixes"];
+                NSDictionary *current = LCMLaunchPreferences(original, fixes != nil);
+                if (next.count == (fixes ? 4 : 3) && (!fixes || LCMValidLaunchFixes(fixes)) &&
+                    [current isEqual:request[@"expected"]] && LCMValidLaunchChoice(next[@"orientation"]) &&
+                    LCMValidLaunchChoice(next[@"multitask"]) && LCMIsBoolean(next[@"helperProcesses"]) &&
+                    (![entry[@"is32bit"] boolValue] || [next[@"helperProcesses"] isEqual:current[@"helperProcesses"]])) {
+                    NSMutableDictionary *updated = [original mutableCopy];
+                    NSDictionary *keyMap = @{@"orientation": @"LCOrientationLock", @"multitask": @"MultitaskSpecified",
+                                             @"helperProcesses": @"helperProcessesSupport"};
+                    for (NSString *key in keyMap) {
+                        if (![next[key] isEqual:current[key]]) {
+                            updated[keyMap[key]] = next[key];
+                        }
+                    }
+                    if (fixes) {
+                        for (NSString *key in LCMLaunchFixKeys()) {
+                            if (![fixes[key] isEqual:current[@"fixes"][key]]) {
+                                updated[key] = fixes[key];
+                            }
+                        }
+                    }
+                    if (LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
+                        result = LCMLaunchPreferences(updated, fixes != nil);
+                    }
                 }
             }
         }

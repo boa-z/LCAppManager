@@ -9,11 +9,32 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
         case enabled = 2
     }
 
+    public struct Fixes: Decodable, Equatable, Sendable {
+        public var fixFilePickerNew: Bool
+        public var fixLocalNotification: Bool
+        public var fixBackgroundTaskIdentifiers: Bool
+        public var doSymlinkInbox: Bool
+
+        var bridgeValues: [String: Bool] {
+            [
+                "fixFilePickerNew": fixFilePickerNew,
+                "fixLocalNotification": fixLocalNotification,
+                "fixBackgroundTaskIdentifiers": fixBackgroundTaskIdentifiers,
+                "doSymlinkInbox": doSymlinkInbox
+            ]
+        }
+    }
+
     public var orientation: Orientation
     public var multitask: Multitask
     public var helperProcesses: Bool
+    public var fixes: Fixes?
 
     var bridgeValues: [String: Any] {
-        ["orientation": orientation.rawValue, "multitask": multitask.rawValue, "helperProcesses": helperProcesses]
+        var values: [String: Any] = [
+            "orientation": orientation.rawValue, "multitask": multitask.rawValue, "helperProcesses": helperProcesses
+        ]
+        values["fixes"] = fixes?.bridgeValues
+        return values
     }
 }

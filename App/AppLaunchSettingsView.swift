@@ -37,6 +37,22 @@ struct AppLaunchSettingsView: View {
                         Text("LiveContainer uses this choice to select the launch mode in its launcher.")
                     }
                 }
+                if let fixes = Binding(preferences.fixes) {
+                    Section("Fixes") {
+                        Toggle("Fix File Picker", isOn: fixes.fixFilePickerNew)
+                        Toggle("Fix Local Notifications", isOn: fixes.fixLocalNotification)
+                        if #available(iOS 26, *) {
+                            Toggle("Fix Background Processing Tasks", isOn: fixes.fixBackgroundTaskIdentifiers)
+                        }
+                    }
+                    .disabled(!canEdit || busy)
+                    Section {
+                        Toggle("(Legacy) Fix File Picker", isOn: fixes.doSymlinkInbox)
+                    } footer: {
+                        Text("Copy selected files to the app’s Inbox folder when the file picker opens them.")
+                    }
+                    .disabled(!canEdit || busy)
+                }
                 if canEdit {
                     Button("Save Launch Settings", action: save)
                         .disabled(busy || draft == saved)

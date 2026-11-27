@@ -65,8 +65,13 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     MakeApp(sharedRoot, @"Launch Policy", metadata);
     MakeApp(privateRoot, @"Hidden Policy", @{@"LCPatchRevision": @7, @"isHidden": @YES});
     MakeApp(privateRoot, @"32-bit Policy", @{@"LCPatchRevision": @7, @"is32bit": @YES});
-    NSDictionary *baseline = @{@"orientation": @0, @"multitask": @0, @"helperProcesses": @NO};
-    NSDictionary *edited = @{@"orientation": @1, @"multitask": @2, @"helperProcesses": @YES};
+    NSDictionary *legacyBaseline = @{@"orientation": @0, @"multitask": @0, @"helperProcesses": @NO};
+    NSMutableDictionary *baseline = [legacyBaseline mutableCopy];
+    baseline[@"fixes"] = @{@"fixFilePickerNew": @NO, @"fixLocalNotification": @NO,
+                           @"fixBackgroundTaskIdentifiers": @NO, @"doSymlinkInbox": @NO};
+    NSDictionary *enabledFixes = @{@"fixFilePickerNew": @YES, @"fixLocalNotification": @YES,
+                                   @"fixBackgroundTaskIdentifiers": @YES, @"doSymlinkInbox": @YES};
+    NSDictionary *edited = @{@"orientation": @1, @"multitask": @2, @"helperProcesses": @YES, @"fixes": enabledFixes};
     NSDictionary *(^request)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *overrides, BOOL primary) {
         NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Launch Policy.app",
                                         @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
@@ -86,6 +91,20 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     Check([saved[@"LCOrientationLock"] isEqual:@1] && [saved[@"MultitaskSpecified"] isEqual:@2] &&
           [saved[@"helperProcessesSupport"] isEqual:@YES] && [saved[@"remark"] isEqual:metadata[@"remark"]],
           @"Launch preferences did not preserve the native metadata");
+    for (NSString *key in enabledFixes) {
+        Check(LCMIsBoolean(saved[key]) && [saved[key] boolValue], @"A fix did not write its native metadata key");
+    }
+    NSMutableDictionary *malformedFixes = [enabledFixes mutableCopy];
+    malformedFixes[@"fixLocalNotification"] = @0;
+    NSMutableDictionary *malformedSettings = [edited mutableCopy];
+    malformedSettings[@"fixes"] = malformedFixes;
+    Check(!request(@{@"operation": @"save", @"preferences": malformedSettings, @"expected": edited}, YES),
+          @"Fix settings accepted a number in place of a boolean");
+    NSMutableDictionary *legacyExpected = [edited mutableCopy];
+    [legacyExpected removeObjectForKey:@"fixes"];
+    Check([request(@{@"operation": @"save", @"preferences": legacyBaseline, @"expected": legacyExpected}, YES)
+          isEqual:legacyBaseline] && [request(@{}, YES)[@"fixes"] isEqual:enabledFixes],
+          @"An older client could not save launch settings without changing the fixes");
     Check(!request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"scope": @"shared"}, NO) &&
           !request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"directory": @"32-bit Policy.app"}, YES) &&
           !request(@{@"operation": @"save", @"preferences": @{@"orientation": @YES, @"multitask": @2, @"helperProcesses": @YES},
@@ -109,7 +128,8 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     NSDictionary *hidden = [NSDictionary dictionaryWithContentsOfURL:
                             [privateRoot URLByAppendingPathComponent:@"Hidden Policy.app/LCAppInfo.plist"]];
     Check([hidden[@"isHidden"] isEqual:@YES] && !hidden[@"isLocked"] &&
-          [hidden[@"MultitaskSpecified"] isEqual:@2] && !request(@{@"directory": @"Hidden Policy.app"}, YES),
+          [hidden[@"MultitaskSpecified"] isEqual:@2] && [hidden[@"fixFilePickerNew"] isEqual:@YES] &&
+          !request(@{@"directory": @"Hidden Policy.app"}, YES),
           @"Protected edit changed visibility or made the app available to the public settings provider");
 }
 
