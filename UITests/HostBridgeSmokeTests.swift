@@ -21,14 +21,18 @@ final class HostBridgeSmokeTests: XCTestCase {
             app.swipeUp()
         }
         protection.tap()
-        let target = app.buttons["protected-app-Private-Launch & Read.app"]
+        let target = app.descendants(matching: .any)["protected-app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
         target.tap()
-        app.buttons["Unhide App"].firstMatch.tap()
+        let unhide = app.buttons["Unhide App"].firstMatch
+        XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
+        unhide.tap()
         XCTAssertTrue(app.staticTexts["Locked Apps"].waitForExistence(timeout: 6), app.debugDescription)
         target.tap()
-        app.buttons["Unlock App"].firstMatch.tap()
+        let unlock = app.buttons["Unlock App"].firstMatch
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5), app.debugDescription)
+        unlock.tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)

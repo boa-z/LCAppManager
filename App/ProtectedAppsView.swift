@@ -60,20 +60,23 @@ struct ProtectedAppsView: View {
         if !apps.isEmpty {
             Section(title) {
                 ForEach(AppSortOrder.alphabetical.sort(apps)) { app in
-                    Menu {
-                        if app.isHidden {
-                            Button("Unhide App") { change(.unhide, app: app) }
-                        } else {
-                            Button("Hide App") { change(.hide, app: app) }
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if app.isHidden {
+                                Button("Unhide App") { change(.unhide, app: app) }
+                            } else {
+                                Button("Hide App") { change(.hide, app: app) }
+                            }
+                            Button("Unlock App") { change(.unlock, app: app) }
                         }
-                        Button("Unlock App") { change(.unlock, app: app) }
+                        .buttonStyle(.borderless)
                     } label: {
                         VStack(alignment: .leading) {
                             Text(app.name).foregroundStyle(.primary)
                             Text(app.id.scope.rawValue).font(.caption).foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("protected-app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                     }
-                    .accessibilityIdentifier("protected-app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
             }
         }
