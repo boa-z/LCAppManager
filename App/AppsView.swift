@@ -77,7 +77,7 @@ struct AppsView: View {
         }
     }
 
-    private var screen: some View {
+    private var appList: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 if let installFraction {
@@ -173,33 +173,41 @@ struct AppsView: View {
                 }
             }
         }
+    }
+
+    private var appListWithHomeScreenActions: some View {
+        appList
+            .alert("Couldn’t Copy Launch URL", isPresented: $failedCopyLaunchURL) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Refresh the app list and check that the selected copy and container are still available.")
+            }
+            .alert("Icon Style", isPresented: $showsIconStyle, presenting: homeScreenRequest) { request in
+                ForEach(HostActionClient.ShortcutIconStyle.allCases, id: \.self) { style in
+                    Button(style.rawValue.capitalized) { exportHomeScreenItem(request, style: style) }
+                }
+                Button("Cancel", role: .cancel) { homeScreenRequest = nil }
+            }
+            .alert("Couldn’t Prepare Home Screen Item", isPresented: $failedHomeScreenItem) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Check that the selected app and container are still available.")
+            }
+            .fileExporter(isPresented: $showsIconExporter, document: iconDocument, contentType: .png,
+                          defaultFilename: iconFilename) { result in
+                if case .failure = result { failedHomeScreenItem = true }
+            }
+            .sheet(isPresented: $showsWebClipInstaller, onDismiss: { webClipURL = nil }) {
+                if let webClipURL { WebClipInstaller(url: webClipURL).ignoresSafeArea() }
+            }
+    }
+
+    private var screen: some View {
+        appListWithHomeScreenActions
         .alert("Couldn’t Open App", isPresented: $failedSwitch) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer could not switch to this copy. Refresh the list or check for another app with the same install folder.")
-        }
-        .alert("Couldn’t Copy Launch URL", isPresented: $failedCopyLaunchURL) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Refresh the app list and check that the selected copy and container are still available.")
-        }
-        .alert("Icon Style", isPresented: $showsIconStyle, presenting: homeScreenRequest) { request in
-            ForEach(HostActionClient.ShortcutIconStyle.allCases, id: \.self) { style in
-                Button(style.rawValue.capitalized) { exportHomeScreenItem(request, style: style) }
-            }
-            Button("Cancel", role: .cancel) { homeScreenRequest = nil }
-        }
-        .alert("Couldn’t Prepare Home Screen Item", isPresented: $failedHomeScreenItem) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check that the selected app and container are still available.")
-        }
-        .fileExporter(isPresented: $showsIconExporter, document: iconDocument, contentType: .png,
-                      defaultFilename: iconFilename) { result in
-            if case .failure = result { failedHomeScreenItem = true }
-        }
-        .sheet(isPresented: $showsWebClipInstaller, onDismiss: { webClipURL = nil }) {
-            if let webClipURL { WebClipInstaller(url: webClipURL).ignoresSafeArea() }
         }
         .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
             Button("OK", role: .cancel) {}
