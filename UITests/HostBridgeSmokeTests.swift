@@ -36,6 +36,18 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(created.exists)
 
         created.tap()
+        let isolation = app.switches["container-isolate-app-group"]
+        let override = app.switches["container-spoof-idfv"]
+        XCTAssertTrue(isolation.waitForExistence(timeout: 5))
+        isolation.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        override.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        app.buttons["Save Container Settings"].tap()
+        let vendor = app.textFields["container-idfv"]
+        let generated = NSPredicate { _, _ in
+            (vendor.value as? String).flatMap(UUID.init(uuidString:)) != nil
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: generated, object: vendor)],
+                                      timeout: 5), .completed)
         app.buttons["Remove Container"].tap()
         let confirmation = app.alerts["Remove Container?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))

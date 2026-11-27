@@ -85,6 +85,24 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?["deleteLocalContainer"] == true
     }
 
+    public var canEditContainerPreferences: Bool {
+        appSettings(["operation": "capabilities"])?["containerPreferences"] == true
+    }
+
+    public func containerPreferences(for container: LCAppContainer, in app: LCManagedApp) -> HostContainerPreferences? {
+        guard container.isExternal != true else { return nil }
+        return readContainerPreferences(containerRequest("containerPreferences", value: container.id, for: app))
+    }
+
+    public func saveContainerPreferences(_ preferences: HostContainerPreferences, expected: HostContainerPreferences,
+                                         for container: LCAppContainer, in app: LCManagedApp) -> HostContainerPreferences? {
+        guard container.isExternal != true else { return nil }
+        var fields = containerRequest("saveContainerPreferences", value: container.id, for: app)
+        fields["preferences"] = preferences.bridgeValues
+        fields["expectedPreferences"] = expected.bridgeValues
+        return readContainerPreferences(fields)
+    }
+
     public func deleteContainer(_ container: LCAppContainer, from app: LCManagedApp) -> HostContainerDeletion {
         let fields = containerRequest("deleteContainer", value: container.id, for: app)
         guard container.isExternal != true, let result = appSettings(fields), result["success"] == true else {
@@ -166,6 +184,11 @@ public struct HostActionClient: Sendable {
             return nil
         }
         return try? JSONDecoder().decode([String: Bool].self, from: data)
+    }
+
+    private func readContainerPreferences(_ fields: [String: Any]) -> HostContainerPreferences? {
+        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data, data.count <= 8192 else { return nil }
+        return try? JSONDecoder().decode(HostContainerPreferences.self, from: data)
     }
 
     private func workspace<Response: Decodable>(_ fields: [String: Any], as type: Response.Type) -> Response? {

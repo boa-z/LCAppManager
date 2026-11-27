@@ -61,6 +61,20 @@ static BOOL ChangeContainers(NSString *operation, NSString *scope, NSString *dir
     return ContainersRequest(operation, scope, directory, expected, value, home, group, primary) != nil;
 }
 
+static NSDictionary *ContainerPreferences(NSString *directory, NSString *identity, NSDictionary *expected,
+                                          NSDictionary *preferences, NSURL *home, NSURL *group) {
+    NSMutableDictionary *request = [@{@"operation": preferences ? @"saveContainerPreferences" : @"containerPreferences",
+        @"scope": @"private", @"directory": directory, @"bundleIdentifier": @"test.reader", @"value": identity}
+        mutableCopy];
+    request[@"expectedPreferences"] = expected;
+    request[@"preferences"] = preferences;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:request options:0 error:NULL];
+    NSData *response = LCMAppSettingsRequest(data, home.path, group.path, YES, ^BOOL(NSString *folder) {
+        return [folder isEqual:@"in-use"];
+    });
+    return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+}
+
 static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {
     MakeApp(privateRoot, @"Container Test", @{@"LCPatchRevision": @6});
     NSURL *settings = [privateRoot URLByAppendingPathComponent:@"Container Test.app/LCAppInfo.plist"];
@@ -87,6 +101,40 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
           [firstInfo[@"isolateAppGroup"] isEqual:@NO] && firstInfo[@"keychainGroupId"] != nil &&
           secondInfo[@"keychainGroupId"] != nil && ![firstInfo[@"keychainGroupId"] isEqual:secondInfo[@"keychainGroupId"]],
           @"Missing native container metadata or reused keychain group");
+    NSString *target = @"Container Test.app";
+    NSURL *firstMetadata = [firstFolder URLByAppendingPathComponent:@"LCContainerInfo.plist"];
+    NSDictionary *before = ContainerPreferences(target, first, nil, nil, home, group);
+    NSDictionary *draft = @{@"name": @"Renamed", @"isolateAppGroup": @YES, @"spoofIdentifierForVendor": @YES};
+    NSDictionary *invalid = @{@"name": @"Renamed", @"isolateAppGroup": @YES, @"spoofIdentifierForVendor": @YES,
+                              @"spoofedIdentifierForVendor": @"invalid"};
+    Check([before[@"name"] isEqual:@"First"] && !ContainerPreferences(target, first, before, invalid, home, group),
+          @"Could not read preferences or an invalid UUID was accepted");
+    if (geteuid() != 0) {
+        NSURL *bundle = settings.URLByDeletingLastPathComponent;
+        Check(chmod(bundle.fileSystemRepresentation, 0500) == 0, @"Could not restrict disposable app bundle");
+        NSDictionary *failedSave = ContainerPreferences(target, first, before, draft, home, group);
+        Check(chmod(bundle.fileSystemRepresentation, 0700) == 0, @"Could not restore disposable app bundle");
+        Check(!failedSave && [firstInfo isEqual:[NSDictionary dictionaryWithContentsOfURL:firstMetadata]],
+              @"Failed rename left container metadata changed");
+    }
+    NSDictionary *savedPreferences = ContainerPreferences(target, first, before, draft, home, group);
+    NSString *vendorID = savedPreferences[@"spoofedIdentifierForVendor"];
+    NSDictionary *savedMetadata = [NSDictionary dictionaryWithContentsOfURL:firstMetadata];
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check(vendorID && [[NSUUID alloc] initWithUUIDString:vendorID] &&
+          [savedMetadata[@"name"] isEqual:@"Renamed"] && [savedMetadata[@"isolateAppGroup"] isEqual:@YES] &&
+          [savedMetadata[@"keychainGroupId"] isEqual:firstInfo[@"keychainGroupId"]] &&
+          [state[@"LCContainers"][0][@"name"] isEqual:@"Renamed"] && [state[@"LCDataUUID"] isEqual:first],
+          @"Container preferences did not update original fields and preserve the binding");
+    Check(!ContainerPreferences(target, first, before, draft, home, group), @"Stale container preferences were accepted");
+    NSMutableDictionary *customDraft = [draft mutableCopy];
+    NSString *customID = @"0D1477D7-0978-4420-A671-EFD44D388885";
+    customDraft[@"spoofedIdentifierForVendor"] = customID.lowercaseString;
+    NSDictionary *custom = ContainerPreferences(target, first, savedPreferences, customDraft, home, group);
+    Check([custom[@"spoofedIdentifierForVendor"] isEqual:customID], @"Custom UUID was not normalized and saved");
+    Check(ContainerPreferences(target, first, custom, before, home, group) != nil,
+          @"Could not restore preference fixture");
+    firstInfo = [NSDictionary dictionaryWithContentsOfURL:firstMetadata];
     NSURL *sample = [firstFolder URLByAppendingPathComponent:@"sample.txt"];
     Check([@"sample" writeToURL:sample atomically:YES encoding:NSUTF8StringEncoding error:NULL], @"Could not write sample data");
     Check(ChangeContainers(@"unbindContainer", @"private", @"Container Test.app", @[first, second], first, home, group, YES),
@@ -103,7 +151,6 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     NSURL *alias = [dataRoot URLByAppendingPathComponent:@"Container Alias"];
     Check([NSFileManager.defaultManager createSymbolicLinkAtURL:alias withDestinationURL:firstFolder error:NULL],
           @"Could not create symlink fixture");
-    NSString *target = @"Container Test.app";
     NSArray *unused = ContainersRequest(@"listUnusedContainers", @"private", target, @[], @[], home, group, YES);
     Check(unused.count == 1 && [unused.firstObject[@"id"] isEqual:first] && [unused.firstObject[@"name"] isEqual:@"First"],
           @"Picker included a symlink or a container held by a hidden app");
@@ -184,6 +231,9 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(!ChangeContainers(@"deleteContainer", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
                             home, group, YES) && [NSFileManager.defaultManager fileExistsAtPath:running.path],
           @"Running container was deleted");
+    NSDictionary *runningPreferences = ContainerPreferences(@"Active Container Test.app", @"in-use", nil, nil, home, group);
+    Check(runningPreferences && !ContainerPreferences(@"Active Container Test.app", @"in-use", runningPreferences,
+                                                      draft, home, group), @"Running container accepted a settings change");
     MakeApp(privateRoot, @"External Container Test", @{
         @"LCPatchRevision": @6, @"LCDataUUID": @"external",
         @"LCContainers": @[@{@"folderName": @"external", @"name": @"External", @"bookmarkData": [NSData data]}]

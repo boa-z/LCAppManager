@@ -599,6 +599,106 @@ static BOOL LCMNoOtherContainerReference(NSDictionary *request, NSString *hostHo
         ![references containsObject:LCMContainerReferenceKey(identity)];
 }
 
+static NSDictionary *LCMContainerPreferences(NSDictionary *record, NSDictionary *metadata) {
+    NSMutableDictionary *preferences = [@{@"name": record[@"name"],
+        @"isolateAppGroup": [metadata[@"isolateAppGroup"] isEqual:@YES] ? @YES : @NO,
+        @"spoofIdentifierForVendor": [metadata[@"spoofIdentifierForVendor"] isEqual:@YES] ? @YES : @NO} mutableCopy];
+    NSString *vendorID = LCMString(metadata[@"spoofedIdentifierForVendor"]);
+    if (vendorID) {
+        preferences[@"spoofedIdentifierForVendor"] = [[NSUUID alloc] initWithUUIDString:vendorID].UUIDString;
+    }
+    return preferences;
+}
+
+static BOOL LCMIsBoolean(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
+}
+
+static BOOL LCMSaveContainerPreferences(int app, int container, NSUInteger index, NSMutableArray *records,
+                                       NSDictionary *appMetadata, NSDictionary *metadata, NSDictionary *current,
+                                       NSDictionary *request) {
+    id value = request[@"preferences"];
+    if (![value isKindOfClass:NSDictionary.class] || ![current isEqual:request[@"expectedPreferences"]]) {
+        return NO;
+    }
+    NSString *name = LCMString(value[@"name"]);
+    id isolate = value[@"isolateAppGroup"];
+    id spoof = value[@"spoofIdentifierForVendor"];
+    id proposedID = value[@"spoofedIdentifierForVendor"];
+    if (!name || !LCMIsBoolean(isolate) || !LCMIsBoolean(spoof) ||
+        (proposedID && (![proposedID isKindOfClass:NSString.class] || [proposedID length] != 36))) {
+        return NO;
+    }
+    NSString *vendorID = proposedID ? [[NSUUID alloc] initWithUUIDString:proposedID].UUIDString : nil;
+    if (proposedID && !vendorID) {
+        return NO;
+    }
+    vendorID = vendorID ?: current[@"spoofedIdentifierForVendor"];
+    if ([spoof boolValue] && !vendorID) {
+        vendorID = NSUUID.UUID.UUIDString;
+    }
+    NSMutableDictionary *updated = [metadata mutableCopy];
+    updated[@"name"] = name;
+    updated[@"isolateAppGroup"] = isolate;
+    updated[@"spoofIdentifierForVendor"] = spoof;
+    updated[@"spoofedIdentifierForVendor"] = vendorID;
+    if (!LCMWriteMetadata(container, "LCContainerInfo.plist", metadata, updated)) {
+        return NO;
+    }
+    if ([name isEqual:records[index][@"name"]] &&
+        [appMetadata isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
+        return YES;
+    }
+    NSMutableDictionary *record = [records[index] mutableCopy];
+    record[@"name"] = name;
+    records[index] = record;
+    NSMutableDictionary *updatedApp = [appMetadata mutableCopy];
+    updatedApp[@"LCContainers"] = records;
+    if (LCMWriteMetadata(app, "LCAppInfo.plist", appMetadata, updatedApp)) {
+        return YES;
+    }
+    LCMWriteMetadata(container, "LCContainerInfo.plist", updated, metadata);
+    return NO;
+}
+
+static NSData *LCMContainerPreferencesRequest(int app, NSDictionary *request, NSString *hostHome, NSString *hostGroup,
+                                             BOOL (^containerInUse)(NSString *)) {
+    NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
+    NSDictionary *entry = LCMAppEntry(app, request[@"directory"], request[@"scope"], NULL);
+    NSString *identifier = entry[@"bundleIdentifier"];
+    NSString *identity = LCMContainerFolder(request[@"value"]);
+    NSMutableArray *records = LCMBoundContainerRecords(original, entry);
+    NSUInteger index = identity && records ? [[records valueForKey:@"folderName"] indexOfObject:identity] : NSNotFound;
+    if (index == NSNotFound || records[index][@"bookmarkData"] || !containerInUse ||
+        ![identifier isEqual:request[@"bundleIdentifier"]] ||
+        ![original isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
+        return nil;
+    }
+    int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"], NO);
+    if (dataRoot < 0) {
+        return nil;
+    }
+    int container = openat(dataRoot, identity.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    close(dataRoot);
+    if (container < 0) {
+        return nil;
+    }
+    NSData *response = nil;
+    NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
+    if ([identifier isEqual:metadata[@"appIdentifier"]]) {
+        NSDictionary *current = LCMContainerPreferences(records[index], metadata);
+        if ([request[@"operation"] isEqual:@"containerPreferences"]) {
+            response = [NSJSONSerialization dataWithJSONObject:current options:0 error:NULL];
+        } else if (LCMNoOtherContainerReference(request, hostHome, hostGroup, identity) && !containerInUse(identity) &&
+                   LCMSaveContainerPreferences(app, container, index, records, original, metadata, current, request)) {
+            NSDictionary *saved = LCMContainerPreferences(records[index], LCMReadPlist(container, "LCContainerInfo.plist"));
+            response = [NSJSONSerialization dataWithJSONObject:saved options:0 error:NULL];
+        }
+    }
+    close(container);
+    return response;
+}
+
 static BOOL LCMDeleteLocalContainer(int app, int dataRoot, NSString *identity, NSString *appIdentifier,
                                     NSDictionary *original, NSDictionary *updated, BOOL *cleanupPending) {
     const char *folder = identity.fileSystemRepresentation;
@@ -732,7 +832,7 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
     if ([request[@"operation"] isEqual:@"capabilities"]) {
         return [NSJSONSerialization dataWithJSONObject:@{@"private": @YES, @"shared": @(primary),
                                                         @"containerLifecycle": @YES, @"rebindContainers": @YES,
-                                                        @"deleteLocalContainer": @YES}
+                                                        @"deleteLocalContainer": @YES, @"containerPreferences": @YES}
                                               options:0 error:NULL];
     }
     if (!primary && [request[@"scope"] isEqual:@"shared"]) {
@@ -747,6 +847,8 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
         NSData *response = nil;
         if ([operation isEqual:@"listUnusedContainers"] || [operation isEqual:@"bindContainers"]) {
             response = LCMRebindRequest(descriptor, request, hostHome, hostGroup, containerInUse);
+        } else if ([operation isEqual:@"containerPreferences"] || [operation isEqual:@"saveContainerPreferences"]) {
+            response = LCMContainerPreferencesRequest(descriptor, request, hostHome, hostGroup, containerInUse);
         } else {
             BOOL cleanupPending = NO;
             if (LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse, &cleanupPending)) {

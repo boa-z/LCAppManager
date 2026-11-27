@@ -11,16 +11,46 @@ struct ContainerDetailView: View {
     @State private var confirmingDelete = false
     @State private var cleanupPending = false
     @State private var failed = false
+    @State private var original: HostContainerPreferences?
+    @State private var draft = HostContainerPreferences(name: "", isolateAppGroup: false, spoofIdentifierForVendor: false)
+    @State private var vendorID = ""
 
     var body: some View {
         Form {
             Section("Container") {
-                DetailField(label: "Name", value: container.name)
+                if original != nil {
+                    TextField("Name", text: $draft.name)
+                        .accessibilityIdentifier("container-settings-name")
+                        .submitLabel(.done)
+                        .onSubmit(savePreferences)
+                } else {
+                    DetailField(label: "Name", value: container.name)
+                }
                 DetailField(label: "Folder", value: container.id)
+                if original != nil {
+                    Toggle("Isolate App Group", isOn: $draft.isolateAppGroup)
+                        .accessibilityIdentifier("container-isolate-app-group")
+                }
                 if container.id == app.defaultContainerID {
                     Label("Default Container", systemImage: "checkmark.circle")
                 } else {
                     Button("Set as Default", action: setDefault)
+                }
+            }
+            if let original {
+                Section {
+                    Toggle("Override Identifier for Vendor (IDFV)", isOn: $draft.spoofIdentifierForVendor)
+                        .accessibilityIdentifier("container-spoof-idfv")
+                    if draft.spoofIdentifierForVendor {
+                        TextField("UUID (Auto)", text: $vendorID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("container-idfv")
+                            .submitLabel(.done)
+                            .onSubmit(savePreferences)
+                    }
+                    Button("Save Container Settings", action: savePreferences)
+                        .disabled(preferencesToSave == nil || preferencesToSave == original)
                 }
             }
             Section {
@@ -30,9 +60,10 @@ struct ContainerDetailView: View {
                 }
             }
         }
-        .navigationTitle(container.name)
+        .navigationTitle(original?.name ?? container.name)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(saving)
+        .task { await loadPreferences() }
         .confirmationDialog("Unbind Container?", isPresented: $confirmingUnbind, titleVisibility: .visible) {
             Button("Unbind", role: .destructive, action: unbind)
         } message: {
@@ -58,6 +89,46 @@ struct ContainerDetailView: View {
 
     private func setDefault() {
         update { [app, container] in HostActionClient().setDefaultContainer(container, for: app) }
+    }
+
+    private var preferencesToSave: HostContainerPreferences? {
+        guard !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              draft.name.utf16.count <= 1024 else { return nil }
+        var value = draft
+        if draft.spoofIdentifierForVendor && !vendorID.isEmpty {
+            guard let parsedID = UUID(uuidString: vendorID) else { return nil }
+            value.spoofedIdentifierForVendor = parsedID
+        }
+        return value
+    }
+
+    private func loadPreferences() async {
+        let client = HostActionClient()
+        guard client.canEditContainerPreferences else { return }
+        let loaded = await Task.detached(priority: .userInitiated) { [app, container] in
+            client.containerPreferences(for: container, in: app)
+        }.value
+        if let loaded { showPreferences(loaded) }
+    }
+
+    private func savePreferences() {
+        guard let original, let preferencesToSave, preferencesToSave != original, !saving else { return }
+        saving = true
+        Task {
+            let saved = await Task.detached(priority: .userInitiated) { [app, container] in
+                HostActionClient().saveContainerPreferences(preferencesToSave, expected: original, for: container, in: app)
+            }.value
+            if let saved { showPreferences(saved) }
+            await reload()
+            saving = false
+            failed = saved == nil
+        }
+    }
+
+    private func showPreferences(_ preferences: HostContainerPreferences) {
+        original = preferences
+        draft = preferences
+        vendorID = preferences.spoofedIdentifierForVendor?.uuidString ?? ""
     }
 
     private func unbind() {
