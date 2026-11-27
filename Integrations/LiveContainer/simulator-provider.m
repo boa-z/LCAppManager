@@ -89,7 +89,7 @@
     }
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMAppIconRequest(request, [root stringByAppendingPathComponent:@"Home"],
-                            [root stringByAppendingPathComponent:@"Group"]);
+                            [root stringByAppendingPathComponent:@"Group"], nil);
 }
 
 + (NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {

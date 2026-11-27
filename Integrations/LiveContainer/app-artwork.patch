@@ -1,0 +1,72 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 0e23896..831f963 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -71,6 +71,22 @@ + (void)releaseTicket:(NSString *)ticket;
+ bool isSideStore = false;
+ bool sideStoreExist = false;
+
++@interface UIImage (LCMHostArtwork)
+++ (instancetype)generateIconForBundleURL:(NSURL *)url style:(NSInteger)style hasBorder:(BOOL)hasBorder;
++@end
++
++static Class LCMHostAppInfoClass(void) {
++    Class source = NSClassFromString(@"LCAppInfo");
++    if (!source) {
++        NSString *binary = [lcMainBundle.privateFrameworksPath stringByAppendingPathComponent:
++                            @"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
++        if (binary && dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL)) {
++            source = NSClassFromString(@"LCAppInfo");
++        }
++    }
++    return source;
++}
++
+ @implementation NSUserDefaults(LiveContainer)
+ + (instancetype)lcUserDefaults {
+     return lcUserDefaults;
+@@ -86,7 +102,27 @@ +(NSData *)lcManagerAppIconV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+     }
+-    return LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath);
++    return LCMAppIconRequest(request, lcmHostHome, lcAppGroupPath, ^NSData *(NSURL *bundle, BOOL dark) {
++        __block NSData *icon = nil;
++        void (^render)(void) = ^{
++            if (!LCMHostAppInfoClass() ||
++                ![UIImage respondsToSelector:@selector(generateIconForBundleURL:style:hasBorder:)]) {
++                return;
++            }
++            @try {
++                UIImage *image = [UIImage generateIconForBundleURL:bundle style:dark ? 1 : 0 hasBorder:YES];
++                icon = image ? UIImagePNGRepresentation(image) : nil;
++            } @catch (NSException *exception) {
++                icon = nil;
++            }
++        };
++        if (NSThread.isMainThread) {
++            render();
++        } else {
++            dispatch_sync(dispatch_get_main_queue(), render);
++        }
++        return icon;
++    });
+ }
+
+ +(NSData *)lcManagerHomeScreenV1:(NSData *)request {
+@@ -95,14 +131,7 @@ +(NSData *)lcManagerHomeScreenV1:(NSData *)request {
+     }
+     return LCMHomeScreenRequest(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme,
+                                 ^NSData *(NSURL *bundle, NSURL *route, NSDictionary *app, NSInteger style) {
+-        Class<LCMHomeScreenIconSource> source = NSClassFromString(@"LCAppInfo");
+-        if (!source) {
+-            NSString *binary = [lcMainBundle.privateFrameworksPath stringByAppendingPathComponent:
+-                                @"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
+-            if (binary && dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL)) {
+-                source = NSClassFromString(@"LCAppInfo");
+-            }
+-        }
++        Class<LCMHomeScreenIconSource> source = LCMHostAppInfoClass();
+         if (![source respondsToSelector:@selector(shortcutIconForBundleURL:style:hostBundle:framed:)] ||
+             ![source respondsToSelector:@selector(webClipConfigForLaunchURL:icon:appName:bundleName:bundleIdentifier:)]) {
+             return nil;

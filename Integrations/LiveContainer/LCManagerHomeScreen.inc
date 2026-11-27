@@ -1,11 +1,5 @@
 typedef NSData *(^LCMHomeScreenRenderer)(NSURL *bundle, NSURL *launchURL, NSDictionary *app, NSInteger style);
 
-static BOOL LCMHomeScreenBundleMatches(int descriptor, NSURL *url) {
-    struct stat opened, current;
-    return url && fstat(descriptor, &opened) == 0 && lstat(url.fileSystemRepresentation, &current) == 0 &&
-           S_ISDIR(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino;
-}
-
 static NSData *LCMHomeScreenRequest(NSData *data, NSString *hostHome, NSString *hostGroup, NSString *scheme,
                                     LCMHomeScreenRenderer render) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
@@ -40,11 +34,11 @@ static NSData *LCMHomeScreenRequest(NSData *data, NSString *hostHome, NSString *
     NSData *result = nil;
     @try {
         if ([app[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
-            LCMHomeScreenBundleMatches(descriptor, bundle)) {
+            LCMAppBundleMatches(descriptor, bundle)) {
             result = render(bundle, route, app, style.integerValue);
         }
         NSDictionary *currentManifest = nil;
-        if (result && (!LCMHomeScreenBundleMatches(descriptor, bundle) ||
+        if (result && (!LCMAppBundleMatches(descriptor, bundle) ||
                        ![app isEqual:LCMAppEntry(descriptor, directory, scope, &currentManifest)] ||
                        ![manifest isEqual:currentManifest] ||
                        (profile && ![route isEqual:LCMGuestLaunchURL(data, hostHome, hostGroup, scheme, NO)]))) {

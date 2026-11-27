@@ -182,7 +182,46 @@ static NSData *AppIcon(NSString *directory, NSString *scope, NSString *bundleIde
     NSData *request = [NSJSONSerialization dataWithJSONObject:@{
         @"directory": directory, @"scope": scope, @"bundleIdentifier": bundleIdentifier, @"appearance": appearance
     } options:0 error:NULL];
-    return LCMAppIconRequest(request, home.path, group.path);
+    return LCMAppIconRequest(request, home.path, group.path, nil);
+}
+
+static void TestArtworkRenderer(NSURL *home, NSURL *group, NSData *icon) {
+    NSData *(^request)(NSString *, NSString *, NSString *, LCMAppArtworkRenderer) =
+        ^NSData *(NSString *directory, NSString *scope, NSString *appearance, LCMAppArtworkRenderer renderer) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{
+            @"scope": scope, @"directory": directory, @"appearance": appearance, @"bundleIdentifier": @"test.reader"
+        } options:0 error:NULL];
+        return LCMAppIconRequest(data, home.path, group.path, renderer);
+    };
+    __block NSUInteger calls = 0;
+    LCMAppArtworkRenderer renderer = ^NSData *(NSURL *bundle, BOOL dark) {
+        calls++;
+        Check([bundle.lastPathComponent isEqual:@"Reader.app"] && dark, @"The renderer got the wrong app or appearance");
+        return icon;
+    };
+    Check([request(@"Reader.app", @"private", @"light", renderer) isEqual:icon] && calls == 0,
+          @"Cached light artwork invoked the renderer");
+    Check([request(@"Reader.app", @"private", @"dark", renderer) isEqual:icon] && calls == 1,
+          @"Dark cache miss did not invoke the renderer");
+    Check([request(@"Reader.app", @"private", @"dark", ^NSData *(NSURL *bundle, BOOL dark) {
+        Check(dark && [bundle.lastPathComponent isEqual:@"Reader.app"], @"Wrong app for artwork fallback");
+        return [NSMutableData dataWithLength:1000001];
+    }) isEqual:icon], @"Oversized generated artwork prevented fallback to the cached light icon");
+    Check(!request(@"Hidden.app", @"private", @"dark", renderer) &&
+          !request(@"Locked.app", @"shared", @"dark", renderer) &&
+          !request(@"Alias.app", @"private", @"dark", renderer) && calls == 1,
+          @"A protected or symlinked app reached the renderer");
+    NSURL *manifestURL = [home URLByAppendingPathComponent:@"Documents/Applications/Reader.app/Info.plist"];
+    NSData *original = [NSData dataWithContentsOfURL:manifestURL];
+    Check(!request(@"Reader.app", @"private", @"dark", ^NSData *(NSURL *bundle, BOOL dark) {
+        Check(dark, @"Wrong appearance while testing manifest revalidation");
+        NSURL *url = [bundle URLByAppendingPathComponent:@"Info.plist"];
+        NSMutableDictionary *manifest = [NSMutableDictionary dictionaryWithContentsOfURL:url];
+        manifest[@"CFBundleVersion"] = @"999";
+        Check([manifest writeToURL:url error:NULL], @"Could not replace the manifest during rendering");
+        return icon;
+    }), @"Artwork was returned after the app manifest changed");
+    Check([original writeToURL:manifestURL atomically:YES], @"Could not restore the fixture manifest");
 }
 
 static void TestHomeScreen(NSURL *home, NSURL *group, NSData *icon) {
@@ -612,6 +651,7 @@ int main(int argc, char *argv[]) {
               AppIcon(@"Locked.app", @"shared", @"test.reader", @"light", home, group) == nil &&
               AppIcon(@"Reader.app", @"shared", @"test.reader", @"light", home, group) == nil,
               @"Mismatched, protected or symlinked icon was returned");
+        TestArtworkRenderer(home, group, icon);
         NSString *suite = [@"LCManagerBridgeFixture." stringByAppendingString:NSUUID.UUID.UUIDString];
         NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
         NSData *locked = [@"{\"kind\":\"launch\",\"scope\":\"shared\",\"directory\":\"Locked.app\",\"bundleIdentifier\":\"test.reader\"}"

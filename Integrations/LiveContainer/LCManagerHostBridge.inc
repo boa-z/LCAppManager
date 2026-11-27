@@ -195,9 +195,8 @@ static NSData *LCMReadIconPNG(int descriptor, NSString *filename) {
     return data.length >= sizeof(header) && memcmp(data.bytes, header, sizeof(header)) == 0 ? data : nil;
 }
 
-static NSData *LCMAppArtwork(int descriptor, NSDictionary *manifest, BOOL dark) {
-    NSData *data = dark ? LCMReadIconPNG(descriptor, @"LCAppIconDark.png") : nil;
-    data = data ?: LCMReadIconPNG(descriptor, @"LCAppIconLight.png");
+static NSData *LCMFallbackAppArtwork(int descriptor, NSDictionary *manifest) {
+    NSData *data = LCMReadIconPNG(descriptor, @"LCAppIconLight.png");
     if (data) {
         return data;
     }
@@ -258,7 +257,16 @@ static int LCMOpenRequestedApp(NSDictionary *request, NSString *hostHome, NSStri
     return descriptor;
 }
 
-static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup) {
+static BOOL LCMAppBundleMatches(int descriptor, NSURL *url) {
+    struct stat opened, current;
+    return url && fstat(descriptor, &opened) == 0 && lstat(url.fileSystemRepresentation, &current) == 0 &&
+           S_ISDIR(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino;
+}
+
+typedef NSData *(^LCMAppArtworkRenderer)(NSURL *bundle, BOOL dark);
+
+static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hostGroup,
+                                 LCMAppArtworkRenderer render) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -274,13 +282,35 @@ static NSData *LCMAppIconRequest(NSData *data, NSString *hostHome, NSString *hos
     NSString *scope = request[@"scope"];
     NSDictionary *manifest = nil;
     NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, &manifest);
-    NSData *icon = [entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]
-        ? LCMAppArtwork(descriptor, manifest, [request[@"appearance"] isEqual:@"dark"]) : nil;
-    if (icon && ![entry isEqual:LCMAppEntry(descriptor, directory, scope, NULL)]) {
-        icon = nil;
+    NSData *icon = nil;
+    @try {
+        if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
+            return nil;
+        }
+        BOOL dark = [request[@"appearance"] isEqual:@"dark"];
+        icon = LCMReadIconPNG(descriptor, dark ? @"LCAppIconDark.png" : @"LCAppIconLight.png");
+        if (!icon && render) {
+            BOOL shared = [scope isEqual:@"shared"];
+            NSURL *bundle = [LCMApplicationsRoot(shared ? hostGroup : hostHome, shared ? @"LiveContainer" : @"Documents")
+                            URLByAppendingPathComponent:directory isDirectory:YES];
+            if (!LCMAppBundleMatches(descriptor, bundle)) {
+                return nil;
+            }
+            icon = render(bundle, dark);
+            NSDictionary *currentManifest = nil;
+            if (!LCMAppBundleMatches(descriptor, bundle) ||
+                ![entry isEqual:LCMAppEntry(descriptor, directory, scope, &currentManifest)] ||
+                ![manifest isEqual:currentManifest]) {
+                return nil;
+            }
+        }
+        if (!icon.length || icon.length > 1000000) {
+            icon = LCMFallbackAppArtwork(descriptor, manifest);
+        }
+        return [entry isEqual:LCMAppEntry(descriptor, directory, scope, NULL)] ? icon : nil;
+    } @finally {
+        close(descriptor);
     }
-    close(descriptor);
-    return icon;
 }
 
 static BOOL LCMWriteMetadata(int directory, const char *name, NSDictionary *original, NSDictionary *updated) {
