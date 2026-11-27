@@ -41,7 +41,73 @@ static BOOL ChangeAppSetting(NSString *operation, NSString *scope, NSString *dir
         @"operation": operation, @"scope": scope, @"directory": directory, @"bundleIdentifier": @"test.reader",
         @"expected": expected, @"value": value
     } options:0 error:NULL];
-    return LCMAppSettingsRequest(data, home.path, group.path, primary) != nil;
+    return LCMAppSettingsRequest(data, home.path, group.path, primary, nil) != nil;
+}
+
+static BOOL ChangeContainers(NSString *operation, NSString *scope, NSString *directory, NSArray *expected,
+                             NSString *value, NSURL *home, NSURL *group, BOOL primary) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@{
+        @"operation": operation, @"scope": scope, @"directory": directory, @"bundleIdentifier": @"test.reader",
+        @"expectedContainers": expected, @"value": value
+    } options:0 error:NULL];
+    return LCMAppSettingsRequest(data, home.path, group.path, primary, ^BOOL(NSString *folder) {
+        return [folder isEqual:@"in-use"];
+    }) != nil;
+}
+
+static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {
+    MakeApp(privateRoot, @"Container Test", @{@"LCPatchRevision": @6});
+    NSURL *settings = [privateRoot URLByAppendingPathComponent:@"Container Test.app/LCAppInfo.plist"];
+    NSURL *dataRoot = [home URLByAppendingPathComponent:@"Documents/Data/Application"];
+    Check(ChangeContainers(@"createContainer", @"private", @"Container Test.app", @[], @"First", home, group, YES),
+          @"Could not create the first data container");
+    NSDictionary *state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    NSString *first = state[@"LCDataUUID"];
+    Check([[NSUUID alloc] initWithUUIDString:first] != nil, @"First container did not become the native default");
+    Check(!ChangeContainers(@"createContainer", @"private", @"Container Test.app", @[], @"Stale", home, group, YES),
+          @"Stale binding list accepted");
+    Check(ChangeContainers(@"createContainer", @"private", @"Container Test.app", @[first], @"Second", home, group, YES),
+          @"Could not create a second data container");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    NSArray *records = state[@"LCContainers"];
+    Check(records.count == 2 && [state[@"LCDataUUID"] isEqual:first], @"Unexpected bindings after creation");
+    NSString *second = records[1][@"folderName"];
+    NSURL *firstFolder = [dataRoot URLByAppendingPathComponent:first];
+    NSDictionary *firstInfo = [NSDictionary dictionaryWithContentsOfURL:
+        [firstFolder URLByAppendingPathComponent:@"LCContainerInfo.plist"]];
+    NSDictionary *secondInfo = [NSDictionary dictionaryWithContentsOfURL:
+        [dataRoot URLByAppendingPathComponent:[second stringByAppendingPathComponent:@"LCContainerInfo.plist"]]];
+    Check([firstInfo[@"appIdentifier"] isEqual:@"test.reader"] && [firstInfo[@"name"] isEqual:@"First"] &&
+          [firstInfo[@"isolateAppGroup"] isEqual:@NO] && firstInfo[@"keychainGroupId"] != nil &&
+          secondInfo[@"keychainGroupId"] != nil && ![firstInfo[@"keychainGroupId"] isEqual:secondInfo[@"keychainGroupId"]],
+          @"Missing native container metadata or reused keychain group");
+    NSURL *sample = [firstFolder URLByAppendingPathComponent:@"sample.txt"];
+    Check([@"sample" writeToURL:sample atomically:YES encoding:NSUTF8StringEncoding error:NULL], @"Could not write sample data");
+    Check(ChangeContainers(@"unbindContainer", @"private", @"Container Test.app", @[first, second], first, home, group, YES),
+          @"Could not unbind the default container");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check([state[@"LCDataUUID"] isEqual:second] && [state[@"LCContainers"] count] == 1 &&
+          [NSFileManager.defaultManager fileExistsAtPath:sample.path],
+          @"Unbinding removed data or did not replace the default");
+    Check(ChangeContainers(@"unbindContainer", @"private", @"Container Test.app", @[second], second, home, group, YES),
+          @"Could not unbind the final container");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check(state[@"LCDataUUID"] == nil && [state[@"LCContainers"] count] == 0, @"Final unbind retained a stale default");
+    NSData *launch = [@"{\"scope\":\"private\",\"directory\":\"Container Test.app\",\"bundleIdentifier\":\"test.reader\"}"
+                      dataUsingEncoding:NSUTF8StringEncoding];
+    Check(LCMGuestSwitchURL(launch, home.path, group.path, @"livecontainer") != nil, @"First launch did not prepare a container");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check(state[@"LCDataUUID"] != nil && ![state[@"LCDataUUID"] isEqual:first] &&
+          ![state[@"LCDataUUID"] isEqual:second] && [state[@"LCContainers"] count] == 1,
+          @"First launch did not create and select a new native container");
+
+    MakeApp(sharedRoot, @"Shared Container Test", @{@"LCPatchRevision": @6});
+    Check(!ChangeContainers(@"createContainer", @"shared", @"Shared Container Test.app", @[], @"Secondary", home, group, NO) &&
+          ChangeContainers(@"createContainer", @"shared", @"Shared Container Test.app", @[], @"Shared", home, group, YES),
+          @"Wrong shared container permissions");
+    MakeApp(privateRoot, @"Active Container Test", @{@"LCPatchRevision": @6, @"LCDataUUID": @"in-use"});
+    Check(!ChangeContainers(@"unbindContainer", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
+                            home, group, YES), @"Running container was unbound");
 }
 
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
@@ -193,6 +259,7 @@ int main(int argc, char *argv[]) {
               ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"sandbox", @"daily",
                                home, group, YES), @"Could not restore fixture settings");
         Check([NSDictionary dictionaryWithContentsOfURL:settings][@"remark"] == nil, @"Empty remark did not clear the key");
+        TestContainerLifecycle(privateRoot, sharedRoot, home, group);
         TestWorkspace(defaults, home);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

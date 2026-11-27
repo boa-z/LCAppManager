@@ -8,9 +8,14 @@ struct AppDetailView: View {
     @State private var remark = ""
     @State private var isSaving = false
     @State private var saveFailed = false
+    @State private var showsNewContainer = false
 
     private var canEdit: Bool {
         !isDemo && HostActionClient().canEditSettings(for: app.id.scope)
+    }
+
+    private var canManageContainers: Bool {
+        !isDemo && HostActionClient().canManageContainers(for: app.id.scope)
     }
 
     var body: some View {
@@ -42,10 +47,21 @@ struct AppDetailView: View {
                     DetailField(label: "Requires JIT", value: app.needsJIT ? "Yes" : "No")
                 }
             }
-            if !app.containers.isEmpty {
+            if !app.containers.isEmpty || canManageContainers {
                 Section("Containers") {
                     ForEach(app.containers) { container in
-                        if container.id == app.defaultContainerID {
+                        if canManageContainers {
+                            NavigationLink {
+                                ContainerDetailView(app: app, container: container, reload: reload)
+                            } label: {
+                                if container.id == app.defaultContainerID {
+                                    Label(container.name, systemImage: "checkmark.circle")
+                                        .accessibilityValue("Default")
+                                } else {
+                                    Text(container.name)
+                                }
+                            }
+                        } else if container.id == app.defaultContainerID {
                             Label(container.name, systemImage: "checkmark.circle")
                                 .accessibilityValue("Default")
                         } else if canEdit {
@@ -60,6 +76,11 @@ struct AppDetailView: View {
                             Text(container.name)
                         }
                     }
+                    if canManageContainers && app.containers.count < 128 {
+                        Button("Create Data Container") {
+                            showsNewContainer = true
+                        }
+                    }
                 }
             }
         }
@@ -68,6 +89,9 @@ struct AppDetailView: View {
         .disabled(isSaving)
         .onAppear { remark = app.remark ?? "" }
         .onChange(of: app.remark) { updated in remark = updated ?? "" }
+        .sheet(isPresented: $showsNewContainer) {
+            NewContainerView(app: app, reload: reload)
+        }
         .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {

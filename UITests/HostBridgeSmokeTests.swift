@@ -2,6 +2,34 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testCreateAndUnbindDataContainer() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+
+        let target = app.staticTexts["Container Test"]
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        target.tap()
+        app.buttons["Create Data Container"].tap()
+        let name = app.textFields["container-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("UI Test Container")
+        app.buttons["Create"].tap()
+
+        let created = app.staticTexts["UI Test Container"]
+        XCTAssertTrue(created.waitForExistence(timeout: 5))
+        created.tap()
+        app.buttons["Unbind Container"].tap()
+        app.buttons["Unbind"].tap()
+        XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
+        XCTAssertFalse(created.exists)
+    }
+
+    @MainActor
     func testAppSettingsSaveToHostAndRefreshCatalog() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

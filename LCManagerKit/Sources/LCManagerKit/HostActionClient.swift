@@ -43,12 +43,26 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?[scope == .private ? "private" : "shared"] == true
     }
 
+    public func canManageContainers(for scope: LCAppID.Scope) -> Bool {
+        guard let capabilities = appSettings(["operation": "capabilities"]) else { return false }
+        return capabilities["containerLifecycle"] == true &&
+            capabilities[scope == .private ? "private" : "shared"] == true
+    }
+
     public func setRemark(_ remark: String, for app: LCManagedApp) -> Bool {
         updateAppSettings("setRemark", value: remark, expected: app.remark ?? "", app: app)
     }
 
     public func setDefaultContainer(_ container: LCAppContainer, for app: LCManagedApp) -> Bool {
         updateAppSettings("setDefaultContainer", value: container.id, expected: app.defaultContainerID ?? "", app: app)
+    }
+
+    public func createContainer(named name: String, for app: LCManagedApp) -> Bool {
+        changeContainers("createContainer", value: name, for: app)
+    }
+
+    public func unbindContainer(_ container: LCAppContainer, from app: LCManagedApp) -> Bool {
+        changeContainers("unbindContainer", value: container.id, for: app)
     }
 
     public func preferences() -> [String: Bool]? {
@@ -107,7 +121,15 @@ public struct HostActionClient: Sendable {
         ])?["success"] == true
     }
 
-    private func appSettings(_ fields: [String: String]) -> [String: Bool]? {
+    private func changeContainers(_ operation: String, value: String, for app: LCManagedApp) -> Bool {
+        appSettings([
+            "operation": operation, "value": value, "expectedContainers": app.containers.map(\.id),
+            "scope": app.id.scope == .private ? "private" : "shared",
+            "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
+        ])?["success"] == true
+    }
+
+    private func appSettings(_ fields: [String: Any]) -> [String: Bool]? {
         guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data, data.count <= 1024 else {
             return nil
         }

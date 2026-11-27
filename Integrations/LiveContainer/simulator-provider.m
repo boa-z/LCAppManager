@@ -79,6 +79,8 @@
     }
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMAppSettingsRequest(request, [root stringByAppendingPathComponent:@"Home"],
-                                [root stringByAppendingPathComponent:@"Group"], YES);
+                                [root stringByAppendingPathComponent:@"Group"], YES, ^BOOL(NSString *folder) {
+        return [folder isEqual:@"in-use"];
+    });
 }
 @end
