@@ -1,9 +1,11 @@
 public struct LCAppContainer: Decodable, Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
+    public let isExternal: Bool?
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, isExternal: Bool? = nil) {
         self.id = id
         self.name = name
+        self.isExternal = isExternal
     }
 }

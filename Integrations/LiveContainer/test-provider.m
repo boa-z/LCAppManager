@@ -129,14 +129,72 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(state[@"LCDataUUID"] != nil && ![state[@"LCDataUUID"] isEqual:first] &&
           ![state[@"LCDataUUID"] isEqual:second] && [state[@"LCContainers"] count] == 1,
           @"First launch did not create and select a new native container");
+    NSString *toDelete = state[@"LCDataUUID"];
+    Check(ChangeContainers(@"createContainer", @"private", target, @[toDelete], @"Replacement", home, group, YES),
+          @"Could not create a fallback container for deletion");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    NSString *fallback = state[@"LCContainers"][1][@"folderName"];
+    NSURL *deletionFolder = [dataRoot URLByAppendingPathComponent:toDelete];
+    NSURL *linkedSample = [deletionFolder URLByAppendingPathComponent:@"Linked Sample"];
+    Check([NSFileManager.defaultManager createSymbolicLinkAtURL:linkedSample withDestinationURL:sample error:NULL],
+          @"Could not create linked data fixture");
+    MakeApp(sharedRoot, @"Reserved For Deletion", @{@"LCPatchRevision": @6, @"LCDataUUID": toDelete.lowercaseString, @"isHidden": @YES});
+    Check(!ChangeContainers(@"deleteContainer", @"private", target, @[toDelete, fallback], toDelete, home, group, YES) &&
+          [NSFileManager.defaultManager fileExistsAtPath:deletionFolder.path], @"Container held by a hidden app was deleted");
+    Check([NSFileManager.defaultManager removeItemAtURL:[sharedRoot URLByAppendingPathComponent:@"Reserved For Deletion.app"]
+                                          error:NULL], @"Could not remove disposable reference");
+    if (geteuid() != 0) {
+        Check(chmod(dataRoot.fileSystemRepresentation, 0500) == 0, @"Could not restrict disposable data root");
+        BOOL moved = ChangeContainers(@"deleteContainer", @"private", target, @[toDelete, fallback], toDelete,
+                                      home, group, YES);
+        Check(chmod(dataRoot.fileSystemRepresentation, 0700) == 0, @"Could not restore disposable data root");
+        Check(!moved && [[NSDictionary dictionaryWithContentsOfURL:settings][@"LCDataUUID"] isEqual:toDelete] &&
+              [NSFileManager.defaultManager fileExistsAtPath:deletionFolder.path],
+              @"Failed staging move did not restore the binding and preserve data");
+    }
+    NSDictionary *deleted = ContainersRequest(@"deleteContainer", @"private", target, @[toDelete, fallback], toDelete,
+                                              home, group, YES);
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check([deleted[@"success"] boolValue] && ![deleted[@"cleanupPending"] boolValue] &&
+          [state[@"LCDataUUID"] isEqual:fallback] && [state[@"LCContainers"] count] == 1 &&
+          ![NSFileManager.defaultManager fileExistsAtPath:deletionFolder.path] &&
+          [NSFileManager.defaultManager fileExistsAtPath:sample.path],
+          @"Deletion did not remove exactly the target and update the default");
 
     MakeApp(sharedRoot, @"Shared Container Test", @{@"LCPatchRevision": @6});
     Check(!ChangeContainers(@"createContainer", @"shared", @"Shared Container Test.app", @[], @"Secondary", home, group, NO) &&
           ChangeContainers(@"createContainer", @"shared", @"Shared Container Test.app", @[], @"Shared", home, group, YES),
           @"Wrong shared container permissions");
+    NSURL *sharedSettings = [sharedRoot URLByAppendingPathComponent:@"Shared Container Test.app/LCAppInfo.plist"];
+    NSString *sharedDefault = [NSDictionary dictionaryWithContentsOfURL:sharedSettings][@"LCDataUUID"];
+    NSURL *sharedFolder = [group URLByAppendingPathComponent:
+        [@"LiveContainer/Data/Application/" stringByAppendingString:sharedDefault]];
+    Check(!ChangeContainers(@"deleteContainer", @"shared", @"Shared Container Test.app", @[sharedDefault], sharedDefault,
+                            home, group, NO) && [NSFileManager.defaultManager fileExistsAtPath:sharedFolder.path] &&
+          ChangeContainers(@"deleteContainer", @"shared", @"Shared Container Test.app", @[sharedDefault], sharedDefault,
+                           home, group, YES) && ![NSFileManager.defaultManager fileExistsAtPath:sharedFolder.path],
+          @"Shared deletion ignored the primary instance or selected the wrong root");
     MakeApp(privateRoot, @"Active Container Test", @{@"LCPatchRevision": @6, @"LCDataUUID": @"in-use"});
     Check(!ChangeContainers(@"unbindContainer", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
                             home, group, YES), @"Running container was unbound");
+    NSURL *running = [dataRoot URLByAppendingPathComponent:@"in-use"];
+    Check([NSFileManager.defaultManager createDirectoryAtURL:running withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [@{@"appIdentifier": @"test.reader"} writeToURL:[running URLByAppendingPathComponent:@"LCContainerInfo.plist"]
+                                                   error:NULL], @"Could not create active container fixture");
+    Check(!ChangeContainers(@"deleteContainer", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
+                            home, group, YES) && [NSFileManager.defaultManager fileExistsAtPath:running.path],
+          @"Running container was deleted");
+    MakeApp(privateRoot, @"External Container Test", @{
+        @"LCPatchRevision": @6, @"LCDataUUID": @"external",
+        @"LCContainers": @[@{@"folderName": @"external", @"name": @"External", @"bookmarkData": [NSData data]}]
+    });
+    NSURL *external = [dataRoot URLByAppendingPathComponent:@"external"];
+    Check([NSFileManager.defaultManager createDirectoryAtURL:external withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [@{@"appIdentifier": @"test.reader"} writeToURL:[external URLByAppendingPathComponent:@"LCContainerInfo.plist"]
+                                                   error:NULL], @"Could not create external container fixture");
+    Check(!ChangeContainers(@"deleteContainer", @"private", @"External Container Test.app", @[@"external"], @"external",
+                            home, group, YES) && [NSFileManager.defaultManager fileExistsAtPath:external.path],
+          @"An external binding selected a local directory for deletion");
 }
 
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
@@ -265,8 +323,9 @@ int main(int argc, char *argv[]) {
         NSString *catalogText = [[NSString alloc] initWithData:LCMVisibleAppCatalog(home.path, group.path)
                                                      encoding:NSUTF8StringEncoding];
         Check([catalogText containsString:@"\"defaultContainerID\":\"daily\""] &&
+              [catalogText containsString:@"\"isExternal\":true"] && [catalogText containsString:@"\"isExternal\":false"] &&
               ![catalogText containsString:@"bookmarkData"] && ![catalogText containsString:@"Invalid"],
-              @"Catalog omitted the default container or exposed private metadata");
+              @"Catalog lost the default or storage type, or exposed private metadata");
         Check(ChangeAppSetting(@"setRemark", @"private", @"Launch & Read.app", @"", @"Fixture note", home, group, YES),
               @"Remark was not saved");
         Check(!ChangeAppSetting(@"setRemark", @"private", @"Launch & Read.app", @"", @"Stale note", home, group, YES) &&

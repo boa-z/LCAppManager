@@ -8,6 +8,8 @@ struct ContainerDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var confirmingUnbind = false
+    @State private var confirmingDelete = false
+    @State private var cleanupPending = false
     @State private var failed = false
 
     var body: some View {
@@ -23,6 +25,9 @@ struct ContainerDetailView: View {
             }
             Section {
                 Button("Unbind Container", role: .destructive) { confirmingUnbind = true }
+                if container.isExternal != true && HostActionClient().canDeleteLocalContainers {
+                    Button("Remove Container", role: .destructive) { confirmingDelete = true }
+                }
             }
         }
         .navigationTitle(container.name)
@@ -33,10 +38,21 @@ struct ContainerDetailView: View {
         } message: {
             Text("The data folder stays on this LiveContainer installation.")
         }
+        .alert("Remove Container?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the local data folder for \(container.name).")
+        }
+        .alert("Container Cleanup Incomplete", isPresented: $cleanupPending) {
+            Button("OK", action: closeAndReload)
+        } message: {
+            Text("The app binding was removed. Some data may still remain in Host storage.")
+        }
         .alert("Couldn’t Update Container", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check whether the container is in use or the app settings changed.")
+            Text("LiveContainer couldn’t verify that the container is available for this change.")
         }
     }
 
@@ -46,6 +62,31 @@ struct ContainerDetailView: View {
 
     private func unbind() {
         update { [app, container] in HostActionClient().unbindContainer(container, from: app) }
+    }
+
+    private func delete() {
+        saving = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { [app, container] in
+                HostActionClient().deleteContainer(container, from: app)
+            }.value
+            switch result {
+            case .deleted:
+                dismiss()
+                await reload()
+            case .cleanupPending:
+                cleanupPending = true
+            case .refused:
+                await reload()
+                failed = true
+            }
+            saving = false
+        }
+    }
+
+    private func closeAndReload() {
+        dismiss()
+        Task { await reload() }
     }
 
     private func update(_ operation: @escaping @Sendable () -> Bool) {

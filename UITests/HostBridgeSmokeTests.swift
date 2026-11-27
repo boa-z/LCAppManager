@@ -2,7 +2,7 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
-    func testCreateUnbindAndRebindDataContainer() throws {
+    func testCreateUnbindRebindAndRemoveDataContainer() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
         let app = XCUIApplication()
@@ -34,6 +34,17 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
         XCTAssertTrue(created.exists)
+
+        created.tap()
+        app.buttons["Remove Container"].tap()
+        let confirmation = app.alerts["Remove Container?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Remove Container"].exists)
+        app.buttons["Remove Container"].tap()
+        confirmation.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
+        XCTAssertFalse(created.exists)
     }
 
     @MainActor

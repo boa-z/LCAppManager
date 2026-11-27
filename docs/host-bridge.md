@@ -49,6 +49,8 @@ The same bridge can create and unbind local data containers. It places a UUID di
 
 The private-app picker returns only unused local containers with native metadata for the target app’s original Bundle ID and a compatible Keychain group. The Host checks binding references across private and shared apps, including hidden apps, and omits occupied containers without exposing who holds them. Binding rechecks the chosen folders, occupied groups, and expected app bindings, then commits the complete selection in one native app plist write. Existing container metadata and files are kept. Cross-app reassignment and adoption of folders without native owner and group metadata still require the stock UI.
 
+**Remove Container** requires confirmation and handles local containers whose native metadata names the selected app as the owner. The Host checks occupancy, storage scope, and all other app references before clearing the binding and updating the default. It moves the data directory to a private staging name and removes it with the same Foundation file manager operation used by the stock UI. A failed staging move attempts to restore the binding while the data remains intact. An interruption just before staging can leave an intact unbound directory. A subsequent cleanup failure is reported separately and a staged directory is excluded from rebinding. External storage and removal of data or Keychain entries independently are separate features.
+
 Prepare an isolated source copy with the pinned `litehook` object and the upstream build's `Dependencies/OpenSSL.xcframework` already available in the reference checkout:
 
 ```sh

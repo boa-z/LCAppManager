@@ -81,6 +81,18 @@ public struct HostActionClient: Sendable {
         changeContainers("unbindContainer", value: container.id, for: app)
     }
 
+    public var canDeleteLocalContainers: Bool {
+        appSettings(["operation": "capabilities"])?["deleteLocalContainer"] == true
+    }
+
+    public func deleteContainer(_ container: LCAppContainer, from app: LCManagedApp) -> HostContainerDeletion {
+        let fields = containerRequest("deleteContainer", value: container.id, for: app)
+        guard container.isExternal != true, let result = appSettings(fields), result["success"] == true else {
+            return .refused
+        }
+        return result["cleanupPending"] == true ? .cleanupPending : .deleted
+    }
+
     public func preferences() -> [String: Bool]? {
         workspace(["operation": "preferences"], as: [String: Bool].self)
     }
