@@ -390,6 +390,34 @@ int main(int argc, char *argv[]) {
         Check(!LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Unconsumed request overwritten");
         [defaults setObject:@{@"issuedAt": [NSDate dateWithTimeIntervalSinceNow:-601]} forKey:@"LCManagerPendingRequestV1"];
         Check(LCMQueueManagerRequest(defaults, install, home.path, group.path), @"Expired slot did not accept a new request");
+        [defaults removeObjectForKey:LCMPendingRequestKey];
+        NSURL *archive = [base URLByAppendingPathComponent:@"Sample.tipa"];
+        NSURL *invalidArchive = [base URLByAppendingPathComponent:@"Bad.ipa"];
+        const char archiveBytes[] = {'P', 'K', 3, 4, 5, 6};
+        NSData *contents = [NSData dataWithBytes:archiveBytes length:sizeof(archiveBytes)];
+        Check([contents writeToURL:archive atomically:YES] &&
+              [[@"Invalid" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:invalidArchive atomically:YES],
+              @"Could not create archive fixtures");
+        NSDictionary *local = @{@"path": archive.path, @"name": archive.lastPathComponent};
+        NSURL *alias = [base URLByAppendingPathComponent:@"Alias.tipa"];
+        Check([NSFileManager.defaultManager createSymbolicLinkAtURL:alias withDestinationURL:archive error:NULL],
+              @"Could not create archive symlink fixture");
+        Check(!LCMStageManagerInstall(defaults, @{@"path": invalidArchive.path, @"name": @"Bad.ipa"}, home.path) &&
+              !LCMStageManagerInstall(defaults, @{@"path": alias.path, @"name": @"Alias.tipa"}, home.path) &&
+              !LCMStageManagerInstall(defaults, @{@"path": archive.path, @"name": @"../Sample.tipa"}, home.path),
+              @"Invalid source or name was staged");
+        Check(LCMStageManagerInstall(defaults, local, home.path), @"Local archive was not staged");
+        NSMutableDictionary *localPending = [[defaults dictionaryForKey:LCMPendingRequestKey] mutableCopy];
+        NSString *stagedName = LCMStagedInstallName(localPending[@"id"]);
+        NSURL *staged = [[home URLByAppendingPathComponent:@"Documents/Inbox"] URLByAppendingPathComponent:stagedName];
+        Check([localPending[@"kind"] isEqual:@"installLocal"] && [localPending[@"name"] isEqual:@"Sample.tipa"] &&
+              !localPending[@"path"] && [[NSData dataWithContentsOfURL:staged] isEqual:contents] &&
+              [[NSData dataWithContentsOfURL:archive] isEqual:contents], @"The pending archive was changed or misidentified");
+        Check(!LCMStageManagerInstall(defaults, local, home.path), @"A live request was overwritten");
+        localPending[@"issuedAt"] = [NSDate dateWithTimeIntervalSinceNow:-601];
+        [defaults setObject:localPending forKey:LCMPendingRequestKey];
+        Check(LCMQueueManagerRequest(defaults, install, home.path, group.path) &&
+              ![NSFileManager.defaultManager fileExistsAtPath:staged.path], @"Expired staged archive was retained");
         Check(LCMGuestSwitchURL(visible, home.path, group.path, @"livecontainer2") == nil,
               @"An ambiguous shared folder name was routed");
         Check(LCMGuestSwitchURL(locked, home.path, group.path, @"livecontainer2") == nil,

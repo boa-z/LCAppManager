@@ -159,6 +159,33 @@ public struct HostActionClient: Sendable {
         return request(["kind": "install", "url": url.absoluteString], using: "lcQueueManagerRequestV1:")
     }
 
+    public var canInstallLocalArchive: Bool {
+        request(["operation": "capabilities"], using: "lcManagerLocalInstallV1:")
+    }
+
+    public func requestLocalInstall(from url: URL) -> Bool {
+        #if os(iOS)
+        guard url.isFileURL, ["ipa", "tipa"].contains(url.pathExtension.lowercased()) else { return false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var accepted = false
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { coordinatedURL in
+            accepted = request([
+                "operation": "stage", "path": coordinatedURL.path, "name": url.lastPathComponent
+            ], using: "lcManagerLocalInstallV1:")
+        }
+        return error == nil && accepted
+        #else
+        return false
+        #endif
+    }
+
+    @MainActor
+    public func openHostForLocalInstall() -> Bool {
+        request(["operation": "open"], using: "lcManagerLocalInstallV1:")
+    }
+
     private func request(_ fields: [String: String], using name: String) -> Bool {
         (invoke(fields, using: name) as? NSNumber)?.boolValue == true
     }

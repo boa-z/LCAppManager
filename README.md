@@ -4,6 +4,8 @@ Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-
 
 Tap **Run** on an app card in classic mode to switch Guests from LCAppManager. LiveContainer handles its normal switch confirmation and the **Switch App Without Asking** preference. The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
 
+On the primary classic-mode Host, choose **Add → Install IPA File** to select an `.ipa` or `.tipa` from Files. **Open LiveContainer** requests the native launcher transition. Review the archive there to start LiveContainer’s installer, which handles duplicate copies and signing. The original file stays in Files.
+
 On a compatible primary Host, **Tweaks** browses folders and lets you create, rename, enable, or disable entries. **Settings** writes the Host’s shortcut framing, Guest switch confirmation, and webpage confirmation preferences. Host diagnostics and the sample-data mode remain accessible from Settings. See [the interface coverage table](docs/architecture.md#livecontainer-interface-coverage) for remaining gaps.
 
 ## Software sources

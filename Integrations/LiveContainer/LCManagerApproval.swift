@@ -19,18 +19,32 @@ struct LCManagerApproval: ViewModifier {
                         approve(pending)
                     }
                     .buttonStyle(.borderedProminent)
-                    Button("Cancel", role: .cancel) { request = nil }
+                    Button("Cancel", role: .cancel) {
+                        pending.discardStagedArchive()
+                        request = nil
+                    }
                 }
                 .padding()
+                .interactiveDismissDisabled(pending.hasStagedArchive)
             }
     }
 
     private func approve(_ pending: PendingRequest) {
         guard pending.isCurrent else {
+            pending.discardStagedArchive()
             showError("The LCAppManager request expired.")
             return
         }
         switch pending.action {
+        case .installLocal(let archive, _):
+            guard model.multiLCStatus != 2,
+                  let values = try? archive.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink == false else {
+                pending.discardStagedArchive()
+                showError("The staged IPA is unavailable in the primary LiveContainer instance.")
+                return
+            }
+            dispatch(archive)
         case .install(let url):
             guard model.multiLCStatus != 2 else {
                 showError("Open the primary LiveContainer instance to install apps.")
@@ -68,6 +82,7 @@ struct LCManagerApproval: ViewModifier {
     private struct PendingRequest: Identifiable {
         enum Action {
             case install(URL)
+            case installLocal(URL, String)
             case launch(name: String, directory: String, identifier: String, shared: Bool)
         }
 
@@ -77,19 +92,32 @@ struct LCManagerApproval: ViewModifier {
 
         var isCurrent: Bool { (0..<600).contains(Date.now.timeIntervalSince(issuedAt)) }
 
+        var hasStagedArchive: Bool {
+            if case .installLocal = action { return true }
+            return false
+        }
+
         var title: String {
             switch action {
-            case .install: "Install request from LCAppManager"
+            case .install, .installLocal: "Install request from LCAppManager"
             case .launch: "Launch request from LCAppManager"
             }
         }
 
         var summary: String {
             switch action {
+            case .installLocal(_, let name):
+                name
             case .install(let url):
                 url.host ?? url.absoluteString
             case .launch(let name, _, _, let shared):
                 "\(name) · \(shared ? "Shared" : "Private")"
+            }
+        }
+
+        func discardStagedArchive() {
+            if case .installLocal(let archive, _) = action {
+                try? FileManager.default.removeItem(at: archive)
             }
         }
 
@@ -101,6 +129,15 @@ struct LCManagerApproval: ViewModifier {
             guard let issuedAt = data["issuedAt"] as? Date else { return nil }
             let action: Action
             switch data["kind"] as? String {
+            case "installLocal":
+                guard let identifier = data["id"] as? String, let uuid = UUID(uuidString: identifier),
+                      let name = data["name"] as? String,
+                      let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                    return nil
+                }
+                let archive = documents.appendingPathComponent("Inbox", isDirectory: true)
+                    .appendingPathComponent("LCManager-\(uuid.uuidString).ipa")
+                action = .installLocal(archive, name)
             case "install":
                 guard let address = data["url"] as? String,
                       let parts = URLComponents(string: address),
@@ -116,7 +153,11 @@ struct LCManagerApproval: ViewModifier {
                 return nil
             }
             let pending = Self(action: action, issuedAt: issuedAt)
-            return pending.isCurrent ? pending : nil
+            guard pending.isCurrent else {
+                pending.discardStagedArchive()
+                return nil
+            }
+            return pending
         }
     }
 }

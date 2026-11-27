@@ -1,6 +1,7 @@
 import LCManagerKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct AppsView: View {
     let repository: AppRepository
@@ -10,6 +11,11 @@ struct AppsView: View {
     @State private var isRefreshing = false
     @State private var showsHost = false
     @State private var showsInstall = false
+    @State private var showsFilePicker = false
+    @State private var isStagingInstall = false
+    @State private var localInstallReady = false
+    @State private var localInstallFailed = false
+    @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var chosenContainers: [LCAppID: String] = [:]
@@ -72,12 +78,22 @@ struct AppsView: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 if snapshot?.host.connection == .connected && HostActionClient().isAvailable {
                     Menu {
+                        if HostActionClient().canInstallLocalArchive {
+                            Button { showsFilePicker = true } label: {
+                                Label("Install IPA File", systemImage: "doc.badge.plus")
+                            }
+                        }
                         Button { showsInstall = true } label: {
                             Label("Install from URL", systemImage: "link.badge.plus")
                         }
                     } label: {
-                        Label("Add", systemImage: "plus")
+                        if isStagingInstall {
+                            ProgressView()
+                        } else {
+                            Label("Add", systemImage: "plus")
+                        }
                     }
+                    .disabled(isStagingInstall)
                 }
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -127,6 +143,40 @@ struct AppsView: View {
         .sheet(isPresented: $showsInstall) {
             InstallURLView()
         }
+        .fileImporter(isPresented: $showsFilePicker, allowedContentTypes: Self.installArchiveTypes) { result in
+            switch result {
+            case .success(let url):
+                isStagingInstall = true
+                Task {
+                    let accepted = await Task.detached(priority: .userInitiated) {
+                        HostActionClient().requestLocalInstall(from: url)
+                    }.value
+                    isStagingInstall = false
+                    localInstallReady = accepted
+                    localInstallFailed = !accepted
+                }
+            case .failure:
+                localInstallFailed = true
+            }
+        }
+        .alert("IPA Ready for Review", isPresented: $localInstallReady) {
+            Button("Open LiveContainer") {
+                localInstallHandoffFailed = !HostActionClient().openHostForLocalInstall()
+            }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("Review this installation in LiveContainer within 10 minutes.")
+        }
+        .alert("Couldn’t Open LiveContainer", isPresented: $localInstallHandoffFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The Host did not accept the transition. Reopen LiveContainer to review the request.")
+        }
+        .alert("Couldn’t Prepare IPA", isPresented: $localInstallFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that the archive is accessible and that LiveContainer has no pending request.")
+        }
         .sheet(isPresented: $showsCustomSort) {
             CustomAppSortView(apps: sortMode.sort(snapshot?.apps ?? [], customOrder: customOrder)) { apps in
                 if let data = try? JSONEncoder().encode(apps.map(AppSortOrder.customIdentifier(for:))) {
@@ -135,6 +185,8 @@ struct AppsView: View {
             }
         }
     }
+
+    private static let installArchiveTypes = ["ipa", "tipa"].compactMap { UTType(filenameExtension: $0) }
 
     @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {

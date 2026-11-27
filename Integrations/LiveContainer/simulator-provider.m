@@ -5,6 +5,7 @@
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
++ (NSNumber *)lcManagerLocalInstallV1:(NSData *)request;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 + (NSData *)lcManagerAppIconV1:(NSData *)request;
@@ -49,6 +50,24 @@
                  [container.value isEqual:[NSString stringWithUTF8String:expected]]);
     }
     return @(route != nil);
+}
+
++ (NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (!path || ![request isKindOfClass:NSDictionary.class]) {
+        return @NO;
+    }
+    if ([request[@"operation"] isEqual:@"capabilities"]) {
+        return @YES;
+    }
+    if ([request[@"operation"] isEqual:@"stage"]) {
+        NSString *root = [NSString stringWithUTF8String:path];
+        NSString *suite = [@"LCM.LocalInstall." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
+        return @(LCMStageManagerInstall([[NSUserDefaults alloc] initWithSuiteName:suite], request,
+                                        [root stringByAppendingPathComponent:@"Home"]));
+    }
+    return @NO;
 }
 
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request {

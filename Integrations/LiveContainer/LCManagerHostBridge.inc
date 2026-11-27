@@ -988,6 +988,136 @@ static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *host
     return nil;
 }
 
+static NSString *const LCMPendingRequestKey = @"LCManagerPendingRequestV1";
+
+static BOOL LCMPendingRequestIsCurrent(NSDictionary *pending) {
+    id issuedAt = pending[@"issuedAt"];
+    NSTimeInterval age = [issuedAt isKindOfClass:NSDate.class] ? -[issuedAt timeIntervalSinceNow] : -1;
+    return age >= 0 && age < 600;
+}
+
+static int LCMOpenInstallInbox(NSString *hostHome, BOOL create) {
+    if (![hostHome isAbsolutePath]) {
+        return -1;
+    }
+    NSURL *home = [[NSURL fileURLWithPath:hostHome isDirectory:YES] URLByResolvingSymlinksInPath];
+    int root = open(home.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root < 0) {
+        return -1;
+    }
+    int documents = openat(root, "Documents", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    close(root);
+    if (documents < 0) {
+        return -1;
+    }
+    if (create && mkdirat(documents, "Inbox", 0700) != 0 && errno != EEXIST) {
+        close(documents);
+        return -1;
+    }
+    int inbox = openat(documents, "Inbox", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    close(documents);
+    return inbox;
+}
+
+static NSString *LCMStagedInstallName(id identifier) {
+    NSString *value = LCMString(identifier);
+    NSUUID *uuid = value ? [[NSUUID alloc] initWithUUIDString:value] : nil;
+    return uuid ? [NSString stringWithFormat:@"LCManager-%@.ipa", uuid.UUIDString] : nil;
+}
+
+static void LCMDiscardExpiredInstall(NSDictionary *pending, NSString *hostHome) {
+    if (![pending[@"kind"] isEqual:@"installLocal"]) {
+        return;
+    }
+    NSString *name = LCMStagedInstallName(pending[@"id"]);
+    int inbox = name ? LCMOpenInstallInbox(hostHome, NO) : -1;
+    if (inbox >= 0) {
+        unlinkat(inbox, name.fileSystemRepresentation, 0);
+        close(inbox);
+    }
+}
+
+static BOOL LCMCopyInstallArchive(int input, int output, off_t size) {
+    char buffer[65536];
+    off_t remaining = size;
+    while (remaining > 0) {
+        ssize_t count = read(input, buffer, (size_t)MIN(remaining, (off_t)sizeof(buffer)));
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            return NO;
+        }
+        for (ssize_t offset = 0; offset < count;) {
+            ssize_t written = write(output, buffer + offset, (size_t)(count - offset));
+            if (written < 0 && errno == EINTR) {
+                continue;
+            }
+            if (written <= 0) {
+                return NO;
+            }
+            offset += written;
+        }
+        remaining -= count;
+    }
+    struct stat attributes;
+    return fstat(input, &attributes) == 0 && attributes.st_size == size && fsync(output) == 0;
+}
+
+static BOOL LCMStageManagerInstall(NSUserDefaults *defaults, NSDictionary *request, NSString *hostHome) {
+    NSString *path = LCMString(request[@"path"]);
+    NSString *displayName = LCMContainerFolder(request[@"name"]);
+    NSSet *extensions = [NSSet setWithArray:@[@"ipa", @"tipa"]];
+    if (!defaults || !path.isAbsolutePath ||
+        ![extensions containsObject:path.pathExtension.lowercaseString ?: @""] ||
+        ![extensions containsObject:displayName.pathExtension.lowercaseString ?: @""]) {
+        return NO;
+    }
+    @synchronized (defaults) {
+        NSDictionary *pending = [defaults dictionaryForKey:LCMPendingRequestKey];
+        if (LCMPendingRequestIsCurrent(pending)) {
+            return NO;
+        }
+        int input = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (input < 0) {
+            return NO;
+        }
+        struct stat attributes;
+        const char zipHeader[] = {'P', 'K', 3, 4};
+        char header[sizeof(zipHeader)];
+        BOOL valid = fstat(input, &attributes) == 0 && S_ISREG(attributes.st_mode) &&
+            attributes.st_size > (off_t)sizeof(zipHeader) &&
+            pread(input, header, sizeof(header), 0) == sizeof(header) &&
+            memcmp(header, zipHeader, sizeof(header)) == 0;
+        int inbox = valid ? LCMOpenInstallInbox(hostHome, YES) : -1;
+        if (inbox < 0) {
+            close(input);
+            return NO;
+        }
+        NSString *identifier = NSUUID.UUID.UUIDString;
+        NSString *name = LCMStagedInstallName(identifier);
+        int output = openat(inbox, name.fileSystemRepresentation,
+                            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        BOOL staged = NO;
+        if (output >= 0) {
+            staged = LCMCopyInstallArchive(input, output, attributes.st_size);
+            BOOL closed = close(output) == 0;
+            staged = staged && closed;
+            if (!staged) {
+                unlinkat(inbox, name.fileSystemRepresentation, 0);
+            }
+        }
+        close(inbox);
+        close(input);
+        if (staged) {
+            LCMDiscardExpiredInstall(pending, hostHome);
+            [defaults setObject:@{@"kind": @"installLocal", @"id": identifier, @"name": displayName,
+                                  @"issuedAt": NSDate.date} forKey:LCMPendingRequestKey];
+        }
+        return staged;
+    }
+}
+
 static BOOL LCMQueueManagerRequest(NSUserDefaults *defaults, NSData *data, NSString *hostHome, NSString *hostGroup) {
     if (!defaults || ![data isKindOfClass:NSData.class] || data.length > 8192) {
         return NO;
@@ -1025,14 +1155,13 @@ static BOOL LCMQueueManagerRequest(NSUserDefaults *defaults, NSData *data, NSStr
         return NO;
     }
     @synchronized (defaults) {
-        NSString *key = @"LCManagerPendingRequestV1";
-        id issuedAt = [defaults dictionaryForKey:key][@"issuedAt"];
-        NSTimeInterval age = [issuedAt isKindOfClass:NSDate.class] ? -[issuedAt timeIntervalSinceNow] : -1;
-        if (age >= 0 && age < 600) {
+        NSDictionary *previous = [defaults dictionaryForKey:LCMPendingRequestKey];
+        if (LCMPendingRequestIsCurrent(previous)) {
             return NO;
         }
+        LCMDiscardExpiredInstall(previous, hostHome);
         pending[@"issuedAt"] = NSDate.date;
-        [defaults setObject:pending forKey:key];
+        [defaults setObject:pending forKey:LCMPendingRequestKey];
     }
     return YES;
 }

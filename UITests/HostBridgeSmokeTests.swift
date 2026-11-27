@@ -2,6 +2,28 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testPrimaryHostExposesIPAFilePicker() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+
+        let add = app.navigationBars["My Apps"].buttons["Add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let install = app.buttons["Install IPA File"]
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        install.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts["IPA Ready for Review"].exists)
+    }
+
+    @MainActor
     func testCreateUnbindRebindAndRemoveDataContainer() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
