@@ -54,6 +54,15 @@ struct AppDetailView: View {
                     DetailField(label: "Requires JIT", value: app.needsJIT ? "Yes" : "No")
                 }
             }
+            if !isDemo && HostActionClient().canReadLaunchPreferences {
+                Section {
+                    NavigationLink {
+                        AppLaunchSettingsView(app: app, canEdit: canEdit)
+                    } label: {
+                        Text("Launch Settings")
+                    }
+                }
+            }
             if !app.containers.isEmpty || canManageContainers {
                 Section("Containers") {
                     ForEach(app.containers) { container in

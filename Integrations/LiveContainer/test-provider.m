@@ -1,5 +1,6 @@
 #include "LCManagerHostBridge.inc"
 #include "LCManagerHomeScreen.inc"
+#include "LCManagerLaunchPreferences.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
 #include <stdlib.h>
@@ -21,6 +22,44 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static void TestLaunchPreferences(NSURL *home, NSURL *group) {
+    NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer/Applications"];
+    NSDictionary *metadata = @{@"LCPatchRevision": @7, @"remark": @"Keep this"};
+    MakeApp(privateRoot, @"Launch Policy", metadata);
+    MakeApp(sharedRoot, @"Launch Policy", metadata);
+    MakeApp(privateRoot, @"Hidden Policy", @{@"LCPatchRevision": @7, @"isHidden": @YES});
+    MakeApp(privateRoot, @"32-bit Policy", @{@"LCPatchRevision": @7, @"is32bit": @YES});
+    NSDictionary *baseline = @{@"orientation": @0, @"multitask": @0, @"helperProcesses": @NO};
+    NSDictionary *edited = @{@"orientation": @1, @"multitask": @1, @"helperProcesses": @YES};
+    NSDictionary *(^request)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *overrides, BOOL primary) {
+        NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Launch Policy.app",
+                                        @"bundleIdentifier": @"test.reader", @"operation": @"read"} mutableCopy];
+        [fields addEntriesFromDictionary:overrides];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        NSData *response = LCMLaunchPreferencesRequest(data, home.path, group.path, primary);
+        return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+    };
+    NSDictionary *save = @{@"operation": @"save", @"preferences": edited, @"expected": baseline};
+    NSDictionary *initial = request(@{}, YES);
+    Check([initial isEqual:baseline] && LCMIsBoolean(initial[@"helperProcesses"]) &&
+          [request(@{@"scope": @"shared"}, NO) isEqual:baseline], @"Missing launch settings have incorrect defaults");
+    Check([request(save, YES) isEqual:edited] && [request(@{}, YES) isEqual:edited] && !request(save, YES),
+          @"Launch preferences were not applied or a stale edit was accepted");
+    NSURL *plist = [privateRoot URLByAppendingPathComponent:@"Launch Policy.app/LCAppInfo.plist"];
+    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:plist];
+    Check([saved[@"LCOrientationLock"] isEqual:@1] && [saved[@"MultitaskSpecified"] isEqual:@1] &&
+          [saved[@"helperProcessesSupport"] isEqual:@YES] && [saved[@"remark"] isEqual:metadata[@"remark"]],
+          @"Launch preferences did not preserve the native metadata");
+    Check(!request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"scope": @"shared"}, NO) &&
+          !request(@{@"operation": @"save", @"preferences": edited, @"expected": baseline, @"directory": @"32-bit Policy.app"}, YES) &&
+          !request(@{@"operation": @"save", @"preferences": @{@"orientation": @YES, @"multitask": @1, @"helperProcesses": @YES},
+                     @"expected": edited}, YES) &&
+          !request(@{@"directory": @"Hidden Policy.app"}, YES) &&
+          !request(@{@"bundleIdentifier": @"wrong.app"}, YES),
+          @"Invalid launch setting writes or protected reads were accepted");
 }
 
 static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSURL *active) {
@@ -506,6 +545,7 @@ int main(int argc, char *argv[]) {
               @"Wrong scopes exported");
         Check(LCMVisibleAppCatalog([base.path stringByAppendingString:@"/missing"], group.path) == nil,
               @"Missing private root advertised a catalog");
+        TestLaunchPreferences(home, group);
         NSData *icon = [[NSData alloc] initWithBase64EncodedString:
             @"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=" options:0];
         NSURL *visibleIcon = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppIconLight.png"];

@@ -1,0 +1,85 @@
+import LCManagerKit
+import SwiftUI
+import UIKit
+
+struct AppLaunchSettingsView: View {
+    let app: LCManagedApp
+    let canEdit: Bool
+    @State private var saved: HostLaunchPreferences?
+    @State private var draft: HostLaunchPreferences?
+    @State private var busy = true
+    @State private var saveFailed = false
+
+    var body: some View {
+        Form {
+            if let preferences = Binding($draft) {
+                Section {
+                    Toggle("Allow Helper Processes", isOn: preferences.helperProcesses)
+                        .disabled(app.is32Bit)
+                    if UIDevice.current.userInterfaceIdiom == .phone {
+                        Picker("Orientation Lock", selection: preferences.orientation) {
+                            Text("Disabled").tag(HostLaunchPreferences.Orientation.disabled)
+                            Text("Landscape").tag(HostLaunchPreferences.Orientation.landscape)
+                            Text("Portrait").tag(HostLaunchPreferences.Orientation.portrait)
+                        }
+                    }
+                }
+                .disabled(!canEdit || busy)
+                if #available(iOS 16, *) {
+                    Section {
+                        Picker("Multitask", selection: preferences.multitask) {
+                            Text("Default").tag(HostLaunchPreferences.Multitask.automatic)
+                            Text("Yes").tag(HostLaunchPreferences.Multitask.enabled)
+                            Text("No").tag(HostLaunchPreferences.Multitask.disabled)
+                        }
+                        .disabled(!canEdit || busy)
+                    } footer: {
+                        Text("LiveContainer uses this choice to select the launch mode in its launcher.")
+                    }
+                }
+                if canEdit {
+                    Button("Save Launch Settings", action: save)
+                        .disabled(busy || draft == saved)
+                }
+            } else if busy {
+                ProgressView()
+            } else {
+                Text("Launch settings are unavailable for this app.")
+            }
+        }
+        .navigationTitle("Launch Settings")
+        .task { await load() }
+        .alert("Couldn’t Save Launch Settings", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer declined the change. Review the current settings and try again.")
+        }
+    }
+
+    private func load() async {
+        let app = app
+        let preferences = await Task.detached { HostActionClient().launchPreferences(for: app) }.value
+        saved = preferences
+        draft = preferences
+        busy = false
+    }
+
+    private func save() {
+        guard let draft, let saved else { return }
+        busy = true
+        let app = app
+        Task {
+            let result = await Task.detached {
+                HostActionClient().saveLaunchPreferences(draft, expected: saved, for: app)
+            }.value
+            if let result {
+                self.saved = result
+                self.draft = result
+                busy = false
+            } else {
+                await load()
+                saveFailed = true
+            }
+        }
+    }
+}

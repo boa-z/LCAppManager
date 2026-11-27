@@ -111,6 +111,36 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?[scope == .private ? "private" : "shared"] == true
     }
 
+    public var canReadLaunchPreferences: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerLaunchPreferencesV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    public func launchPreferences(for app: LCManagedApp) -> HostLaunchPreferences? {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = "read"
+        return readLaunchPreferences(fields)
+    }
+
+    public func saveLaunchPreferences(_ preferences: HostLaunchPreferences, expected: HostLaunchPreferences,
+                                      for app: LCManagedApp) -> HostLaunchPreferences? {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = "save"
+        fields["preferences"] = preferences.bridgeValues
+        fields["expected"] = expected.bridgeValues
+        return readLaunchPreferences(fields)
+    }
+
+    private func readLaunchPreferences(_ fields: [String: Any]) -> HostLaunchPreferences? {
+        guard let data = invoke(fields, using: "lcManagerLaunchPreferencesV1:") as? Data, data.count <= 1024 else {
+            return nil
+        }
+        return try? JSONDecoder().decode(HostLaunchPreferences.self, from: data)
+    }
+
     public func canManageContainers(for scope: LCAppID.Scope) -> Bool {
         guard let capabilities = appSettings(["operation": "capabilities"]) else { return false }
         return capabilities["containerLifecycle"] == true &&

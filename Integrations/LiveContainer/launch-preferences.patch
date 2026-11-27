@@ -1,0 +1,29 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index a143e0a..b264e71 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -20,6 +20,7 @@
+ 
+ #include "LCManagerHostBridge.inc"
+ #include "LCManagerHomeScreen.inc"
++#include "LCManagerLaunchPreferences.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
+ static NSString *lcmHostHome;
+@@ -122,6 +123,16 @@ +(NSData *)lcManagerAppSettingsV1:(NSData *)request {
+     });
+ }
+ 
+++(NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    @synchronized (lcUserDefaults) {
++        return lcmActiveInstallID ? nil : LCMLaunchPreferencesRequest(
++            request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
++    }
++}
++
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;

@@ -34,6 +34,8 @@ LCAppManager owns its SwiftUI screens. Host operations use explicit, versioned s
 
 The `lcManagerWorkspaceV1:` bridge accepts a bounded JSON request. It maps three preference names to their fixed Host defaults keys and scopes tweak operations to the primary Host’s `Documents/Tweaks` tree. Paths consist of relative components, symlinks are excluded from navigation, and rename and enable operations cannot overwrite an existing entry. The Host returns only the decoded settings or relative item metadata needed for rendering.
 
+The app detail screen edits the native orientation lock, helper-process option and multitask override through a separate launch-settings bridge. The multitask override is shared with the stock launcher. The Guest’s Run action still uses the classic switching route.
+
 App sorting preserves catalog order in Default mode and sorts the Host’s App Info dates newest first when available. The Manager saves its selected mode and manual order in its own preferences. Manual order keys distinguish storage scope, directory and bundle identifier. New apps follow the ranked entries in alphabetical order.
 
 `IPAInstallRequest` resolves direct archive addresses and manifest links. `IPAArchiveDownload` checks HTTPS across redirects, caps manifest bodies at 1 MB, and downloads archives to disk. The URL form owns cancellation and progress. On completion, Apps stages the file through the same Host path used after the Files picker dismisses. The Manager removes its temporary copy after staging, and the Host manages the copy in its Inbox.
