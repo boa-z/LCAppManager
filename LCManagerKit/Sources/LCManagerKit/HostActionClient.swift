@@ -23,6 +23,14 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public var canCopyLaunchURL: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerCopyLaunchURLV1:") != nil
+        #else
+        false
+        #endif
+    }
+
     public var canManageTweaks: Bool? {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
     }
@@ -146,12 +154,20 @@ public struct HostActionClient: Sendable {
 
     @MainActor
     public func switchGuest(to app: LCManagedApp, container: LCAppContainer? = nil) -> Bool {
+        request(launchFields(for: app, container: container), using: "lcSwitchManagerGuestV1:")
+    }
+
+    public func launchURL(for app: LCManagedApp, container: LCAppContainer? = nil) -> URL? {
+        invoke(launchFields(for: app, container: container), using: "lcManagerCopyLaunchURLV1:") as? URL
+    }
+
+    private func launchFields(for app: LCManagedApp, container: LCAppContainer?) -> [String: String] {
         var fields = [
             "scope": app.id.scope == .private ? "private" : "shared",
             "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
         ]
         fields["container"] = container?.id
-        return request(fields, using: "lcSwitchManagerGuestV1:")
+        return fields
     }
 
     public func requestInstall(from url: URL) -> Bool {

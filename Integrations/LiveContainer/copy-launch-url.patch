@@ -1,0 +1,16 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -93,5 +93,12 @@
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+ 
+++(NSURL *)lcManagerCopyLaunchURLV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return LCMGuestLaunchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, NO);
++}
++
+ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {

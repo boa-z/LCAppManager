@@ -1,0 +1,11 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -946,4 +946,7 @@
+     isLiveProcess = [lcAppUrlScheme isEqualToString:@"liveprocess"];
+     setenv("LC_HOME_PATH", getenv("HOME"), 0);
++    if ([lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        LCMRecoverInstallInbox(lcUserDefaults, lcmHostHome);
++    }
+ 
+     NSString *selectedApp = [lcUserDefaults stringForKey:@"selected"];

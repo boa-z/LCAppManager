@@ -21,6 +21,40 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     }
 }
 
+static void TestInstallInboxRecovery(NSUserDefaults *defaults, NSURL *home, NSURL *active) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *inbox = active.URLByDeletingLastPathComponent;
+    NSURL *old = [inbox URLByAppendingPathComponent:LCMStagedInstallName(NSUUID.UUID.UUIDString)];
+    NSURL *recent = [inbox URLByAppendingPathComponent:LCMStagedInstallName(NSUUID.UUID.UUIDString)];
+    NSURL *other = [inbox URLByAppendingPathComponent:@"Personal.ipa"];
+    NSURL *directory = [inbox URLByAppendingPathComponent:LCMStagedInstallName(NSUUID.UUID.UUIDString)];
+    NSURL *alias = [inbox URLByAppendingPathComponent:LCMStagedInstallName(NSUUID.UUID.UUIDString)];
+    NSData *data = [NSData dataWithContentsOfURL:active];
+    Check([data writeToURL:old atomically:YES] && [data writeToURL:recent atomically:YES] &&
+          [data writeToURL:other atomically:YES] &&
+          [files createDirectoryAtURL:directory withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [files createSymbolicLinkAtURL:alias withDestinationURL:other error:NULL],
+          @"Could not prepare recovery fixtures");
+    time_t past = time(NULL) - 601;
+    struct timespec timestamps[] = {{past, 0}, {past, 0}};
+    for (NSURL *aged in @[active, old, other, directory, alias]) {
+        Check(utimensat(AT_FDCWD, aged.fileSystemRepresentation, timestamps, AT_SYMLINK_NOFOLLOW) == 0,
+              @"Could not age recovery fixture");
+    }
+    LCMRecoverInstallInbox(defaults, home.path);
+    Check(![files fileExistsAtPath:old.path] && [files fileExistsAtPath:active.path] &&
+          [files fileExistsAtPath:recent.path] && [files fileExistsAtPath:other.path] &&
+          [files fileExistsAtPath:directory.path] &&
+          [[files destinationOfSymbolicLinkAtPath:alias.path error:NULL] isEqual:other.path],
+          @"Recovery discarded a live or unrelated entry, or kept an orphan");
+    NSMutableDictionary *pending = [[defaults dictionaryForKey:LCMPendingRequestKey] mutableCopy];
+    pending[@"issuedAt"] = [NSDate dateWithTimeIntervalSinceNow:-601];
+    [defaults setObject:pending forKey:LCMPendingRequestKey];
+    LCMRecoverInstallInbox(defaults, home.path);
+    Check(![files fileExistsAtPath:active.path] && ![defaults objectForKey:LCMPendingRequestKey],
+          @"Recovery kept an expired request or archive");
+}
+
 static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
     NSData *response = LCMWorkspaceRequest([request dataUsingEncoding:NSUTF8StringEncoding],
                                             defaults, home.path, primary);
@@ -418,10 +452,28 @@ int main(int argc, char *argv[]) {
         [defaults setObject:localPending forKey:LCMPendingRequestKey];
         Check(LCMQueueManagerRequest(defaults, install, home.path, group.path) &&
               ![NSFileManager.defaultManager fileExistsAtPath:staged.path], @"Expired staged archive was retained");
+        [defaults removeObjectForKey:LCMPendingRequestKey];
+        Check(LCMStageManagerInstall(defaults, local, home.path), @"Could not stage a recovery request");
+        NSDictionary *recovery = [defaults dictionaryForKey:LCMPendingRequestKey];
+        TestInstallInboxRecovery(defaults, home, [staged.URLByDeletingLastPathComponent
+            URLByAppendingPathComponent:LCMStagedInstallName(recovery[@"id"])]);
         Check(LCMGuestSwitchURL(visible, home.path, group.path, @"livecontainer2") == nil,
               @"An ambiguous shared folder name was routed");
         Check(LCMGuestSwitchURL(locked, home.path, group.path, @"livecontainer2") == nil,
               @"A locked target was routed");
+        MakeApp(privateRoot, @"Read Only Launch", @{@"LCPatchRevision": @6});
+        NSData *copyTarget = [@"{\"scope\":\"private\",\"directory\":\"Read Only Launch.app\",\"bundleIdentifier\":\"test.reader\"}"
+                              dataUsingEncoding:NSUTF8StringEncoding];
+        NSURL *copied = LCMGuestLaunchURL(copyTarget, home.path, group.path, @"livecontainer2", NO);
+        NSURLComponents *copiedParts = [NSURLComponents componentsWithURL:copied resolvingAgainstBaseURL:NO];
+        NSDictionary *copyMetadata = [NSDictionary dictionaryWithContentsOfURL:
+            [privateRoot URLByAppendingPathComponent:@"Read Only Launch.app/LCAppInfo.plist"]];
+        Check([copiedParts.scheme isEqual:@"livecontainer2"] && [copiedParts.host isEqual:@"livecontainer-launch"] &&
+              [copiedParts.queryItems.firstObject.value isEqual:@"Read Only Launch.app"] &&
+              !copyMetadata[@"LCDataUUID"] && !copyMetadata[@"LCContainers"] &&
+              !LCMGuestLaunchURL(visible, home.path, group.path, @"livecontainer2", NO) &&
+              !LCMGuestLaunchURL(locked, home.path, group.path, @"livecontainer2", NO),
+              @"Copied launch URL mutated storage or bypassed visibility or scope checks");
         MakeApp(privateRoot, @"Launch & Read", @{
             @"LCPatchRevision": @6, @"LCDataUUID": @"daily",
             @"LCContainers": @[@{@"folderName": @"daily", @"name": @"Daily"},

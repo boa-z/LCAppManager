@@ -28,6 +28,7 @@ struct AppsView: View {
     @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
+    @State private var failedCopyLaunchURL = false
     @State private var chosenContainers: [LCAppID: String] = [:]
     @AppStorage("apps-sort-mode") private var savedSortMode: String?
     @AppStorage("apps-sort-custom") private var savedCustomOrder = Data()
@@ -159,6 +160,11 @@ struct AppsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer could not switch to this copy. Refresh the list or check for another app with the same install folder.")
+        }
+        .alert("Couldn’t Copy Launch URL", isPresented: $failedCopyLaunchURL) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Refresh the app list and check that the selected copy and container are still available.")
         }
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
@@ -350,6 +356,21 @@ struct AppsView: View {
                                 }
                             }
                         }
+                    }
+                }
+                if snapshot.host.connection == .connected && HostActionClient().canCopyLaunchURL {
+                    Menu {
+                        Button {
+                            if let url = HostActionClient().launchURL(for: app, container: selectedContainer(for: app)) {
+                                UIPasteboard.general.string = url.absoluteString
+                            } else {
+                                failedCopyLaunchURL = true
+                            }
+                        } label: {
+                            Label("Copy Launch URL", systemImage: "link")
+                        }
+                    } label: {
+                        Label("Add to Home Screen", systemImage: "plus.app")
                     }
                 }
             }

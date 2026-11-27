@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 static NSString * const LCMRemovedContainerPrefix = @".lcm-removed-";
@@ -931,7 +932,8 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
     return catalog.length <= 1000000 ? catalog : nil;
 }
 
-static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *hostGroup, NSString *scheme) {
+static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *hostGroup,
+                               NSString *scheme, BOOL prepareContainer) {
     if (!scheme.length || ![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -973,7 +975,7 @@ static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *host
                 return nil;
             }
             [queryItems addObject:[NSURLQueryItem queryItemWithName:@"container-folder-name" value:identity]];
-        } else if ([app[@"containers"] count] == 0) {
+        } else if (prepareContainer && [app[@"containers"] count] == 0) {
             NSData *prepare = [NSJSONSerialization dataWithJSONObject:@{
                 @"operation": @"prepareFirstContainer", @"scope": scope, @"directory": directory,
                 @"bundleIdentifier": app[@"bundleIdentifier"], @"expectedContainers": @[]
@@ -988,12 +990,17 @@ static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *host
     return nil;
 }
 
+static NSURL *LCMGuestSwitchURL(NSData *data, NSString *hostHome, NSString *hostGroup, NSString *scheme) {
+    return LCMGuestLaunchURL(data, hostHome, hostGroup, scheme, YES);
+}
+
 static NSString *const LCMPendingRequestKey = @"LCManagerPendingRequestV1";
+static const NSTimeInterval LCMInstallRequestLifetime = 600;
 
 static BOOL LCMPendingRequestIsCurrent(NSDictionary *pending) {
     id issuedAt = pending[@"issuedAt"];
     NSTimeInterval age = [issuedAt isKindOfClass:NSDate.class] ? -[issuedAt timeIntervalSinceNow] : -1;
-    return age >= 0 && age < 600;
+    return age >= 0 && age < LCMInstallRequestLifetime;
 }
 
 static int LCMOpenInstallInbox(NSString *hostHome, BOOL create) {
@@ -1035,6 +1042,37 @@ static void LCMDiscardExpiredInstall(NSDictionary *pending, NSString *hostHome) 
         unlinkat(inbox, name.fileSystemRepresentation, 0);
         close(inbox);
     }
+}
+
+static inline void LCMRecoverInstallInbox(NSUserDefaults *defaults, NSString *hostHome) {
+    NSDictionary *pending = [defaults dictionaryForKey:LCMPendingRequestKey];
+    NSString *liveArchive = nil;
+    if ([pending[@"kind"] isEqual:@"installLocal"]) {
+        if (LCMPendingRequestIsCurrent(pending)) {
+            liveArchive = LCMStagedInstallName(pending[@"id"]);
+        } else {
+            LCMDiscardExpiredInstall(pending, hostHome);
+            [defaults removeObjectForKey:LCMPendingRequestKey];
+        }
+    }
+    int inbox = LCMOpenInstallInbox(hostHome, NO);
+    if (inbox < 0) {
+        return;
+    }
+    time_t now = time(NULL);
+    for (NSString *name in LCMDirectoryNames(inbox)) {
+        if (name.length != 50 || ![name hasPrefix:@"LCManager-"] || [name isEqual:liveArchive] ||
+            ![name isEqual:LCMStagedInstallName([name substringWithRange:NSMakeRange(10, 36)])]) {
+            continue;
+        }
+        struct stat info;
+        const char *filename = name.fileSystemRepresentation;
+        if (now != (time_t)-1 && fstatat(inbox, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISREG(info.st_mode) && difftime(now, info.st_mtime) >= LCMInstallRequestLifetime) {
+            unlinkat(inbox, filename, 0);
+        }
+    }
+    close(inbox);
 }
 
 static BOOL LCMCopyInstallArchive(int input, int output, off_t size) {
