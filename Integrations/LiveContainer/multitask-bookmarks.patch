@@ -1,0 +1,94 @@
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+--- a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+@@ -33,2 +33,19 @@ @implementation AppSceneViewController
+
++static BOOL LCAddMultitaskBookmark(NSMutableArray<NSData *> *bookmarks, NSURL *url,
++                                   NSString *failureDescription, NSError **error) {
++    NSError *bookmarkError = nil;
++    NSData *bookmark = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:nil
++                                      relativeToURL:nil error:&bookmarkError];
++    if (!bookmark) {
++        NSMutableDictionary *info = [@{NSLocalizedDescriptionKey: failureDescription} mutableCopy];
++        if (bookmarkError) {
++            info[NSUnderlyingErrorKey] = bookmarkError;
++            NSLog(@"[LiveProcess] %@ (%@ %ld)", failureDescription, bookmarkError.domain, (long)bookmarkError.code);
++        }
++        *error = [NSError errorWithDomain:@"LiveProcess" code:3 userInfo:info];
++        return NO;
++    }
++    [bookmarks addObject:bookmark];
++    return YES;
++}
+
+@@ -51,5 +68,8 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID
+     _extension = [NSExtension extensionWithIdentifier:LCUtils.liveProcessBundleIdentifier error:&error];
+-    if(error) {
++    if (!_extension) {
++        error = error ?: [NSError errorWithDomain:@"LiveProcess" code:2 userInfo:@{
++            NSLocalizedDescriptionKey: @"LiveProcess extension could not be initialized."
++        }];
+         [delegate appSceneVC:self didInitializeWithError:error];
+-        return nil;
++        return self;
+     }
+@@ -58,3 +78,3 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID
+     NSExtensionItem *item = [NSExtensionItem new];
+-    NSMutableArray* bookmarks = [NSMutableArray array];
++    NSMutableArray<NSData *> *bookmarks = [NSMutableArray array];
+     NSMutableDictionary *userInfo = @{
+@@ -75,4 +95,6 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID
+     if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+-        NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+-        [bookmarks addObject:bookmarkData];
++        if (!LCAddMultitaskBookmark(bookmarks, docURL, @"LiveProcess could not access LiveContainer’s Documents folder.", &error)) {
++            [delegate appSceneVC:self didInitializeWithError:error];
++            return self;
++        }
+     } else {
+@@ -84,8 +106,16 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID
+             NSURL *tweaksURL = [docURL URLByAppendingPathComponent:@"Tweaks"];
+-            [bookmarks addObject:[bundle.bundleURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
+-            NSData* containerBookmark = [dataURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+-            if(containerBookmark) {
+-                [bookmarks addObject:containerBookmark];
++            if (!LCAddMultitaskBookmark(bookmarks, bundle.bundleURL, @"LiveProcess could not access the selected app bundle.", &error)) {
++                [delegate appSceneVC:self didInitializeWithError:error];
++                return self;
++            }
++            if ([NSFileManager.defaultManager fileExistsAtPath:dataURL.path] &&
++                !LCAddMultitaskBookmark(bookmarks, dataURL, @"LiveProcess could not access the selected data container.", &error)) {
++                [delegate appSceneVC:self didInitializeWithError:error];
++                return self;
++            }
++            if ([NSFileManager.defaultManager fileExistsAtPath:tweaksURL.path] &&
++                !LCAddMultitaskBookmark(bookmarks, tweaksURL, @"LiveProcess could not access LiveContainer’s Tweaks folder.", &error)) {
++                [delegate appSceneVC:self didInitializeWithError:error];
++                return self;
+             }
+-            [bookmarks addObject:[tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
+         }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+@@ -356,4 +356,13 @@ - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
+     dispatch_async(dispatch_get_main_queue(), ^{
++        void (^completion)(NSNumber *, NSError *) = self.pidAvailableHandler;
++        self.pidAvailableHandler = nil;
+         if(error) {
++            if (completion) {
++                self.isAppTerminationRequested = true;
++            }
+             [vc appTerminationCleanUp];
++            if (completion) {
++                completion(nil, error);
++                return;
++            }
+             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+@@ -367,4 +376,4 @@ - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
+             [self updateOriginalFrame];
+-            if (self.pidAvailableHandler) {
+-                self.pidAvailableHandler(@(self.pid), nil);
++            if (completion) {
++                completion(@(self.pid), nil);
+             }
