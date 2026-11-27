@@ -37,6 +37,13 @@ struct SettingsView: View {
                     Section("Miscellaneous") {
                         preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
                     }
+                    if values?[HostPreference.strictHiding.rawValue] != nil {
+                        Section {
+                            preference(.strictHiding, title: "Strict Hiding")
+                        } footer: {
+                            Text("Hide the Hidden Apps section until you authenticate.")
+                        }
+                    }
                     Section {
                         preference(.switchWithoutAsking, title: "Switch Apps Without Asking")
                     } footer: {

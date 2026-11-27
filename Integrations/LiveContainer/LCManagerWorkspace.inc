@@ -144,7 +144,8 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
     NSDictionary *keys = @{@"frameShortcutIcons": @"LCFrameShortcutIcons",
                             @"switchWithoutAsking": @"LCSwitchAppWithoutAsking",
                             @"openWebPageWithoutAsking": @"LCOpenWebPageWithoutAsking"};
-    NSDictionary *interfaceKeys = @{@"dynamicColors": @"dynamicColors", @"darkModeIcon": @"darkModeIcon"};
+    NSDictionary *sharedKeys = @{@"dynamicColors": @"dynamicColors", @"darkModeIcon": @"darkModeIcon",
+                                 @"strictHiding": @"LCStrictHiding"};
     if (!defaults) {
         return nil;
     }
@@ -156,8 +157,8 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
         }
         if (keys[preference]) {
             [defaults setBool:[value boolValue] forKey:keys[preference]];
-        } else if (shared && interfaceKeys[preference]) {
-            [shared setBool:[value boolValue] forKey:interfaceKeys[preference]];
+        } else if (shared && sharedKeys[preference]) {
+            [shared setBool:[value boolValue] forKey:sharedKeys[preference]];
         } else {
             return nil;
         }
@@ -170,12 +171,13 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
         BOOL dynamicColors = ![shared objectForKey:@"dynamicColors"] || [shared boolForKey:@"dynamicColors"];
         values[@"dynamicColors"] = @(dynamicColors);
         values[@"darkModeIcon"] = @([shared boolForKey:@"darkModeIcon"]);
+        values[@"strictHiding"] = @([shared boolForKey:@"LCStrictHiding"]);
     }
     return LCMWorkspaceJSON(values);
 }
 
 static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUserDefaults *shared,
-                                   NSString *home, BOOL primary) {
+                                   NSString *home, BOOL primary, NSString *group) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -189,6 +191,26 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     }
     if ([operation isEqual:@"capabilities"]) {
         return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"managesProtection": @(primary)});
+    }
+    if ([operation isEqual:@"hiddenAppPresentation"]) {
+        if (!primary || !shared) {
+            return nil;
+        }
+        if ([shared boolForKey:@"LCStrictHiding"]) {
+            return LCMWorkspaceJSON(@{});
+        }
+        NSData *catalog = LCMAppCatalog(home, group, YES);
+        if (!catalog) {
+            return nil;
+        }
+        NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];
+        NSUInteger count = 0;
+        for (NSDictionary *app in response[@"apps"]) {
+            if ([app[@"isHidden"] boolValue]) {
+                count++;
+            }
+        }
+        return LCMWorkspaceJSON(@{@"placeholderCount": @(count)});
     }
     if (!primary) {
         return nil;

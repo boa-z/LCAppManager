@@ -96,7 +96,8 @@ static BOOL fixtureProtectionSession;
     NSString *suite = [@"LCM.Workspace." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[suite stringByAppendingString:@".Shared"]];
-    return LCMWorkspaceRequest(request, defaults, shared, [root stringByAppendingPathComponent:@"Home"], YES);
+    return LCMWorkspaceRequest(request, defaults, shared, [root stringByAppendingPathComponent:@"Home"], YES,
+                               [root stringByAppendingPathComponent:@"Group"]);
 }
 
 + (NSData *)lcManagerAppIconV1:(NSData *)request {

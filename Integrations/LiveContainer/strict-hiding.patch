@@ -1,0 +1,13 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index aa78ca0..bbbe664 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -206,7 +206,7 @@ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+         return nil;
+     }
+     return LCMWorkspaceRequest(request, lcUserDefaults, lcSharedDefaults, lcmHostHome,
+-                               [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
++                               [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], lcAppGroupPath);
+ }
+ 
+ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))completion {

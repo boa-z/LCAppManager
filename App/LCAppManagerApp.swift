@@ -45,7 +45,8 @@ struct LCAppManagerApp: App {
             .tabItem { Label("Sources", systemImage: "books.vertical") }
             .tag(Tab.sources)
 
-            AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL) {
+            AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL,
+                     strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue]) {
                 isDemo.toggle()
             }
             .id(isDemo)

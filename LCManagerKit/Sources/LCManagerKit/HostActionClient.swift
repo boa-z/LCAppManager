@@ -305,6 +305,13 @@ public struct HostActionClient: Sendable {
                   as: [String: Bool].self)
     }
 
+    public func hiddenAppPlaceholderCount() -> Int? {
+        guard let presentation = workspace(["operation": "hiddenAppPresentation"], as: [String: Int].self) else {
+            return nil
+        }
+        return max(0, presentation["placeholderCount"] ?? 0)
+    }
+
     public func multitaskSettings() -> HostMultitaskSettings? {
         readMultitaskSettings(["operation": "read"])
     }

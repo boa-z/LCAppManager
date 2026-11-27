@@ -44,6 +44,7 @@ cp "$integration/LCIPAInstaller.swift" "$output/LiveContainerSwiftUI/Utilities/"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-apps.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-launch.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-launch-preferences.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/strict-hiding.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'LCManagerApproval(' "$output/LiveContainerSwiftUI/Views/LCTabView.swift"

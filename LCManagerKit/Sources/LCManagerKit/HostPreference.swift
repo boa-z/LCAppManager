@@ -4,4 +4,5 @@ public enum HostPreference: String, CaseIterable, Sendable {
     case openWebPageWithoutAsking
     case dynamicColors
     case darkModeIcon
+    case strictHiding
 }

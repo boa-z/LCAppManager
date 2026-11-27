@@ -192,7 +192,7 @@ static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NS
 
 static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
     NSData *response = LCMWorkspaceRequest([request dataUsingEncoding:NSUTF8StringEncoding],
-                                            defaults, nil, home.path, primary);
+                                            defaults, nil, home.path, primary, nil);
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
@@ -563,7 +563,7 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
     NSString *suite = [@"LCM.Interface.Shared." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NSDictionary *(^request)(NSString *) = ^NSDictionary *(NSString *json) {
-        NSData *data = LCMWorkspaceRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared, nil, YES);
+        NSData *data = LCMWorkspaceRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared, nil, YES, nil);
         return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     };
     NSDictionary *initial = request(@"{\"operation\":\"preferences\"}");
@@ -589,6 +589,16 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     manifest[@"CFBundleURLTypes"] = @[@{@"CFBundleURLSchemes": @[@"fixture-protected"]}];
     Check([manifest writeToURL:manifestURL error:NULL], @"Could not write fixture URL schemes");
     [shared setObject:@[@"fixture-protected"] forKey:@"LCGuestURLSchemes"];
+    BOOL previousStrictHiding = [shared boolForKey:@"LCStrictHiding"];
+    [shared setBool:NO forKey:@"LCStrictHiding"];
+    NSDictionary *(^presentation)(BOOL) = ^NSDictionary *(BOOL primary) {
+        NSData *data = LCMWorkspaceRequest([@"{\"operation\":\"hiddenAppPresentation\"}"
+            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, primary, group.path);
+        return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    };
+    NSDictionary *baseline = presentation(YES);
+    Check([baseline[@"placeholderCount"] isKindOfClass:NSNumber.class] && !presentation(NO),
+          @"Hidden app presentation returned an invalid count or allowed a secondary host");
     NSData *(^request)(NSString *, BOOL, BOOL, BOOL) = ^NSData *(NSString *op, BOOL hidden, BOOL locked, BOOL authorized) {
         return LCMProtectedAppsRequest(@{@"operation": op, @"directory": @"Protection Fixture.app",
                                          @"scope": @"private", @"bundleIdentifier": @"test.reader",
@@ -600,6 +610,11 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     Check(request(@"hide", NO, NO, YES) != nil && !request(@"unlock", NO, NO, YES) &&
           ![[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
           @"Hide did not save native protection or reject stale flags");
+    Check([presentation(YES) isEqual:@{@"placeholderCount": @([baseline[@"placeholderCount"] integerValue] + 1)}],
+          @"Anonymous presentation did not return only the new hidden count");
+    [shared setBool:YES forKey:@"LCStrictHiding"];
+    Check([presentation(YES) isEqual:@{}], @"Strict hiding disclosed a placeholder count");
+    [shared setBool:NO forKey:@"LCStrictHiding"];
     NSData *catalog = request(@"list", NO, NO, YES);
     NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];
     NSPredicate *fixture = [NSPredicate predicateWithFormat:@"directory == %@", @"Protection Fixture.app"];
@@ -628,10 +643,12 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     NSData *publicCatalog = LCMVisibleAppCatalog(home.path, group.path);
     NSDictionary *visible = [NSJSONSerialization JSONObjectWithData:publicCatalog options:0 error:NULL];
     Check([visible[@"apps"] filteredArrayUsingPredicate:fixture].count == 0, @"Protected app leaked into the public catalog");
-    Check(request(@"unhide", YES, YES, YES) && request(@"unlock", NO, YES, YES) &&
+    Check(request(@"unhide", YES, YES, YES) && [presentation(YES) isEqual:baseline] &&
+          request(@"unlock", NO, YES, YES) &&
           [[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
           @"Unhide or unlock did not restore visibility and routing");
     Check(!launch(YES) && launch(NO), @"Formerly protected copy did not return to the public launch path");
+    [shared setBool:previousStrictHiding forKey:@"LCStrictHiding"];
     Check([NSFileManager.defaultManager removeItemAtURL:[root URLByAppendingPathComponent:@"Protection Fixture.app"]
                                                 error:NULL], @"Could not remove the protection fixture");
 }

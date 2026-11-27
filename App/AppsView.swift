@@ -5,6 +5,7 @@ import UIKit
 struct AppsView: View {
     let repository: AppRepository
     @Binding var sourceInstallURL: URL?
+    let strictHiding: Bool?
     let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
@@ -31,6 +32,8 @@ struct AppsView: View {
     @State private var launchInProgress = false
     @State private var launchError: String?
     @State private var showsProtectedApps = false
+    @State private var hiddenPlaceholderCount: Int?
+    @State private var hiddenPresentationRequest = UUID()
     @State private var updatingProtection = false
     @State private var protectionFailed = false
     @Environment(\.openNativeGuestWindow) private var openNativeGuestWindow
@@ -111,6 +114,9 @@ struct AppsView: View {
                     prompt: "Name or bundle identifier")
         .refreshable { await refresh() }
         .task { await refresh() }
+        .onChange(of: strictHiding) { _ in
+            Task { await refreshHiddenAppPresentation() }
+        }
         .task(id: sourceInstallURL) {
             if sourceInstallURL != nil {
                 if isStagingInstall || installFraction != nil || localInstallReady || showsInstallChoices || needsHostReview {
@@ -459,14 +465,24 @@ struct AppsView: View {
             }
         }
         if supportsProtection {
-            Button {
-                showsProtectedApps = true
-            } label: {
-                Label("Protected Apps", systemImage: "lock.shield")
+            if let hiddenPlaceholderCount {
+                if strictHiding != true && hiddenPlaceholderCount > 0 {
+                    hiddenAppPlaceholders(count: hiddenPlaceholderCount)
+                }
+                Text("Apps: \(apps.count)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("protected-app-count")
+                    .onTapGesture(count: 3, perform: showProtectedApps)
+                    .accessibilityAction(named: Text("Protected Apps"), showProtectedApps)
+            } else {
+                Button(action: showProtectedApps) {
+                    Label("Protected Apps", systemImage: "lock.shield")
+                }
+                .disabled(updatingProtection)
             }
-            .disabled(updatingProtection)
         }
-        if !apps.isEmpty {
+        if !apps.isEmpty && (!supportsProtection || hiddenPlaceholderCount == nil) {
             Text("Apps: \(apps.count)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -476,6 +492,40 @@ struct AppsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func hiddenAppPlaceholders(count: Int) -> some View {
+        LazyVStack(alignment: .leading, spacing: 12) {
+            Text("Hidden Apps")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            ForEach(0..<count, id: \.self) { _ in
+                Button(action: showProtectedApps) {
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 12)
+                            .frame(width: 60, height: 60)
+                        VStack(alignment: .leading, spacing: 6) {
+                            RoundedRectangle(cornerRadius: 4).frame(width: 95, height: 14)
+                            RoundedRectangle(cornerRadius: 4).frame(width: 125, height: 10)
+                        }
+                        Spacer(minLength: 0)
+                        Capsule().frame(width: 40, height: 28)
+                    }
+                    .foregroundStyle(.secondary.opacity(0.25))
+                    .padding(12)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                    .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unlock Hidden Apps")
+                .disabled(updatingProtection)
+            }
+        }
+    }
+
+    private func showProtectedApps() {
+        guard !updatingProtection else { return }
+        showsProtectedApps = true
     }
 
     private func protect(_ action: HostProtectionAction, app: LCManagedApp) {
@@ -681,6 +731,21 @@ struct AppsView: View {
         let updated = await repository.refresh()
         if !Task.isCancelled {
             snapshot = updated
+            await refreshHiddenAppPresentation()
+        }
+    }
+
+    @MainActor
+    private func refreshHiddenAppPresentation() async {
+        let request = UUID()
+        hiddenPresentationRequest = request
+        guard snapshot?.host.connection == .connected else {
+            hiddenPlaceholderCount = nil
+            return
+        }
+        let count = await Task.detached { HostActionClient().hiddenAppPlaceholderCount() }.value
+        if !Task.isCancelled && request == hiddenPresentationRequest {
+            hiddenPlaceholderCount = count
         }
     }
 }
