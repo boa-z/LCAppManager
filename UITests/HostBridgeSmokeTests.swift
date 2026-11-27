@@ -2,6 +2,39 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testProtectionManagementRestoresPublicCatalog() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+
+        let card = app.staticTexts["Launch & Read"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        card.press(forDuration: 1)
+        app.buttons["Hide App"].firstMatch.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 8), app.debugDescription)
+
+        let protection = app.buttons["Protected Apps"].firstMatch
+        for _ in 0..<4 where !protection.isHittable {
+            app.swipeUp()
+        }
+        protection.tap()
+        let target = app.buttons["protected-app-Private-Launch & Read.app"]
+        XCTAssertTrue(target.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
+        target.tap()
+        app.buttons["Unhide App"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Locked Apps"].waitForExistence(timeout: 6), app.debugDescription)
+        target.tap()
+        app.buttons["Unlock App"].firstMatch.tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+    }
+
+    @MainActor
     func testPrimaryHostExposesIPAFilePicker() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

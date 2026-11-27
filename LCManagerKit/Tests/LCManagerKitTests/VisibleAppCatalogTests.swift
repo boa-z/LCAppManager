@@ -44,6 +44,18 @@ struct VisibleAppCatalogTests {
     }
 
     @Test
+    func segregatesProtectedCatalogFromOrdinaryCatalog() throws {
+        let data = Data("""
+        {"version":1,"apps":[
+          {"scope":"private","directory":"Hidden.app","name":"Hidden","bundleIdentifier":"test.hidden","version":"1","isHidden":true,"isLocked":true}
+        ]}
+        """.utf8)
+        #expect(throws: HostError.visibilityUnavailable) { try VisibleAppCatalog.decode(data) }
+        let app = try #require(VisibleAppCatalog.decode(data, protectedOnly: true).first)
+        #expect(app.isHidden && app.isLocked)
+    }
+
+    @Test
     func failsClosedOnInvalidProviderData() async {
         let samples = [
             #"{"version":2,"apps":[]}"#,

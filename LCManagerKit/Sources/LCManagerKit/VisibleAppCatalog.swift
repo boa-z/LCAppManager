@@ -18,9 +18,11 @@ struct VisibleAppCatalog: Decodable {
         let is32bit: Bool?
         let lastLaunched: Date?
         let installationDate: Date?
+        let isHidden: Bool?
+        let isLocked: Bool?
     }
 
-    static func decode(_ data: Data) throws(HostError) -> [LCManagedApp] {
+    static func decode(_ data: Data, protectedOnly: Bool = false) throws(HostError) -> [LCManagedApp] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         guard data.count <= maximumBytes,
@@ -29,6 +31,8 @@ struct VisibleAppCatalog: Decodable {
         var identities: Set<LCAppID> = []
         var apps: [LCManagedApp] = []
         for entry in catalog.apps {
+            let isProtected = entry.isHidden == true || entry.isLocked == true
+            guard isProtected == protectedOnly else { throw .visibilityUnavailable }
             let scope: LCAppID.Scope
             switch entry.scope {
             case "private": scope = .private
@@ -48,7 +52,8 @@ struct VisibleAppCatalog: Decodable {
                 containers: containers, defaultContainerID: entry.defaultContainerID.flatMap {
                     containerIDs.contains($0) ? $0 : nil
                 }, remark: entry.remark, needsJIT: entry.isJITNeeded ?? false, is32Bit: entry.is32bit ?? false,
-                lastLaunched: entry.lastLaunched, installationDate: entry.installationDate
+                lastLaunched: entry.lastLaunched, installationDate: entry.installationDate,
+                isHidden: entry.isHidden ?? false, isLocked: entry.isLocked ?? false
             ))
         }
         return apps

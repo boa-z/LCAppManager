@@ -96,6 +96,56 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
     }
 
+    public var canManageProtectedApps: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerProtectedAppsV1:completion:", resultType: "v", argumentTypes: ["@", "@?"]) != nil &&
+            workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesProtection"] == true
+        #else
+        false
+        #endif
+    }
+
+    @MainActor
+    public func protectedApps() async -> [LCManagedApp]? {
+        guard let data = await protectionRequest(["operation": "list"]) else { return nil }
+        return try? VisibleAppCatalog.decode(data, protectedOnly: true)
+    }
+
+    @MainActor
+    public func updateProtection(_ action: HostProtectionAction, for app: LCManagedApp) async -> Bool {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = action.rawValue
+        fields["expectedHidden"] = app.isHidden
+        fields["expectedLocked"] = app.isLocked
+        guard let data = await protectionRequest(fields),
+              let result = try? JSONDecoder().decode([String: Bool].self, from: data) else { return false }
+        return result["success"] == true
+    }
+
+    @MainActor
+    public func closeProtectionSession() async {
+        _ = await protectionRequest(["operation": "close"])
+    }
+
+    @MainActor
+    private func protectionRequest(_ fields: [String: Any]) async -> Data? {
+        #if os(iOS)
+        guard let (method, selector) = bridgeMethod(named: "lcManagerProtectedAppsV1:completion:",
+                                                    resultType: "v", argumentTypes: ["@", "@?"]),
+              let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+        typealias Completion = @convention(block) (NSData?) -> Void
+        typealias Request = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void
+        let request = unsafeBitCast(method_getImplementation(method), to: Request.self)
+        return await withCheckedContinuation { continuation in
+            request(UserDefaults.self, selector, data as NSData) { reply in
+                continuation.resume(returning: reply as Data?)
+            }
+        }
+        #else
+        return nil
+        #endif
+    }
+
     public func icon(for app: LCManagedApp, dark: Bool) -> Data? {
         guard let data = invoke([
             "scope": app.id.scope == .private ? "private" : "shared",

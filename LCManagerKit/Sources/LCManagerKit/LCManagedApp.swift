@@ -12,11 +12,13 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
     public let is32Bit: Bool
     public let lastLaunched: Date?
     public let installationDate: Date?
+    public let isHidden: Bool
+    public let isLocked: Bool
 
     public init(id: LCAppID, name: String, bundleIdentifier: String, version: String,
                 containers: [LCAppContainer] = [], defaultContainerID: String? = nil,
                 remark: String? = nil, needsJIT: Bool = false, is32Bit: Bool = false,
-                lastLaunched: Date? = nil, installationDate: Date? = nil) {
+                lastLaunched: Date? = nil, installationDate: Date? = nil, isHidden: Bool = false, isLocked: Bool = false) {
         self.id = id
         self.name = name
         self.bundleIdentifier = bundleIdentifier
@@ -28,5 +30,7 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
         self.is32Bit = is32Bit
         self.lastLaunched = lastLaunched
         self.installationDate = installationDate
+        self.isHidden = isHidden
+        self.isLocked = isLocked
     }
 }

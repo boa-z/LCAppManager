@@ -30,6 +30,9 @@ struct AppsView: View {
     @State private var failedSwitch = false
     @State private var launchInProgress = false
     @State private var launchError: String?
+    @State private var showsProtectedApps = false
+    @State private var updatingProtection = false
+    @State private var protectionFailed = false
     @Environment(\.openNativeGuestWindow) private var openNativeGuestWindow
     @State private var failedCopyLaunchURL = false
     @State private var homeScreenRequest: HomeScreenRequest?
@@ -305,6 +308,12 @@ struct AppsView: View {
                 }
             }
         }
+        .sheet(isPresented: $showsProtectedApps) {
+            ProtectedAppsView(reload: refresh)
+        }
+        .alert("Couldn’t Update Protection", isPresented: $protectionFailed) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     @MainActor
@@ -379,6 +388,7 @@ struct AppsView: View {
     @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
         let apps = sortMode.sort(AppRepository.filter(snapshot.apps, query: query), customOrder: customOrder)
+        let supportsProtection = snapshot.host.connection == .connected && HostActionClient().canManageProtectedApps
         if apps.isEmpty {
             Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
                 .foregroundStyle(.secondary)
@@ -408,6 +418,14 @@ struct AppsView: View {
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
             }
             .contextMenu {
+                if supportsProtection && app.bundleIdentifier != Bundle.main.bundleIdentifier {
+                    Button { protect(.lock, app: app) } label: {
+                        Label("Lock App", systemImage: "lock")
+                    }
+                    Button { protect(.hide, app: app) } label: {
+                        Label("Hide App", systemImage: "eye.slash")
+                    }
+                }
                 if app.containers.count > 1 {
                     Menu("Containers") {
                         ForEach(app.containers) { container in
@@ -440,6 +458,14 @@ struct AppsView: View {
                 }
             }
         }
+        if supportsProtection {
+            Button {
+                showsProtectedApps = true
+            } label: {
+                Label("Protected Apps", systemImage: "lock.shield")
+            }
+            .disabled(updatingProtection)
+        }
         if !apps.isEmpty {
             Text("Apps: \(apps.count)")
                 .font(.footnote)
@@ -449,6 +475,21 @@ struct AppsView: View {
             Text("Opening apps requires the LiveContainer Guest switching bridge.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func protect(_ action: HostProtectionAction, app: LCManagedApp) {
+        guard !updatingProtection else { return }
+        updatingProtection = true
+        Task {
+            let actions = HostActionClient()
+            let changed = await actions.updateProtection(action, for: app)
+            await actions.closeProtectionSession()
+            protectionFailed = !changed
+            if changed {
+                await refresh()
+            }
+            updatingProtection = false
         }
     }
 

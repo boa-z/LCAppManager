@@ -188,7 +188,7 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         return LCMWorkspacePreferences(request, defaults, shared);
     }
     if ([operation isEqual:@"capabilities"]) {
-        return LCMWorkspaceJSON(@{@"managesTweaks": @(primary)});
+        return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"managesProtection": @(primary)});
     }
     if (!primary) {
         return nil;

@@ -3,6 +3,7 @@
 #include "LCManagerLaunchPreferences.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerProtection.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -562,6 +563,40 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
     [shared removePersistentDomainForName:suite];
 }
 
+static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared) {
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    MakeApp(root, @"Protection Fixture", @{@"LCPatchRevision": @6});
+    NSURL *manifestURL = [root URLByAppendingPathComponent:@"Protection Fixture.app/Info.plist"];
+    NSMutableDictionary *manifest = [NSMutableDictionary dictionaryWithContentsOfURL:manifestURL];
+    manifest[@"CFBundleURLTypes"] = @[@{@"CFBundleURLSchemes": @[@"fixture-protected"]}];
+    Check([manifest writeToURL:manifestURL error:NULL], @"Could not write fixture URL schemes");
+    [shared setObject:@[@"fixture-protected"] forKey:@"LCGuestURLSchemes"];
+    NSData *(^request)(NSString *, BOOL, BOOL, BOOL) = ^NSData *(NSString *op, BOOL hidden, BOOL locked, BOOL authorized) {
+        return LCMProtectedAppsRequest(@{@"operation": op, @"directory": @"Protection Fixture.app",
+                                         @"scope": @"private", @"bundleIdentifier": @"test.reader",
+                                         @"expectedHidden": @(hidden), @"expectedLocked": @(locked)},
+                                       authorized, home.path, group.path, shared);
+    };
+    Check(!request(@"list", NO, NO, NO) && !request(@"hide", NO, NO, NO),
+          @"An unauthorized session accessed protected apps");
+    Check(request(@"hide", NO, NO, YES) != nil && !request(@"unlock", NO, NO, YES) &&
+          ![[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
+          @"Hide did not save native protection or reject stale flags");
+    NSData *catalog = request(@"list", NO, NO, YES);
+    NSDictionary *response = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL];
+    NSPredicate *fixture = [NSPredicate predicateWithFormat:@"directory == %@", @"Protection Fixture.app"];
+    NSDictionary *entry = [response[@"apps"] filteredArrayUsingPredicate:fixture].firstObject;
+    Check([entry[@"isHidden"] isEqual:@YES] && [entry[@"isLocked"] isEqual:@YES], @"Protected catalog lost the flags");
+    NSData *publicCatalog = LCMVisibleAppCatalog(home.path, group.path);
+    NSDictionary *visible = [NSJSONSerialization JSONObjectWithData:publicCatalog options:0 error:NULL];
+    Check([visible[@"apps"] filteredArrayUsingPredicate:fixture].count == 0, @"Protected app leaked into the public catalog");
+    Check(request(@"unhide", YES, YES, YES) && request(@"unlock", NO, YES, YES) &&
+          [[shared stringArrayForKey:@"LCGuestURLSchemes"] containsObject:@"fixture-protected"],
+          @"Unhide or unlock did not restore visibility and routing");
+    Check([NSFileManager.defaultManager removeItemAtURL:[root URLByAppendingPathComponent:@"Protection Fixture.app"]
+                                                error:NULL], @"Could not remove the protection fixture");
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -776,6 +811,7 @@ int main(int argc, char *argv[]) {
         TestWorkspace(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);
+        TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];
     }

@@ -1,0 +1,106 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 831f963..5448850 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -3,6 +3,7 @@
+ #import "LCSharedUtils.h"
+ #import "UIKitPrivate.h"
+ #import "utils.h"
++@import LocalAuthentication;
+
+ #include <mach/mach.h>
+ #include <mach-o/dyld.h>
+@@ -23,10 +24,20 @@
+ #include "LCManagerLaunchPreferences.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
++#include "LCManagerProtection.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmCurrentContainer;
+ static Class lcmInstallerClass;
+ static NSString *lcmActiveInstallID;
++static LAContext *lcmProtectionContext;
++static BOOL lcmProtectionAuthorized;
++
++static void LCMCloseProtectionSession(void) {
++    LAContext *context = lcmProtectionContext;
++    lcmProtectionContext = nil;
++    lcmProtectionAuthorized = NO;
++    [context invalidate];
++}
+
+ @protocol LCMHomeScreenIconSource <NSObject>
+ + (UIImage *)shortcutIconForBundleURL:(NSURL *)url style:(NSInteger)style hostBundle:(NSBundle *)hostBundle
+@@ -182,6 +193,72 @@ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+                                [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
+ }
+
+++(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))completion {
++    if (!completion) {
++        return;
++    }
++    if (!NSThread.isMainThread || isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"] ||
++        ![data isKindOfClass:NSData.class] || data.length > 4096) {
++        completion(nil);
++        return;
++    }
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) {
++        completion(nil);
++        return;
++    }
++    if ([request[@"operation"] isEqual:@"close"]) {
++        LCMCloseProtectionSession();
++        completion(nil);
++        return;
++    }
++    if (lcmActiveInstallID || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
++        completion(nil);
++        return;
++    }
++    void (^reply)(void) = ^{
++        completion(LCMProtectedAppsRequest(request, lcmProtectionAuthorized && !lcmActiveInstallID,
++                                           lcmHostHome, lcAppGroupPath, lcSharedDefaults));
++    };
++    if (lcmProtectionAuthorized) {
++        reply();
++        return;
++    }
++    if (lcmProtectionContext) {
++        completion(nil);
++        return;
++    }
++    static dispatch_once_t observer;
++    dispatch_once(&observer, ^{
++        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
++                                                        object:nil queue:NSOperationQueue.mainQueue
++                                                    usingBlock:^(NSNotification *notification) {
++            LCMCloseProtectionSession();
++        }];
++    });
++    LAContext *context = [LAContext new];
++    NSError *error = nil;
++    if (![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error]) {
++        lcmProtectionAuthorized = [error.domain isEqual:LAErrorDomain] && error.code == LAErrorPasscodeNotSet;
++        reply();
++        return;
++    }
++    lcmProtectionContext = context;
++    [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Manage protected apps in LiveContainer"
++                     reply:^(BOOL success, NSError *evaluationError) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            if (lcmProtectionContext == context) {
++                lcmProtectionContext = nil;
++                lcmProtectionAuthorized = success;
++                reply();
++            } else {
++                completion(nil);
++            }
++        });
++    }];
++}
++
+ +(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {

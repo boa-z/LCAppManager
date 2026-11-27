@@ -58,12 +58,12 @@ static NSDictionary *LCMReadPlist(int directory, const char *filename) {
     return [plist isKindOfClass:NSDictionary.class] ? plist : nil;
 }
 
-static BOOL LCMAllowsVisibility(NSDictionary *record) {
+static BOOL LCMValidVisibility(NSDictionary *record, BOOL allowProtected) {
     for (NSString *key in @[@"isHidden", @"isLocked"]) {
         id value = record[key];
         if (value && (![value isKindOfClass:NSNumber.class] ||
                       CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() ||
-                      [value boolValue])) {
+                      (!allowProtected && [value boolValue]))) {
             return NO;
         }
     }
@@ -110,15 +110,16 @@ static NSArray *LCMContainers(NSDictionary *metadata, NSString *defaultID) {
     return containers;
 }
 
-static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *scope, NSDictionary **manifest) {
+static NSDictionary *LCMAppEntryWithProtection(int descriptor, NSString *directory, NSString *scope,
+                                                NSDictionary **manifest, BOOL allowProtected) {
     NSDictionary *metadata = LCMReadPlist(descriptor, "LCAppInfo.plist");
     id revision = metadata[@"LCPatchRevision"];
     if (![revision isKindOfClass:NSNumber.class] ||
-        CFGetTypeID((__bridge CFTypeRef)revision) != CFNumberGetTypeID() || !LCMAllowsVisibility(metadata)) {
+        CFGetTypeID((__bridge CFTypeRef)revision) != CFNumberGetTypeID() || !LCMValidVisibility(metadata, allowProtected)) {
         return nil;
     }
     NSDictionary *info = LCMReadPlist(descriptor, "Info.plist");
-    if (!info || info[@"LCPatchRevision"] || !LCMAllowsVisibility(info) ||
+    if (!info || info[@"LCPatchRevision"] || !LCMValidVisibility(info, NO) ||
         ![metadata isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) {
         return nil;
     }
@@ -136,6 +137,10 @@ static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *
         entry[@"defaultContainerID"] = defaultID;
     }
     entry[@"remark"] = LCMString(metadata[@"remark"]);
+    if (allowProtected) {
+        entry[@"isHidden"] = @([metadata[@"isHidden"] boolValue]);
+        entry[@"isLocked"] = @([metadata[@"isLocked"] boolValue]);
+    }
     for (NSString *key in @[@"isJITNeeded", @"is32bit"]) {
         id value = metadata[key];
         if ([value isKindOfClass:NSNumber.class]) {
@@ -154,11 +159,15 @@ static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *
     return entry;
 }
 
+static NSDictionary *LCMAppEntry(int descriptor, NSString *directory, NSString *scope, NSDictionary **manifest) {
+    return LCMAppEntryWithProtection(descriptor, directory, scope, manifest, NO);
+}
+
 static BOOL LCMIsAppDirectory(NSString *directory) {
     return [directory hasSuffix:@".app"] && directory.length > 4;
 }
 
-static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
+static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, BOOL protectedOnly) {
     if (!root) {
         return YES;
     }
@@ -179,9 +188,9 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps) {
         if (appDescriptor < 0) {
             continue;
         }
-        NSDictionary *entry = LCMAppEntry(appDescriptor, directory, scope, NULL);
+        NSDictionary *entry = LCMAppEntryWithProtection(appDescriptor, directory, scope, NULL, protectedOnly);
         close(appDescriptor);
-        if (entry) {
+        if (entry && (!protectedOnly || [entry[@"isHidden"] boolValue] || [entry[@"isLocked"] boolValue])) {
             [apps addObject:entry];
         }
     }
@@ -991,7 +1000,7 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
     }
 }
 
-static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
+static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, BOOL protectedOnly) {
     NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
     if (!privateRoot) {
@@ -1001,12 +1010,17 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
         sharedRoot = nil;
     }
     NSMutableArray *apps = [NSMutableArray array];
-    if (!LCMAppendApps(privateRoot, @"private", apps) || !LCMAppendApps(sharedRoot, @"shared", apps)) {
+    if (!LCMAppendApps(privateRoot, @"private", apps, protectedOnly) ||
+        !LCMAppendApps(sharedRoot, @"shared", apps, protectedOnly)) {
         return nil;
     }
     NSData *catalog = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"apps": apps}
                                                       options:0 error:NULL];
     return catalog.length <= 1000000 ? catalog : nil;
+}
+
+static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
+    return LCMAppCatalog(hostHome, hostGroup, NO);
 }
 
 static NSURL *LCMGuestLaunchURL(NSData *data, NSString *hostHome, NSString *hostGroup,

@@ -1,5 +1,6 @@
 #include "LCManagerHostBridge.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerProtection.inc"
 #include <stdlib.h>
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
@@ -102,6 +103,18 @@
     NSUserDefaults *host = [[NSUserDefaults alloc] initWithSuiteName:[@"LCM.Multitask.Host." stringByAppendingString:fixture]];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[@"LCM.Multitask.Shared." stringByAppendingString:fixture]];
     return LCMMultitaskSettingsRequest(request, host, shared);
+}
+
++ (void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))completion {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (!path || ![request isKindOfClass:NSDictionary.class]) {
+        completion(nil);
+        return;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    completion(LCMProtectedAppsRequest(request, YES, [root stringByAppendingPathComponent:@"Home"],
+                                      [root stringByAppendingPathComponent:@"Group"], nil));
 }
 
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {

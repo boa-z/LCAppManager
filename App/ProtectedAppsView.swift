@@ -1,0 +1,100 @@
+import LCManagerKit
+import SwiftUI
+
+struct ProtectedAppsView: View {
+    let reload: () async -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var apps: [LCManagedApp]?
+    @State private var isLoading = true
+    @State private var failed = false
+    private let actions = HostActionClient()
+
+    var body: some View {
+        NavigationView {
+            List {
+                if let apps {
+                    if apps.isEmpty {
+                        Text("No hidden or locked apps.")
+                    } else {
+                        section("Hidden Apps", apps: apps.filter(\.isHidden))
+                        section("Locked Apps", apps: apps.filter { !$0.isHidden })
+                    }
+                } else if isLoading {
+                    ProgressView()
+                } else {
+                    Button("Authenticate") {
+                        Task { await load() }
+                    }
+                }
+            }
+            .navigationTitle("Protected Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .disabled(isLoading)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .alert("Couldn’t Update Protection", isPresented: $failed) {
+                Button("OK", role: .cancel) {}
+            }
+        }
+        .navigationViewStyle(.stack)
+        .privacySensitive()
+        .task { await load() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background {
+                apps = nil
+                dismiss()
+            }
+        }
+        .onDisappear {
+            apps = nil
+            Task { await actions.closeProtectionSession() }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: LocalizedStringKey, apps: [LCManagedApp]) -> some View {
+        if !apps.isEmpty {
+            Section(title) {
+                ForEach(AppSortOrder.alphabetical.sort(apps)) { app in
+                    Menu {
+                        if app.isHidden {
+                            Button("Unhide App") { change(.unhide, app: app) }
+                        } else {
+                            Button("Hide App") { change(.hide, app: app) }
+                        }
+                        Button("Unlock App") { change(.unlock, app: app) }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(app.name).foregroundStyle(.primary)
+                            Text(app.id.scope.rawValue).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("protected-app-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        let result = await actions.protectedApps()
+        if !Task.isCancelled && scenePhase != .background {
+            apps = result
+        }
+        isLoading = false
+    }
+
+    private func change(_ action: HostProtectionAction, app: LCManagedApp) {
+        isLoading = true
+        Task {
+            failed = !(await actions.updateProtection(action, for: app))
+            await load()
+            await reload()
+        }
+    }
+}

@@ -3,3 +3,4 @@ DEVELOPMENT_TEAM =
 PRODUCT_BUNDLE_IDENTIFIER = com.boa-z.LCAppManager
 
 #include? "LocalSigning.xcconfig"
+INFOPLIST_KEY_NSFaceIDUsageDescription = Use Face ID to manage protected apps in LiveContainer.
