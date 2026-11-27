@@ -91,6 +91,18 @@
                             [root stringByAppendingPathComponent:@"Group"]);
 }
 
++ (NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    NSString *fixture = root.stringByDeletingLastPathComponent.lastPathComponent;
+    NSUserDefaults *host = [[NSUserDefaults alloc] initWithSuiteName:[@"LCM.Multitask.Host." stringByAppendingString:fixture]];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[@"LCM.Multitask.Shared." stringByAppendingString:fixture]];
+    return LCMMultitaskSettingsRequest(request, host, shared);
+}
+
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
     if (!path) {

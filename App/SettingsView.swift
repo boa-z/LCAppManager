@@ -6,6 +6,7 @@ struct SettingsView: View {
     let switchMode: () -> Void
     @State private var hostInfo: HostInfo?
     @State private var values: [String: Bool]?
+    @State private var hasMultitaskSettings = false
     @State private var showsDiagnostics = false
     @State private var failed = false
     private let actions = HostActionClient()
@@ -13,6 +14,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                if hasMultitaskSettings {
+                    Section {
+                        NavigationLink("Multitask") {
+                            MultitaskSettingsView()
+                        }
+                    }
+                }
                 if values != nil {
                     Section("Miscellaneous") {
                         preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
@@ -52,6 +60,7 @@ struct SettingsView: View {
             }
             .task {
                 values = actions.preferences()
+                hasMultitaskSettings = actions.multitaskSettings() != nil
                 hostInfo = await host.hostInfo()
             }
         }

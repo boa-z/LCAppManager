@@ -474,6 +474,33 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
                             home, group, YES), @"An external binding selected local data for reset");
 }
 
+static void TestMultitaskSettings(NSUserDefaults *host) {
+    NSString *suite = [@"LCM.Multitask.Shared." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSData *(^request)(NSString *) = ^NSData *(NSString *json) {
+        return LCMMultitaskSettingsRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared);
+    };
+    NSData *initial = request(@"{\"operation\":\"read\"}");
+    NSDictionary *settings = initial ? [NSJSONSerialization JSONObjectWithData:initial options:0 error:NULL] : nil;
+    Check([settings[@"mode"] isEqual:@0] && [settings[@"dockWidth"] isEqual:@80],
+          @"Unexpected initial multitask settings");
+    Check(request(@"{\"operation\":\"set\",\"setting\":\"autoLaunch\",\"value\":true}") &&
+          [host boolForKey:@"LCLaunchInMultitaskMode"] && ![shared objectForKey:@"LCLaunchInMultitaskMode"],
+          @"Auto launch did not use Host defaults");
+    Check(request(@"{\"operation\":\"set\",\"setting\":\"mode\",\"value\":1}") &&
+          [shared integerForKey:@"LCMultitaskMode"] == 1 && ![host objectForKey:@"LCMultitaskMode"],
+          @"Multitask mode did not use shared defaults");
+    Check(request(@"{\"operation\":\"set\",\"setting\":\"dockWidth\",\"value\":92.5}") &&
+          [shared doubleForKey:@"LCDockWidth"] == 92.5, @"Dock width did not use shared defaults");
+    Check(!request(@"{\"operation\":\"set\",\"setting\":\"mode\",\"value\":true}") &&
+          !request(@"{\"operation\":\"set\",\"setting\":\"mode\",\"value\":0.5}") &&
+          !request(@"{\"operation\":\"set\",\"setting\":\"dockWidth\",\"value\":121}") &&
+          !request(@"{\"operation\":\"set\",\"setting\":\"autoLaunch\",\"value\":0}") &&
+          !request(@"{\"operation\":\"set\",\"setting\":\"LCStrictHiding\",\"value\":false}"),
+          @"Multitask settings accepted invalid values or keys");
+    [shared removePersistentDomainForName:suite];
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -685,6 +712,7 @@ int main(int argc, char *argv[]) {
         TestUninstall(privateRoot, sharedRoot, home, group);
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
+        TestMultitaskSettings(defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];
     }

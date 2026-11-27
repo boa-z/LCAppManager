@@ -179,4 +179,27 @@ final class HostBridgeSmokeTests: XCTestCase {
         let restored = NSPredicate(format: "value == %@", original)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: preference)], timeout: 5), .completed)
     }
+
+    @MainActor
+    func testMultitaskAutoLaunchPersistsInHost() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+        app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
+        app.buttons["Multitask"].tap()
+        let autoLaunch = app.switches["host-multitask-autoLaunch"]
+        XCTAssertTrue(autoLaunch.waitForExistence(timeout: 5))
+        let launchValue = try XCTUnwrap(autoLaunch.value as? String)
+        autoLaunch.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0)).tap()
+        let updated = NSPredicate(format: "value != %@", launchValue)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updated, object: autoLaunch)], timeout: 5), .completed)
+        app.navigationBars["Multitask"].buttons["Settings"].tap()
+        app.buttons["Multitask"].tap()
+        XCTAssertTrue(autoLaunch.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(autoLaunch.value as? String, launchValue)
+    }
 }

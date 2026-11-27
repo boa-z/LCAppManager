@@ -223,6 +223,28 @@ public struct HostActionClient: Sendable {
                   as: [String: Bool].self)
     }
 
+    public func multitaskSettings() -> HostMultitaskSettings? {
+        readMultitaskSettings(["operation": "read"])
+    }
+
+    public func setMultitaskToggle(_ setting: HostMultitaskSettings.Toggle, enabled: Bool) -> HostMultitaskSettings? {
+        readMultitaskSettings(["operation": "set", "setting": setting.rawValue, "value": enabled])
+    }
+
+    public func setMultitaskMode(_ mode: HostMultitaskSettings.Mode) -> HostMultitaskSettings? {
+        readMultitaskSettings(["operation": "set", "setting": "mode", "value": mode.rawValue])
+    }
+
+    public func setMultitaskDockWidth(_ width: Double) -> HostMultitaskSettings? {
+        readMultitaskSettings(["operation": "set", "setting": "dockWidth", "value": width])
+    }
+
+    private func readMultitaskSettings(_ fields: [String: Any]) -> HostMultitaskSettings? {
+        guard let data = invoke(fields, using: "lcManagerMultitaskSettingsV1:") as? Data,
+              data.count <= 1024 else { return nil }
+        return try? JSONDecoder().decode(HostMultitaskSettings.self, from: data)
+    }
+
     public func tweaks(in path: [String]) -> [HostTweakItem]? {
         workspace(["operation": "listTweaks", "path": path], as: [HostTweakItem].self)?
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

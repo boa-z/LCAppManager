@@ -85,6 +85,61 @@ static BOOL LCMWorkspaceBoolean(id value) {
         CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
 }
 
+static NSData *LCMMultitaskSettingsRequest(NSData *data, NSUserDefaults *host, NSUserDefaults *shared) {
+    if (![data isKindOfClass:NSData.class] || data.length > 1024 || !host) {
+        return nil;
+    }
+    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![request isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    NSDictionary *hostKeys = @{@"autoLaunch": @"LCLaunchInMultitaskMode", @"maximized": @"LCLaunchMultitaskMaximized"};
+    NSDictionary *sharedKeys = @{@"bottomWindowBar": @"LCMultitaskBottomWindowBar", @"autoEndPiP": @"LCAutoEndPiP",
+                                  @"skipTerminatedScreen": @"LCSkipTerminatedScreen", @"oneAppOnStage": @"LCMaxOneAppOnStage",
+                                  @"hideCollapsedDock": @"LCHideCollapsedDock"};
+    NSString *modeKey = @"LCMultitaskMode";
+    NSString *widthKey = @"LCDockWidth";
+    id operation = request[@"operation"];
+    if ([operation isEqual:@"set"]) {
+        id setting = request[@"setting"];
+        id value = request[@"value"];
+        if (![setting isKindOfClass:NSString.class]) {
+            return nil;
+        }
+        if (hostKeys[setting] && LCMWorkspaceBoolean(value)) {
+            [host setBool:[value boolValue] forKey:hostKeys[setting]];
+        } else if (shared && sharedKeys[setting] && LCMWorkspaceBoolean(value)) {
+            [shared setBool:[value boolValue] forKey:sharedKeys[setting]];
+        } else if (shared && [value isKindOfClass:NSNumber.class] && !LCMWorkspaceBoolean(value)) {
+            double number = [value doubleValue];
+            if ([setting isEqual:@"mode"] && (number == 0 || number == 1)) {
+                [shared setInteger:(NSInteger)number forKey:modeKey];
+            } else if ([setting isEqual:@"dockWidth"] && number >= 20 && number <= 120) {
+                [shared setDouble:number forKey:widthKey];
+            } else {
+                return nil;
+            }
+        } else {
+            return nil;
+        }
+    } else if (![operation isEqual:@"read"]) {
+        return nil;
+    }
+    NSMutableDictionary *toggles = [NSMutableDictionary dictionary];
+    for (NSString *setting in hostKeys) {
+        toggles[setting] = @([host boolForKey:hostKeys[setting]]);
+    }
+    if (!shared) {
+        return LCMWorkspaceJSON(@{@"toggles": toggles});
+    }
+    for (NSString *setting in sharedKeys) {
+        toggles[setting] = @([shared boolForKey:sharedKeys[setting]]);
+    }
+    double width = [shared doubleForKey:widthKey];
+    return LCMWorkspaceJSON(@{@"toggles": toggles, @"mode": @([shared integerForKey:modeKey] == 1 ? 1 : 0),
+                              @"dockWidth": @(width >= 20 && width <= 120 ? width : 80)});
+}
+
 static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *defaults) {
     NSDictionary *keys = @{@"frameShortcutIcons": @"LCFrameShortcutIcons",
                             @"switchWithoutAsking": @"LCSwitchAppWithoutAsking",

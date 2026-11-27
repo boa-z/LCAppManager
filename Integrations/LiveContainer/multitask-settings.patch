@@ -1,0 +1,18 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -156,3 +156,14 @@
+++(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        return nil;
++    }
++    if (@available(iOS 16.0, *)) {
++        return LCMMultitaskSettingsRequest(request, lcUserDefaults, lcSharedDefaults);
++    }
++    return nil;
++}
++
+ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID) {
+         return nil;
