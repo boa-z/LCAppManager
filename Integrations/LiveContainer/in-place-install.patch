@@ -1,0 +1,290 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index bafc2c9..19c2324 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -22,6 +22,13 @@
+ #include "LCManagerWorkspace.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmCurrentContainer;
++static Class lcmInstallerClass;
++static NSString *lcmActiveInstallID;
++
++@protocol LCMIPAInstallSession
+++ (BOOL)startWithArchive:(NSURL *)archive applications:(NSURL *)applications sharedApplications:(NSURL *)shared;
+++ (NSDictionary *)status;
++@end
+ 
+ extern char **environ;
+ static int (*appMain)(int, char**, char**);
+@@ -77,7 +84,7 @@ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+ }
+ 
+ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+-    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID) {
+         return nil;
+     }
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+@@ -108,6 +115,9 @@ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+         return @(LCMStageManagerInstall(lcUserDefaults, request, lcmHostHome));
+     }
+     if ([operation isEqual:@"open"] && NSThread.isMainThread) {
++        if (lcmActiveInstallID) {
++            return @NO;
++        }
+         NSDictionary *pending = [lcUserDefaults dictionaryForKey:LCMPendingRequestKey];
+         if (LCMPendingRequestIsCurrent(pending) && [pending[@"kind"] isEqual:@"installLocal"]) {
+             NSURLComponents *route = [NSURLComponents new];
+@@ -121,6 +131,77 @@ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+     return @NO;
+ }
+ 
+++(NSDictionary *)lcManagerInPlaceInstallV1:(NSString *)operation {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"] ||
++        !NSThread.isMainThread || ![operation isKindOfClass:NSString.class]) {
++        return nil;
++    }
++    if ([operation isEqual:@"capabilities"]) {
++        return @{@"state": @"available"};
++    }
++    @synchronized (lcUserDefaults) {
++        NSDictionary *pending = [lcUserDefaults dictionaryForKey:LCMPendingRequestKey];
++        BOOL local = [pending[@"kind"] isEqual:@"installLocal"];
++        if ([operation isEqual:@"status"]) {
++            if (!lcmActiveInstallID) {
++                return nil;
++            }
++            NSDictionary *status = [(Class<LCMIPAInstallSession>)lcmInstallerClass status];
++            if ([status[@"state"] isEqual:@"installed"] || [status[@"state"] isEqual:@"failed"]) {
++                if (local && [pending[@"id"] isEqual:lcmActiveInstallID]) {
++                    LCMDiscardExpiredInstall(pending, lcmHostHome);
++                    [lcUserDefaults removeObjectForKey:LCMPendingRequestKey];
++                }
++                lcmActiveInstallID = nil;
++            } else if ([status[@"state"] isEqual:@"hostReview"]) {
++                lcmActiveInstallID = nil;
++            }
++            return status;
++        }
++        if (lcmActiveInstallID || !local) {
++            return nil;
++        }
++        if ([operation isEqual:@"discard"]) {
++            LCMDiscardExpiredInstall(pending, lcmHostHome);
++            [lcUserDefaults removeObjectForKey:LCMPendingRequestKey];
++            return @{@"state": @"discarded"};
++        }
++        if (![operation isEqual:@"start"] || !LCMPendingRequestIsCurrent(pending)) {
++            return nil;
++        }
++        NSString *filename = LCMStagedInstallName(pending[@"id"]);
++        int inbox = filename ? LCMOpenInstallInbox(lcmHostHome, NO) : -1;
++        if (inbox < 0) {
++            return nil;
++        }
++        struct stat attributes;
++        BOOL archiveExists = fstatat(inbox, filename.fileSystemRepresentation, &attributes, AT_SYMLINK_NOFOLLOW) == 0 &&
++                             S_ISREG(attributes.st_mode);
++        close(inbox);
++        NSURL *applications = LCMApplicationsRoot(lcmHostHome, @"Documents");
++        if (!archiveExists || !applications) {
++            return nil;
++        }
++        if (!lcmInstallerClass) {
++            NSString *binary = [lcMainBundle.privateFrameworksPath stringByAppendingPathComponent:
++                                @"LiveContainerSwiftUI.framework/LiveContainerSwiftUI"];
++            if (binary && dlopen(binary.fileSystemRepresentation, RTLD_LAZY | RTLD_LOCAL)) {
++                lcmInstallerClass = NSClassFromString(@"LCManagerIPAInstallSession");
++            }
++        }
++        NSURL *archive = [[applications.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Inbox"]
++                          URLByAppendingPathComponent:filename];
++        NSURL *shared = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
++        if (![(Class<LCMIPAInstallSession>)lcmInstallerClass startWithArchive:archive
++                                              applications:applications sharedApplications:shared]) {
++            return @{@"state": @"hostReview"};
++        }
++        lcmActiveInstallID = pending[@"id"];
++        return [(Class<LCMIPAInstallSession>)lcmInstallerClass status];
++    }
++}
++
+ + (instancetype)lcSharedDefaults {
+     if(!lcSharedDefaults) {
+         lcSharedDefaults = [[NSUserDefaults alloc] initWithSuiteName: [LCSharedUtils appGroupID]];
+diff --git a/LiveContainer/LCSharedUtils.m b/LiveContainer/LCSharedUtils.m
+index 9809e4c..5f95bef 100644
+--- a/LiveContainer/LCSharedUtils.m
++++ b/LiveContainer/LCSharedUtils.m
+@@ -120,7 +120,7 @@ + (NSURL*) appGroupPath {
+ }
+ 
+ + (NSString *)certificatePassword {
+-    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: NSUserDefaults.standardUserDefaults;
++    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults ?: lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
+     return [nud objectForKey:@"LCCertificatePassword"];
+ }
+ 
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.m b/LiveContainerSwiftUI/Models/LCAppInfo.m
+index 0bdd099..35d3e30 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.m
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.m
+@@ -6,6 +6,7 @@
+ #import "LCAppInfo.h"
+ #import "LCUtils.h"
+ #import "../../LiveContainer/LCSharedUtils.h"
++#import "../../LiveContainer/utils.h"
+ 
+ 
+ @implementation LCAppInfo
+@@ -294,13 +295,14 @@ - (void)save {
+ }
+ 
+ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSString* errorInfo))completetionHandler progressHandler:(void(^)(NSProgress* progress))progressHandler forceSign:(BOOL)forceSign {
+-    [NSUserDefaults.standardUserDefaults setObject:@(YES) forKey:@"SigningInProgress"];
++    NSUserDefaults *hostDefaults = NSUserDefaults.lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
++    [hostDefaults setBool:YES forKey:@"SigningInProgress"];
+     NSString *appPath = self.bundlePath;
+ 
+     NSMutableDictionary *info = _info;
+     NSMutableDictionary *infoPlist = _infoPlist;
+     if (!info) {
+-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++        [hostDefaults removeObjectForKey:@"SigningInProgress"];
+         completetionHandler(NO, @"Info.plist not found");
+         return;
+     }
+@@ -342,7 +344,7 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+             error = @"The app you tried to install is encrypted. Please provide decrypted app.";
+         }
+         if (error) {
+-            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++            [hostDefaults removeObjectForKey:@"SigningInProgress"];
+             completetionHandler(NO, error);
+             return;
+         }
+@@ -356,7 +358,7 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+         }
+         error = [self patchGuestExtensions];
+         if (error) {
+-            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++            [hostDefaults removeObjectForKey:@"SigningInProgress"];
+             completetionHandler(NO, error);
+             return;
+         }
+@@ -367,7 +369,7 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+     }
+ 
+     if (!LCSharedUtils.certificatePassword || self.is32bit || self.dontSign) {
+-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++        [hostDefaults removeObjectForKey:@"SigningInProgress"];
+         completetionHandler(YES, nil);
+         return;
+     }
+@@ -378,14 +380,14 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+         bool signatureValid = checkCodeSignature(executablePath.UTF8String);
+         
+         if(signatureValid) {
+-            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++            [hostDefaults removeObjectForKey:@"SigningInProgress"];
+             completetionHandler(YES, nil);
+             return;
+         }
+     }
+     
+     if (!LCUtils.certificateData) {
+-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++        [hostDefaults removeObjectForKey:@"SigningInProgress"];
+         completetionHandler(NO, @"lc.signer.noCertificateFoundErr");
+         return;
+     }
+@@ -394,7 +396,7 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+         NSURL *appPathURL = [NSURL fileURLWithPath:appPath];
+             void (^signCompletionHandler)(BOOL success, NSError *error)  = ^(BOOL success, NSError *_Nullable error) {
+                 dispatch_async(dispatch_get_main_queue(), ^{
+-                    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
++                    [hostDefaults removeObjectForKey:@"SigningInProgress"];
+                     if(!success) {
+                         completetionHandler(NO, error.localizedDescription);
+                     } else {
+@@ -616,7 +618,8 @@ - (void)setDoUseLCBundleId:(bool)doUseLCBundleId {
+     NSString *infoPath = [NSString stringWithFormat:@"%@/Info.plist", self.bundlePath];
+     if(doUseLCBundleId) {
+         _info[@"LCOrignalBundleIdentifier"] = _infoPlist[@"CFBundleIdentifier"];
+-        _infoPlist[@"CFBundleIdentifier"] = NSBundle.mainBundle.bundleIdentifier;
++        NSBundle *hostBundle = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
++        _infoPlist[@"CFBundleIdentifier"] = hostBundle.bundleIdentifier;
+     } else if (_info[@"LCOrignalBundleIdentifier"]) {
+         _infoPlist[@"CFBundleIdentifier"] = _info[@"LCOrignalBundleIdentifier"];
+         [_info removeObjectForKey:@"LCOrignalBundleIdentifier"];
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index 9cb1f16..091eb7f 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -7,6 +7,7 @@
+ 
+ #import "LCUtils.h"
+ #import "../../LiveContainer/LCSharedUtils.h"
++#import "../../LiveContainer/utils.h"
+ #import "LCAppInfo.h"
+ #import "../MultitaskSupport/DecoratedAppSceneViewController.h"
+ #import "../../ZSign/zsigner.h"
+@@ -24,9 +25,9 @@ @implementation LCUtils
+ #pragma mark Certificate & password
+ 
+ + (NSData *)certificateData {
+-    NSUserDefaults* nud = [[NSUserDefaults alloc] initWithSuiteName:[LCSharedUtils appGroupID]];
++    NSUserDefaults* nud = NSUserDefaults.lcSharedDefaults;
+     if(!nud) {
+-        nud = NSUserDefaults.standardUserDefaults;
++        nud = NSUserDefaults.lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
+     }
+     return [nud objectForKey:@"LCCertificateData"];
+ }
+@@ -97,7 +98,9 @@ + (void)loadStoreFrameworksWithError2:(NSError **)error {
+     static BOOL loaded = NO;
+     if (loaded) return;
+ 
+-    void* handle = dlopen("@executable_path/Frameworks/ZSign.dylib", RTLD_GLOBAL);
++    NSBundle *hostBundle = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
++    NSString *signerPath = [hostBundle.privateFrameworksPath stringByAppendingPathComponent:@"ZSign.dylib"];
++    void* handle = dlopen(signerPath.fileSystemRepresentation, RTLD_LAZY | RTLD_GLOBAL);
+     const char* dlerr = dlerror();
+     if (!handle || (uint64_t)handle > 0xf00000000000) {
+         if (dlerr) {
+@@ -142,7 +145,8 @@ + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)
+ 
+     NSLog(@"[LC] starting signing...");
+     
+-    NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:NSBundle.mainBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
++    NSBundle *hostBundle = NSUserDefaults.lcMainBundle ?: NSBundle.mainBundle;
++    NSProgress* ans = [NSClassFromString(@"ZSigner") signWithAppPath:[path path] bundleId:hostBundle.bundleIdentifier cert:self.certificateData pass:LCSharedUtils.certificatePassword completionHandler:completionHandler];
+     
+     return ans;
+ }
+diff --git a/LiveContainerSwiftUI/Utilities/Shared.swift b/LiveContainerSwiftUI/Utilities/Shared.swift
+index ae43c75..864d4f1 100644
+--- a/LiveContainerSwiftUI/Utilities/Shared.swift
++++ b/LiveContainerSwiftUI/Utilities/Shared.swift
+@@ -155,15 +155,13 @@ extension String: @retroactive Error {}
+ extension String: @retroactive LocalizedError {
+     public var errorDescription: String? { return self }
+         
+-    private static var enBundle : Bundle? = {
+-        let language = "en"
+-        let path = Bundle.main.path(forResource:language, ofType: "lproj")
+-        let bundle = Bundle(path: path!)
+-        return bundle
+-    }()
++    private static var localizationBundle: Bundle { UserDefaults.lcMainBundle() ?? .main }
++
++    private static let enBundle = localizationBundle.path(forResource: "en", ofType: "lproj")
++        .flatMap { Bundle(path: $0) }
+     
+     var loc: String {
+-        let message = NSLocalizedString(self, comment: "")
++        let message = String.localizationBundle.localizedString(forKey: self, value: nil, table: nil)
+         if message != self {
+             return message
+         }

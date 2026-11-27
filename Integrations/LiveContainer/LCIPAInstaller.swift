@@ -9,6 +9,11 @@ enum LCIPAInstaller {
         fileprivate let bundle: URL
         fileprivate let appInfo: LCAppInfo
 
+        var hasSavedMetadata: Bool {
+            FileManager.default.fileExists(atPath: bundle.appendingPathComponent("LCAppInfo.plist").path) ||
+                appInfo.isHidden || appInfo.isLocked
+        }
+
         func discard() {
             try? FileManager.default.removeItem(at: stagingDirectory)
         }
@@ -65,16 +70,21 @@ enum LCIPAInstaller {
     }
 
     static func install(_ prepared: Prepared, directory: String, in applications: URL,
-                        replacing previous: LCAppInfo?, skipSigning: Bool, progress: Progress) async throws -> Installed {
+                        replacing previous: LCAppInfo?, skipSigning: Bool, progress: Progress,
+                        requireSuccessfulSigning: Bool = false) async throws -> Installed {
         guard isComponent(directory), directory.hasSuffix(".app"), directory.count > 4 else {
             throw "lc.appList.appInfoInitError".loc
         }
         let fileManager = FileManager.default
-        let destination = applications.appendingPathComponent(directory, isDirectory: true)
+        let published = applications.appendingPathComponent(directory, isDirectory: true)
+        let destination = requireSuccessfulSigning
+            ? prepared.stagingDirectory.appendingPathComponent(directory, isDirectory: true)
+            : published
         let backup: URL?
         if let previous {
             guard let path = previous.bundlePath(),
-                  URL(fileURLWithPath: path).standardizedFileURL.path == destination.standardizedFileURL.path else {
+                  !requireSuccessfulSigning,
+                  URL(fileURLWithPath: path).standardizedFileURL.path == published.standardizedFileURL.path else {
                 throw "lc.appList.appInfoInitError".loc
             }
             let rollback = applications.appendingPathComponent(".LCInstall-Backup-\(UUID().uuidString)")
@@ -101,6 +111,9 @@ enum LCIPAInstaller {
                 if let child { progress.addChild(child, withPendingUnitCount: 20) }
             }, forceSign: false)
         }
+        if requireSuccessfulSigning && !signing.success {
+            throw (signing.message ?? "lc.signer.latestCertificateInvalidErr").loc
+        }
 
         if let previous {
             preserveConfiguration(from: previous, in: info)
@@ -108,6 +121,16 @@ enum LCIPAInstaller {
             info.spoofSDKVersion = true
         }
         info.installationDate = .now
+        if requireSuccessfulSigning {
+            let metadataPath = destination.appendingPathComponent("LCAppInfo.plist").path
+            guard let metadata = NSDictionary(contentsOfFile: metadataPath),
+                  let revision = metadata["LCPatchRevision"] as? Int, revision > 0,
+                  metadata["installationDate"] is Date else {
+                throw "lc.appList.appInfoInitError".loc
+            }
+            try fileManager.moveItem(at: destination, to: published)
+            info.setBundlePath(published.path)
+        }
         if let backup { try? fileManager.removeItem(at: backup) }
         let message = signing.message.map { message in
             signing.success ? "\("lc.appList.signSuccessWithError".loc)\n\n\(message)" : message.loc
@@ -158,5 +181,83 @@ enum LCIPAInstaller {
         info.lastLaunched = previous.lastLaunched
         info.autoSaveDisabled = false
         info.save()
+    }
+}
+
+@MainActor
+@objc(LCManagerIPAInstallSession)
+final class LCManagerIPAInstallSession: NSObject {
+    private static var progress: Progress?
+    private static var result: [String: Any] = [:]
+
+    @objc class func status() -> NSDictionary {
+        if let progress {
+            return ["state": "installing", "fraction": progress.fractionCompleted]
+        }
+        return result as NSDictionary
+    }
+
+    @objc(startWithArchive:applications:sharedApplications:)
+    class func start(archive: URL, applications: URL, sharedApplications: URL?) -> Bool {
+        guard progress == nil else { return false }
+        let current = Progress.discreteProgress(totalUnitCount: 100)
+        progress = current
+        result = [:]
+        Task {
+            defer { progress = nil }
+            do {
+                let prepared = try await LCIPAInstaller.prepare(
+                    archive, stagingRoot: archive.deletingLastPathComponent(), progress: current
+                )
+                defer { prepared.discard() }
+                let directory = "\(prepared.directoryStem).app"
+                let roots = [applications, sharedApplications].compactMap { $0 }
+                guard !prepared.hasSavedMetadata,
+                      !FileManager.default.fileExists(atPath: applications.appendingPathComponent(directory).path),
+                      roots.allSatisfy({ canInstallNewApp(prepared.bundleIdentifier, in: $0) }) else {
+                    result = ["state": "hostReview"]
+                    return
+                }
+                let sharedDefaults = UserDefaults.lcShared() ?? LCUtils.appGroupUserDefault
+                let installed = try await LCIPAInstaller.install(
+                    prepared, directory: directory, in: applications, replacing: nil,
+                    skipSigning: sharedDefaults.bool(forKey: "LCDontSignApp"),
+                    progress: current, requireSuccessfulSigning: true
+                )
+                if let schemes = installed.appInfo.urlSchemes() as? [String], !schemes.isEmpty {
+                    sharedDefaults.mutableArrayValue(forKey: "LCGuestURLSchemes").addObjects(from: schemes)
+                }
+                result = ["state": "installed"]
+                result["message"] = installed.signingMessage
+            } catch {
+                result = ["state": "failed", "message": error.localizedDescription]
+            }
+        }
+        return true
+    }
+
+    private class func canInstallNewApp(_ identifier: String, in root: URL) -> Bool {
+        guard let children = try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+        ) else { return false }
+        return children.allSatisfy { child in
+            guard child.pathExtension.lowercased() == "app" else { return true }
+            guard let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink == false,
+                  let manifest = plist(named: "Info.plist", in: child),
+                  let declared = manifest["CFBundleIdentifier"] as? String else { return false }
+            let saved = plist(named: "LCAppInfo.plist", in: child)
+            let original = (saved?["LCOrignalBundleIdentifier"] ?? manifest["LCOrignalBundleIdentifier"]) as? String
+            return identifier != (original ?? declared)
+        }
+    }
+
+    private class func plist(named name: String, in bundle: URL) -> [String: Any]? {
+        let url = bundle.appendingPathComponent(name)
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false,
+              let size = values.fileSize, size <= 1_000_000,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 }

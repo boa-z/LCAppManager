@@ -76,6 +76,10 @@ The packaging command follows the regular LiveContainer IPA layout and produces 
 
 ## Source catalog and installation handoff
 
+On the development Host, `lcManagerInPlaceInstallV1:` consumes the same local IPA staging slot after confirmation in LCAppManager. The primary Classic runtime loads the Host framework by its retained bundle path and calls `LCManagerIPAInstallSession`, which reuses `LCIPAInstaller` without starting the launcher. The installer resolves signing state, the signer path, the signing Bundle ID and localized errors from the retained Host context. A new application is published under private `Documents/Applications` after patching, any signing the Host requires, and initial metadata persistence succeed. LCAppManager receives progress and a terminal result, then reloads the filtered catalog.
+
+The session skips direct installation when an existing private or shared copy matches, the destination is occupied, archived LiveContainer metadata is present, or the conflict scan cannot finish. It preserves the staged IPA for the existing native review route, which handles duplicate selection and any hidden-app authentication. The response carries no matching application metadata. Extensions, secondary instances and Hosts without the new selector follow the existing capability rules.
+
 LCAppManager can fetch and display a software source with ordinary HTTPS in standalone mode. In the pinned LiveContainer source, Guest bootstrap replaces the standard defaults with a Guest-identifier domain in [`NSUserDefaults.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/Tweaks/NSUserDefaults.m). Guest subscription persistence still needs a device check.
 
 The host's [`LCAppListView.handleURL`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift#L1164) handles an `install` route with a `url` query argument. The route starts the host install flow and exposes no completion result to the caller. The Sources tab also exposes shareable HTTPS download URLs for a manual handoff on stock hosts.

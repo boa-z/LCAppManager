@@ -13,7 +13,12 @@ struct AppsView: View {
     @State private var showsInstall = false
     @State private var showsFilePicker = false
     @State private var isStagingInstall = false
+    @State private var installFraction: Double?
+    @State private var installArchiveName = ""
+    @State private var installError: String?
+    @State private var signingWarning: String?
     @State private var localInstallReady = false
+    @State private var needsHostReview = false
     @State private var localInstallFailed = false
     @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
@@ -52,6 +57,9 @@ struct AppsView: View {
     private var screen: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
+                if let installFraction {
+                    ProgressView("Installing \(installArchiveName)…", value: installFraction)
+                }
                 if let snapshot {
                     Text(message(for: snapshot.host.connection))
                         .font(.footnote)
@@ -87,13 +95,13 @@ struct AppsView: View {
                             Label("Install from URL", systemImage: "link.badge.plus")
                         }
                     } label: {
-                        if isStagingInstall {
+                        if isStagingInstall || installFraction != nil {
                             ProgressView()
                         } else {
                             Label("Add", systemImage: "plus")
                         }
                     }
-                    .disabled(isStagingInstall)
+                    .disabled(isStagingInstall || installFraction != nil)
                 }
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -146,24 +154,26 @@ struct AppsView: View {
         .fileImporter(isPresented: $showsFilePicker, allowedContentTypes: Self.installArchiveTypes) { result in
             switch result {
             case .success(let url):
-                isStagingInstall = true
-                Task {
-                    let accepted = await Task.detached(priority: .userInitiated) {
-                        HostActionClient().requestLocalInstall(from: url)
-                    }.value
-                    isStagingInstall = false
-                    localInstallReady = accepted
-                    localInstallFailed = !accepted
-                }
+                stageArchive(url)
             case .failure:
                 localInstallFailed = true
             }
         }
-        .alert("IPA Ready for Review", isPresented: $localInstallReady) {
+        .alert("Install IPA?", isPresented: $localInstallReady) {
+            Button("Install", action: installArchive)
+            Button("Cancel", role: .cancel) { HostActionClient().discardStagedArchive() }
+        } message: {
+            Text(installArchiveName)
+        }
+        .alert("Review in LiveContainer", isPresented: $needsHostReview) {
             Button("Open LiveContainer") {
                 localInstallHandoffFailed = !HostActionClient().openHostForLocalInstall()
             }
-            Button("Later", role: .cancel) {}
+            if HostActionClient().canInstallInPlace {
+                Button("Cancel", role: .cancel) { HostActionClient().discardStagedArchive() }
+            } else {
+                Button("Later", role: .cancel) {}
+            }
         } message: {
             Text("Review this installation in LiveContainer within 10 minutes.")
         }
@@ -172,10 +182,17 @@ struct AppsView: View {
         } message: {
             Text("The Host did not accept the transition. Reopen LiveContainer to review the request.")
         }
-        .alert("Couldn’t Prepare IPA", isPresented: $localInstallFailed) {
+        .alert("Couldn’t Install IPA", isPresented: $localInstallFailed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Check that the archive is accessible and that LiveContainer has no pending request.")
+            Text(installError ?? "Check that the archive is accessible and that LiveContainer has no pending request.")
+        }
+        .alert("Signing Warning", isPresented: Binding(get: { signingWarning != nil }, set: {
+            if !$0 { signingWarning = nil }
+        })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(signingWarning ?? "")
         }
         .sheet(isPresented: $showsCustomSort) {
             CustomAppSortView(apps: sortMode.sort(snapshot?.apps ?? [], customOrder: customOrder)) { apps in
@@ -187,6 +204,50 @@ struct AppsView: View {
     }
 
     private static let installArchiveTypes = ["ipa", "tipa"].compactMap { UTType(filenameExtension: $0) }
+
+    @MainActor
+    private func stageArchive(_ url: URL) {
+        isStagingInstall = true
+        installError = nil
+        installArchiveName = url.lastPathComponent
+        Task {
+            let client = HostActionClient()
+            let accepted = await Task.detached(priority: .userInitiated) {
+                client.requestLocalInstall(from: url)
+            }.value
+            isStagingInstall = false
+            if accepted {
+                if client.canInstallInPlace {
+                    localInstallReady = true
+                } else {
+                    needsHostReview = true
+                }
+            } else {
+                localInstallFailed = true
+            }
+        }
+    }
+
+    @MainActor
+    private func installArchive() {
+        installFraction = 0
+        Task {
+            let result = await HostActionClient().installStagedArchive { fraction in
+                installFraction = min(max(fraction, 0), 1)
+            }
+            installFraction = nil
+            switch result {
+            case .installed(let warning):
+                await refresh()
+                signingWarning = warning
+            case .failed(let message):
+                installError = message
+                localInstallFailed = true
+            case .hostReview:
+                needsHostReview = true
+            }
+        }
+    }
 
     @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
@@ -209,6 +270,7 @@ struct AppsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .clipShape(Circle())
+                    .disabled(installFraction != nil)
                     .accessibilityLabel("Run \(app.name)")
                     .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }

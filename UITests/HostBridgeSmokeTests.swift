@@ -20,7 +20,8 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
         cancel.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.alerts["IPA Ready for Review"].exists)
+        XCTAssertFalse(app.alerts["Review in LiveContainer"].exists)
+        XCTAssertFalse(app.alerts["Install IPA?"].exists)
     }
 
     @MainActor

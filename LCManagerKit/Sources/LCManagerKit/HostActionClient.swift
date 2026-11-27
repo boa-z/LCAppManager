@@ -163,6 +163,41 @@ public struct HostActionClient: Sendable {
         request(["operation": "capabilities"], using: "lcManagerLocalInstallV1:")
     }
 
+    public enum LocalInstallState: Sendable {
+        case installed(String?)
+        case failed(String?)
+        case hostReview
+    }
+
+    @MainActor
+    public var canInstallInPlace: Bool {
+        inPlaceInstall("capabilities")?["state"] as? String == "available"
+    }
+
+    @MainActor
+    public func installStagedArchive(onProgress: (Double) -> Void) async -> LocalInstallState {
+        var response = inPlaceInstall("start")
+        while response?["state"] as? String == "installing" {
+            onProgress(response?["fraction"] as? Double ?? 0)
+            do {
+                try await Task.sleep(nanoseconds: 250_000_000)
+            } catch {
+                return .failed(nil)
+            }
+            response = inPlaceInstall("status")
+        }
+        switch response?["state"] as? String {
+        case "installed": return .installed(response?["message"] as? String)
+        case "failed": return .failed(response?["message"] as? String)
+        default: return .hostReview
+        }
+    }
+
+    @MainActor
+    public func discardStagedArchive() {
+        _ = inPlaceInstall("discard")
+    }
+
     public func requestLocalInstall(from url: URL) -> Bool {
         #if os(iOS)
         guard url.isFileURL, ["ipa", "tipa"].contains(url.pathExtension.lowercased()) else { return false }
@@ -184,6 +219,11 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func openHostForLocalInstall() -> Bool {
         request(["operation": "open"], using: "lcManagerLocalInstallV1:")
+    }
+
+    @MainActor
+    private func inPlaceInstall(_ operation: String) -> [String: Any]? {
+        invoke(operation as NSString, using: "lcManagerInPlaceInstallV1:") as? [String: Any]
     }
 
     private func request(_ fields: [String: String], using name: String) -> Bool {
@@ -238,12 +278,16 @@ public struct HostActionClient: Sendable {
     }
 
     private func invoke(_ fields: [String: Any], using name: String) -> AnyObject? {
+        guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+        return invoke(data as NSData, using: name)
+    }
+
+    private func invoke(_ argument: AnyObject, using name: String) -> AnyObject? {
         #if os(iOS)
-        guard let (method, selector) = bridgeMethod(named: name),
-              let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+        guard let (method, selector) = bridgeMethod(named: name) else { return nil }
         typealias Handler = @convention(c) (AnyClass, Selector, AnyObject) -> Unmanaged<AnyObject>?
         let handle = unsafeBitCast(method_getImplementation(method), to: Handler.self)
-        return handle(UserDefaults.self, selector, data as NSData)?.takeUnretainedValue()
+        return handle(UserDefaults.self, selector, argument)?.takeUnretainedValue()
         #else
         return nil
         #endif
