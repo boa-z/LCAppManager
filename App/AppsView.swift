@@ -326,7 +326,7 @@ struct AppsView: View {
             Text(signingWarning ?? "")
         }
         .sheet(isPresented: $showsCustomSort) {
-            CustomAppSortView(apps: sortMode.sort(snapshot?.apps ?? [], customOrder: customOrder)) { apps in
+            CustomAppSortView(apps: sortMode.sort(snapshot.map(appList) ?? [], customOrder: customOrder)) { apps in
                 if let data = try? JSONEncoder().encode(apps.map(AppSortOrder.customIdentifier(for:))) {
                     savedCustomOrder = data
                 }
@@ -418,12 +418,17 @@ struct AppsView: View {
         }
     }
 
+    private func appList(_ snapshot: AppRepository.Snapshot) -> [LCManagedApp] {
+        guard !snapshot.usesAppListPresentation, snapshot.host.connection == .connected else { return snapshot.apps }
+        let visibleIDs = Set(snapshot.apps.map(\.id))
+        return snapshot.apps + (lockedPreviews ?? []).filter { !visibleIDs.contains($0.id) }
+    }
+
     @ViewBuilder
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
         let supportsProtection = snapshot.host.connection == .connected && HostActionClient().canManageProtectedApps
-        let visibleIDs = Set(snapshot.apps.map(\.id))
-        let locked = supportsProtection ? (lockedPreviews ?? []).filter { !visibleIDs.contains($0.id) } : []
-        let apps = sortMode.sort(AppRepository.filter(snapshot.apps + locked, query: query), customOrder: customOrder)
+        let catalog = appList(snapshot)
+        let apps = sortMode.sort(AppRepository.filter(catalog, query: query), customOrder: customOrder)
         let protectedMatches = protectedApps.map {
             sortMode.sort(AppRepository.filter($0, query: query), customOrder: customOrder)
         }
@@ -443,7 +448,7 @@ struct AppsView: View {
             }
         }
         if supportsProtection {
-            let previewIDs = Set(locked.map(\.id))
+            let previewIDs = Set(catalog.filter(\.isLocked).map(\.id))
             protectionSection(publicCount: apps.count, matches: protectedMatches?.filter { !previewIDs.contains($0.id) })
         } else if !apps.isEmpty {
             Text("Apps: \(apps.count)")
@@ -941,7 +946,7 @@ struct AppsView: View {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        let updated = await repository.refresh()
+        let updated = await repository.refreshAppList()
         if !Task.isCancelled {
             snapshot = updated
             if updated.host.connection != .connected {
@@ -964,14 +969,15 @@ struct AppsView: View {
     private func refreshHiddenAppPresentation() async {
         let request = UUID()
         hiddenPresentationRequest = request
-        guard snapshot?.host.connection == .connected else {
+        guard let snapshot, snapshot.host.connection == .connected else {
             hiddenPlaceholderCount = nil
             lockedPreviews = nil
             return
         }
+        let needsLegacyPreviews = !snapshot.usesAppListPresentation
         let presentation = await Task.detached {
             let host = HostActionClient()
-            return (host.hiddenAppPlaceholderCount(), host.lockedAppPreviews())
+            return (host.hiddenAppPlaceholderCount(), needsLegacyPreviews ? host.lockedAppPreviews() : nil)
         }.value
         if !Task.isCancelled && request == hiddenPresentationRequest {
             (hiddenPlaceholderCount, lockedPreviews) = presentation

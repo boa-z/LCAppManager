@@ -5,6 +5,13 @@ struct VisibleAppCatalog: Decodable {
     let version: Int
     let apps: [Entry]
 
+    enum Mode {
+        case visible
+        case protected
+        case presentation
+        case lockedPreviews
+    }
+
     struct Entry: Decodable {
         let scope: String
         let directory: String
@@ -22,7 +29,7 @@ struct VisibleAppCatalog: Decodable {
         let isLocked: Bool?
     }
 
-    static func decode(_ data: Data, protectedOnly: Bool = false) throws(HostError) -> [LCManagedApp] {
+    static func decode(_ data: Data, mode: Mode = .visible) throws(HostError) -> [LCManagedApp] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         guard data.count <= maximumBytes,
@@ -31,8 +38,17 @@ struct VisibleAppCatalog: Decodable {
         var identities: Set<LCAppID> = []
         var apps: [LCManagedApp] = []
         for entry in catalog.apps {
-            let isProtected = entry.isHidden == true || entry.isLocked == true
-            guard isProtected == protectedOnly else { throw .visibilityUnavailable }
+            let hidden = entry.isHidden == true
+            let locked = entry.isLocked == true
+            let redacted = entry.containers == nil && entry.defaultContainerID == nil
+            let allowed: Bool
+            switch mode {
+            case .visible: allowed = !hidden && !locked
+            case .protected: allowed = hidden || locked
+            case .presentation: allowed = !hidden && (!locked || redacted)
+            case .lockedPreviews: allowed = !hidden && locked && redacted
+            }
+            guard allowed else { throw .visibilityUnavailable }
             let scope: LCAppID.Scope
             switch entry.scope {
             case "private": scope = .private

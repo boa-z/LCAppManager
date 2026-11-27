@@ -117,7 +117,7 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func protectedApps(authenticate: Bool = true) async -> [LCManagedApp]? {
         guard let data = await protectionRequest(["operation": authenticate ? "list" : "listActive"]) else { return nil }
-        return try? VisibleAppCatalog.decode(data, protectedOnly: true)
+        return try? VisibleAppCatalog.decode(data, mode: .protected)
     }
 
     @MainActor
@@ -316,10 +316,10 @@ public struct HostActionClient: Sendable {
     }
 
     public func lockedAppPreviews() -> [LCManagedApp]? {
-        guard let data = invoke(["operation": "lockedAppPresentation"], using: "lcManagerWorkspaceV1:") as? Data,
-              let apps = try? VisibleAppCatalog.decode(data, protectedOnly: true),
-              apps.allSatisfy({ !$0.isHidden && $0.isLocked && $0.containers.isEmpty }) else { return nil }
-        return apps
+        guard let data = invoke(["operation": "lockedAppPresentation"], using: "lcManagerWorkspaceV1:") as? Data else {
+            return nil
+        }
+        return try? VisibleAppCatalog.decode(data, mode: .lockedPreviews)
     }
 
     public func multitaskSettings() -> HostMultitaskSettings? {

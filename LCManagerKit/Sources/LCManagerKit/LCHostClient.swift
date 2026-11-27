@@ -2,9 +2,14 @@ public protocol LCHostClient: Sendable {
     func hostInfo() async -> HostInfo
     func listApps() async throws(HostError) -> [LCManagedApp]
     func catalogSnapshot() async -> AppRepository.Snapshot
+    func appListSnapshot() async -> AppRepository.Snapshot
 }
 
 public extension LCHostClient {
+    func appListSnapshot() async -> AppRepository.Snapshot {
+        await catalogSnapshot()
+    }
+
     func catalogSnapshot() async -> AppRepository.Snapshot {
         let info = await hostInfo()
         guard info.capabilities.contains(.listApps) else {

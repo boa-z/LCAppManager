@@ -200,7 +200,7 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
         if (hiddenPresentation && [shared boolForKey:@"LCStrictHiding"]) {
             return LCMWorkspaceJSON(@{});
         }
-        NSData *catalog = LCMAppCatalog(home, group, YES);
+        NSData *catalog = LCMAppCatalog(home, group, LCMCatalogProtected);
         if (!catalog) {
             return nil;
         }

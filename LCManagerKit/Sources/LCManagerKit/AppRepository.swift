@@ -5,6 +5,14 @@ public struct AppRepository: Sendable {
         public let host: HostInfo
         public let apps: [LCManagedApp]
         public let error: HostError?
+        public let usesAppListPresentation: Bool
+
+        init(host: HostInfo, apps: [LCManagedApp], error: HostError?, usesAppListPresentation: Bool = false) {
+            self.host = host
+            self.apps = apps
+            self.error = error
+            self.usesAppListPresentation = usesAppListPresentation
+        }
     }
 
     private let host: any LCHostClient
@@ -15,6 +23,10 @@ public struct AppRepository: Sendable {
 
     public func refresh() async -> Snapshot {
         await host.catalogSnapshot()
+    }
+
+    public func refreshAppList() async -> Snapshot {
+        await host.appListSnapshot()
     }
 
     public static func filter(_ apps: [LCManagedApp], query: String) -> [LCManagedApp] {

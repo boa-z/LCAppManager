@@ -1,0 +1,19 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -117,6 +117,14 @@ +(NSData *)lcVisibleAppCatalogV1 {
+     return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
+ }
+-
++
+++(NSData *)lcManagerAppListV1 {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        return nil;
++    }
++    return LCMAppCatalog(lcmHostHome, lcAppGroupPath, LCMCatalogAppList);
++}
++
+ +(NSData *)lcmArtworkRequest:(NSData *)request protectedIcon:(BOOL)protectedIcon {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         (protectedIcon && ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"])) {

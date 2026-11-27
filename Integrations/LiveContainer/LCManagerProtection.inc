@@ -30,7 +30,7 @@ static NSData *LCMProtectedAppsRequest(NSDictionary *request, BOOL authorized, N
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"list"] || [operation isEqual:@"listActive"]) {
-        return LCMAppCatalog(home, group, YES);
+        return LCMAppCatalog(home, group, LCMCatalogProtected);
     }
     if (![operation isEqual:@"lock"] && ![operation isEqual:@"unlock"] &&
         ![operation isEqual:@"hide"] && ![operation isEqual:@"unhide"]) {

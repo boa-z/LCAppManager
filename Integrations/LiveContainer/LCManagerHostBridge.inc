@@ -167,7 +167,13 @@ static BOOL LCMIsAppDirectory(NSString *directory) {
     return [directory hasSuffix:@".app"] && directory.length > 4;
 }
 
-static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, BOOL protectedOnly) {
+typedef NS_ENUM(NSInteger, LCMCatalogMode) {
+    LCMCatalogVisible,
+    LCMCatalogProtected,
+    LCMCatalogAppList,
+};
+
+static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, LCMCatalogMode mode) {
     if (!root) {
         return YES;
     }
@@ -188,11 +194,22 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, BO
         if (appDescriptor < 0) {
             continue;
         }
-        NSDictionary *entry = LCMAppEntryWithProtection(appDescriptor, directory, scope, NULL, protectedOnly);
+        NSDictionary *entry = LCMAppEntryWithProtection(appDescriptor, directory, scope, NULL, mode != LCMCatalogVisible);
         close(appDescriptor);
-        if (entry && (!protectedOnly || [entry[@"isHidden"] boolValue] || [entry[@"isLocked"] boolValue])) {
-            [apps addObject:entry];
+        if (!entry) {
+            continue;
         }
+        BOOL hidden = [entry[@"isHidden"] boolValue];
+        BOOL locked = [entry[@"isLocked"] boolValue];
+        if ((mode == LCMCatalogProtected && !hidden && !locked) || (mode == LCMCatalogAppList && hidden)) {
+            continue;
+        }
+        if (mode == LCMCatalogAppList && locked) {
+            NSMutableDictionary *preview = [entry mutableCopy];
+            [preview removeObjectsForKeys:@[@"containers", @"defaultContainerID"]];
+            entry = preview;
+        }
+        [apps addObject:entry];
     }
     close(rootDescriptor);
     return YES;
@@ -1019,7 +1036,7 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
     }
 }
 
-static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, BOOL protectedOnly) {
+static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, LCMCatalogMode mode) {
     NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
     if (!privateRoot) {
@@ -1029,8 +1046,8 @@ static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, BOOL prote
         sharedRoot = nil;
     }
     NSMutableArray *apps = [NSMutableArray array];
-    if (!LCMAppendApps(privateRoot, @"private", apps, protectedOnly) ||
-        !LCMAppendApps(sharedRoot, @"shared", apps, protectedOnly)) {
+    if (!LCMAppendApps(privateRoot, @"private", apps, mode) ||
+        !LCMAppendApps(sharedRoot, @"shared", apps, mode)) {
         return nil;
     }
     NSData *catalog = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"apps": apps}
@@ -1039,7 +1056,7 @@ static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, BOOL prote
 }
 
 static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
-    return LCMAppCatalog(hostHome, hostGroup, NO);
+    return LCMAppCatalog(hostHome, hostGroup, LCMCatalogVisible);
 }
 
 static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, NSString *hostGroup,
@@ -1051,7 +1068,7 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
     if (![request isKindOfClass:NSDictionary.class]) {
         return nil;
     }
-    NSData *catalog = LCMAppCatalog(hostHome, hostGroup, protectedLaunch);
+    NSData *catalog = LCMAppCatalog(hostHome, hostGroup, protectedLaunch ? LCMCatalogProtected : LCMCatalogVisible);
     NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
     for (NSDictionary *app in response[@"apps"]) {
         NSString *scope = app[@"scope"];

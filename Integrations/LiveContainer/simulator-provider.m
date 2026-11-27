@@ -8,6 +8,7 @@ static BOOL fixtureProtectionSession;
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
++ (NSData *)lcManagerAppListV1;
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request;
 + (NSNumber *)lcManagerLocalInstallV1:(NSData *)request;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
@@ -25,6 +26,16 @@ static BOOL fixtureProtectionSession;
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMVisibleAppCatalog([root stringByAppendingPathComponent:@"Home"],
                                 [root stringByAppendingPathComponent:@"Group"]);
+}
+
++ (NSData *)lcManagerAppListV1 {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:path];
+    return LCMAppCatalog([root stringByAppendingPathComponent:@"Home"],
+                         [root stringByAppendingPathComponent:@"Group"], LCMCatalogAppList);
 }
 
 + (NSNumber *)lcQueueManagerRequestV1:(NSData *)request {

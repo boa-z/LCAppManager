@@ -6,8 +6,16 @@ import ObjectiveC
 
 enum RuntimeCatalogProvider {
     static func read() -> Data? {
+        read(selectorName: "lcVisibleAppCatalogV1")
+    }
+
+    static func readAppList() -> Data? {
+        read(selectorName: "lcManagerAppListV1")
+    }
+
+    private static func read(selectorName: String) -> Data? {
         #if os(iOS)
-        let selector = NSSelectorFromString("lcVisibleAppCatalogV1")
+        let selector = NSSelectorFromString(selectorName)
         guard let method = class_getClassMethod(UserDefaults.self, selector),
               method_getNumberOfArguments(method) == 2 else { return nil }
         let returnType: UnsafeMutablePointer<CChar>? = method_copyReturnType(method)

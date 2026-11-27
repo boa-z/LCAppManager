@@ -51,8 +51,32 @@ struct VisibleAppCatalogTests {
         ]}
         """.utf8)
         #expect(throws: HostError.visibilityUnavailable) { try VisibleAppCatalog.decode(data) }
-        let app = try #require(VisibleAppCatalog.decode(data, protectedOnly: true).first)
+        let app = try #require(VisibleAppCatalog.decode(data, mode: .protected).first)
         #expect(app.isHidden && app.isLocked)
+    }
+
+    @Test
+    func appListUsesPresentationOrderAndKeepsOrdinaryCatalogVisibleOnly() async {
+        let visible = #"{"scope":"shared","directory":"Reader.app","name":"Reader","bundleIdentifier":"test.reader","version":"1"}"#
+        let locked = #"{"scope":"private","directory":"Notes.app","name":"Notes","bundleIdentifier":"test.notes","version":"1","isLocked":true}"#
+        let repository = AppRepository(host: LiveContainerHostClient(
+            readCatalog: { Data(#"{"version":1,"apps":[\#(visible)]}"#.utf8) },
+            readAppList: { Data(#"{"version":1,"apps":[\#(locked),\#(visible)]}"#.utf8) }
+        ))
+        let presentation = await repository.refreshAppList()
+        #expect(presentation.usesAppListPresentation)
+        #expect(presentation.apps.map(\.name) == ["Notes", "Reader"])
+        #expect(presentation.apps.first?.isLocked == true)
+        #expect(await repository.refresh().apps.map(\.name) == ["Reader"])
+    }
+
+    @Test(arguments: [#""isHidden":true"#, #""isLocked":true,"containers":[]"#, #""isLocked":true,"defaultContainerID":"daily""#])
+    func rejectsUnsafeAppListPresentation(protection: String) async {
+        let data = Data(#"{"version":1,"apps":[{"scope":"private","directory":"Notes.app","name":"Notes","bundleIdentifier":"test.notes","version":"1",\#(protection)}]}"#.utf8)
+        #expect(throws: HostError.visibilityUnavailable) { try VisibleAppCatalog.decode(data, mode: .presentation) }
+        let client = LiveContainerHostClient(readCatalog: { Data(#"{"version":1,"apps":[]}"#.utf8) }, readAppList: { data })
+        let snapshot = await client.appListSnapshot()
+        #expect(!snapshot.usesAppListPresentation && snapshot.host.connection == .connected && snapshot.apps.isEmpty)
     }
 
     @Test

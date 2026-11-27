@@ -25,6 +25,38 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     }
 }
 
+static void TestAppListPresentation(NSURL *home, NSURL *group, NSURL *privateRoot, NSURL *sharedRoot) {
+    NSMutableArray *expected = [NSMutableArray arrayWithObject:@"Reader.app"];
+    for (NSString *directory in [NSFileManager.defaultManager contentsOfDirectoryAtPath:sharedRoot.path error:NULL]) {
+        if ([@[@"Reader.app", @"Locked.app"] containsObject:directory]) {
+            [expected addObject:directory];
+        }
+    }
+    Check(expected.count == 3, @"Missing app list fixtures");
+    NSArray *(^readApps)(LCMCatalogMode) = ^NSArray *(LCMCatalogMode mode) {
+        NSData *data = LCMAppCatalog(home.path, group.path, mode);
+        NSDictionary *catalog = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+        Check([catalog[@"version"] isEqual:@1], @"App list fixture catalog unavailable");
+        return catalog[@"apps"];
+    };
+    NSArray *presentation = readApps(LCMCatalogAppList);
+    Check([[presentation valueForKey:@"directory"] isEqual:expected] &&
+          [[presentation.firstObject objectForKey:@"scope"] isEqual:@"private"], @"App list changed native enumeration order");
+    NSDictionary *preview = presentation[[expected indexOfObject:@"Locked.app"]];
+    Check([preview[@"isLocked"] isEqual:@YES] && !preview[@"containers"] && !preview[@"defaultContainerID"],
+          @"App list exposed a locked container");
+    NSURL *reader = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppInfo.plist"];
+    NSDictionary *original = [NSDictionary dictionaryWithContentsOfURL:reader];
+    NSMutableDictionary *metadata = [original mutableCopy];
+    metadata[@"isLocked"] = @YES;
+    Check([metadata writeToURL:reader error:NULL], @"Could not lock the first card");
+    NSArray *locked = readApps(LCMCatalogAppList);
+    Check([[locked valueForKey:@"directory"] isEqual:expected] &&
+          [[locked.firstObject objectForKey:@"isLocked"] isEqual:@YES] && readApps(LCMCatalogVisible).count == 1,
+          @"Locking changed app list order or exposed a protected entry in the ordinary catalog");
+    Check([original writeToURL:reader error:NULL], @"Could not restore app list fixtures");
+}
+
 static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents/Applications"];
     NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer/Applications"];
@@ -726,7 +758,7 @@ int main(int argc, char *argv[]) {
                                          @"installationDate": installationDate});
         MakeApp(sharedRoot, @"Reader", @{@"LCPatchRevision": @6, @"isLocked": @NO, @"isHidden": @NO});
         MakeApp(privateRoot, @"Hidden", @{@"LCPatchRevision": @6, @"isHidden": @YES});
-        MakeApp(sharedRoot, @"Locked", @{@"LCPatchRevision": @6, @"isLocked": @YES});
+        MakeApp(sharedRoot, @"Locked", @{@"LCPatchRevision": @6, @"isLocked": @YES, @"LCDataUUID": @"locked-data"});
         MakeApp(privateRoot, @"Malformed", @{@"LCPatchRevision": @6, @"isHidden": @"false"});
         MakeApp(sharedRoot, @"Unknown", nil);
         Check([NSFileManager.defaultManager createSymbolicLinkAtURL:[privateRoot URLByAppendingPathComponent:@"Alias.app"]
@@ -751,6 +783,7 @@ int main(int argc, char *argv[]) {
               @"Wrong scopes exported");
         Check(LCMVisibleAppCatalog([base.path stringByAppendingString:@"/missing"], group.path) == nil,
               @"Missing private root advertised a catalog");
+        TestAppListPresentation(home, group, privateRoot, sharedRoot);
         TestLaunchPreferences(home, group);
         NSData *icon = [[NSData alloc] initWithBase64EncodedString:
             @"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=" options:0];
