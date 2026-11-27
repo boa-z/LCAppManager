@@ -10,6 +10,8 @@ struct LCAppManagerApp: App {
     @State private var isDemo: Bool
     @State private var tab = Tab.apps
     @State private var sourceInstallURL: URL?
+    @State private var hostPreferences: [String: Bool]?
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         _isDemo = State(initialValue: CommandLine.arguments.contains("--demo"))
@@ -59,12 +61,23 @@ struct LCAppManagerApp: App {
                 .tag(Tab.tweaks)
             }
 
-            SettingsView(host: host) {
+            SettingsView(host: host, values: $hostPreferences) {
                 isDemo.toggle()
             }
             .id(isDemo)
             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             .tag(Tab.settings)
         }
+        .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences))
+        .task { reloadHostPreferences() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                reloadHostPreferences()
+            }
+        }
+    }
+
+    private func reloadHostPreferences() {
+        hostPreferences = HostActionClient().preferences()
     }
 }

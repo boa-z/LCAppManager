@@ -16,7 +16,9 @@ struct CustomAppSortView: View {
             Form {
                 ForEach(apps) { app in
                     HStack {
-                        AppArtworkView(app: app)
+                        AppArtworkLoader(app: app) { image, _ in
+                            AppArtworkView(image: image)
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(app.name)
                                 .font(.headline)

@@ -173,7 +173,7 @@ static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NS
 
 static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
     NSData *response = LCMWorkspaceRequest([request dataUsingEncoding:NSUTF8StringEncoding],
-                                            defaults, home.path, primary);
+                                            defaults, nil, home.path, primary);
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
@@ -501,6 +501,28 @@ static void TestMultitaskSettings(NSUserDefaults *host) {
     [shared removePersistentDomainForName:suite];
 }
 
+static void TestInterfacePreferences(NSUserDefaults *host) {
+    NSString *suite = [@"LCM.Interface.Shared." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSDictionary *(^request)(NSString *) = ^NSDictionary *(NSString *json) {
+        NSData *data = LCMWorkspaceRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared, nil, YES);
+        return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    };
+    NSDictionary *initial = request(@"{\"operation\":\"preferences\"}");
+    Check(LCMWorkspaceBoolean(initial[@"dynamicColors"]) && [initial[@"dynamicColors"] isEqual:@YES] &&
+          [initial[@"darkModeIcon"] isEqual:@NO],
+          @"Interface defaults differed from LiveContainer");
+    NSDictionary *colors = request(@"{\"operation\":\"setPreference\",\"preference\":\"dynamicColors\",\"value\":false}");
+    NSDictionary *artwork = request(@"{\"operation\":\"setPreference\",\"preference\":\"darkModeIcon\",\"value\":true}");
+    Check([colors[@"dynamicColors"] isEqual:@NO] && [[shared objectForKey:@"dynamicColors"] isEqual:@NO] &&
+          [artwork[@"darkModeIcon"] isEqual:@YES] && [shared boolForKey:@"darkModeIcon"] &&
+          ![host objectForKey:@"dynamicColors"] && ![host objectForKey:@"darkModeIcon"],
+          @"Interface settings did not persist in shared defaults");
+    Check(!request(@"{\"operation\":\"setPreference\",\"preference\":\"darkModeIcon\",\"value\":1}"),
+          @"Interface preferences accepted a number in place of a boolean");
+    [shared removePersistentDomainForName:suite];
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -712,6 +734,7 @@ int main(int argc, char *argv[]) {
         TestUninstall(privateRoot, sharedRoot, home, group);
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
+        TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

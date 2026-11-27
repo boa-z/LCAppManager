@@ -78,7 +78,8 @@
     NSString *root = [NSString stringWithUTF8String:path];
     NSString *suite = [@"LCM.Workspace." stringByAppendingString:root.stringByDeletingLastPathComponent.lastPathComponent];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
-    return LCMWorkspaceRequest(request, defaults, [root stringByAppendingPathComponent:@"Home"], YES);
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[suite stringByAppendingString:@".Shared"]];
+    return LCMWorkspaceRequest(request, defaults, shared, [root stringByAppendingPathComponent:@"Home"], YES);
 }
 
 + (NSData *)lcManagerAppIconV1:(NSData *)request {

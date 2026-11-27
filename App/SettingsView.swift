@@ -3,9 +3,9 @@ import SwiftUI
 
 struct SettingsView: View {
     let host: any LCHostClient
+    @Binding var values: [String: Bool]?
     let switchMode: () -> Void
     @State private var hostInfo: HostInfo?
-    @State private var values: [String: Bool]?
     @State private var hasMultitaskSettings = false
     @State private var showsDiagnostics = false
     @State private var failed = false
@@ -22,6 +22,18 @@ struct SettingsView: View {
                     }
                 }
                 if values != nil {
+                    if values?[HostPreference.dynamicColors.rawValue] != nil {
+                        Section {
+                            preference(.dynamicColors, title: "Dynamic Colors")
+                            if #available(iOS 18.0, *), values?[HostPreference.darkModeIcon.rawValue] != nil {
+                                preference(.darkModeIcon, title: "Dark App Icons")
+                            }
+                        } header: {
+                            Text("Interface")
+                        } footer: {
+                            Text("Use app icon colors in the app list.")
+                        }
+                    }
                     Section("Miscellaneous") {
                         preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
                     }
@@ -59,7 +71,6 @@ struct SettingsView: View {
                 }
             }
             .task {
-                values = actions.preferences()
                 hasMultitaskSettings = actions.multitaskSettings() != nil
                 hostInfo = await host.hostInfo()
             }

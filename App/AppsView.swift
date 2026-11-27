@@ -384,26 +384,29 @@ struct AppsView: View {
                 .foregroundStyle(.secondary)
         }
         ForEach(apps) { app in
-            HStack(spacing: 12) {
-                detailsLink(app, isDemo: snapshot.host.connection == .demo)
-                if snapshot.host.connection == .connected,
-                   app.bundleIdentifier != Bundle.main.bundleIdentifier,
-                   HostActionClient().canSwitchGuest {
-                    Button {
-                        run(app)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .frame(width: 28, height: 28)
+            AppArtworkLoader(app: app) { image, tint in
+                HStack(spacing: 12) {
+                    detailsLink(app, image: image, isDemo: snapshot.host.connection == .demo)
+                    if snapshot.host.connection == .connected,
+                       app.bundleIdentifier != Bundle.main.bundleIdentifier,
+                       HostActionClient().canSwitchGuest {
+                        Button {
+                            run(app)
+                        } label: {
+                            Image(systemName: "play.fill")
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .clipShape(Circle())
+                        .disabled(installFraction != nil || launchInProgress)
+                        .accessibilityLabel("Run \(app.name)")
+                        .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .clipShape(Circle())
-                    .disabled(installFraction != nil || launchInProgress)
-                    .accessibilityLabel("Run \(app.name)")
-                    .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
+                .padding(12)
+                .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
             }
-            .padding(12)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
             .contextMenu {
                 if app.containers.count > 1 {
                     Menu("Containers") {
@@ -533,15 +536,15 @@ struct AppsView: View {
     }
 
     @ViewBuilder
-    private func detailsLink(_ app: LCManagedApp, isDemo: Bool) -> some View {
+    private func detailsLink(_ app: LCManagedApp, image: UIImage?, isDemo: Bool) -> some View {
         Group {
             if #available(iOS 16, *) {
-                NavigationLink(value: app) { appLabel(app) }
+                NavigationLink(value: app) { appLabel(app, image: image) }
             } else {
                 NavigationLink {
                     details(for: app, isDemo: isDemo)
                 } label: {
-                    appLabel(app)
+                    appLabel(app, image: image)
                 }
             }
         }
@@ -553,9 +556,9 @@ struct AppsView: View {
         return AppDetailView(app: current ?? app, isDemo: isDemo, reload: refresh)
     }
 
-    private func appLabel(_ app: LCManagedApp) -> some View {
+    private func appLabel(_ app: LCManagedApp, image: UIImage?) -> some View {
         HStack(spacing: 12) {
-            AppArtworkView(app: app)
+            AppArtworkView(image: image)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(app.name).font(.headline)

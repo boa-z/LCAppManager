@@ -55,7 +55,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
 +        return nil;
 +    }
-+    return LCMWorkspaceRequest(request, lcUserDefaults, lcmHostHome,
++    return LCMWorkspaceRequest(request, lcUserDefaults, lcSharedDefaults, lcmHostHome,
 +                               [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]);
 +}
 +

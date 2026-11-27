@@ -140,30 +140,42 @@ static NSData *LCMMultitaskSettingsRequest(NSData *data, NSUserDefaults *host, N
                               @"dockWidth": @(width >= 20 && width <= 120 ? width : 80)});
 }
 
-static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *defaults) {
+static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *defaults, NSUserDefaults *shared) {
     NSDictionary *keys = @{@"frameShortcutIcons": @"LCFrameShortcutIcons",
                             @"switchWithoutAsking": @"LCSwitchAppWithoutAsking",
                             @"openWebPageWithoutAsking": @"LCOpenWebPageWithoutAsking"};
+    NSDictionary *interfaceKeys = @{@"dynamicColors": @"dynamicColors", @"darkModeIcon": @"darkModeIcon"};
     if (!defaults) {
         return nil;
     }
     if ([request[@"operation"] isEqual:@"setPreference"]) {
         id preference = request[@"preference"];
-        NSString *key = [preference isKindOfClass:NSString.class] ? keys[preference] : nil;
         id value = request[@"value"];
-        if (!key || !LCMWorkspaceBoolean(value)) {
+        if (![preference isKindOfClass:NSString.class] || !LCMWorkspaceBoolean(value)) {
             return nil;
         }
-        [defaults setBool:[value boolValue] forKey:key];
+        if (keys[preference]) {
+            [defaults setBool:[value boolValue] forKey:keys[preference]];
+        } else if (shared && interfaceKeys[preference]) {
+            [shared setBool:[value boolValue] forKey:interfaceKeys[preference]];
+        } else {
+            return nil;
+        }
     }
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
     for (NSString *preference in keys) {
         values[preference] = @([defaults boolForKey:keys[preference]]);
     }
+    if (shared) {
+        BOOL dynamicColors = ![shared objectForKey:@"dynamicColors"] || [shared boolForKey:@"dynamicColors"];
+        values[@"dynamicColors"] = @(dynamicColors);
+        values[@"darkModeIcon"] = @([shared boolForKey:@"darkModeIcon"]);
+    }
     return LCMWorkspaceJSON(values);
 }
 
-static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSString *home, BOOL primary) {
+static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUserDefaults *shared,
+                                   NSString *home, BOOL primary) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -173,7 +185,7 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSStr
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"preferences"] || [operation isEqual:@"setPreference"]) {
-        return LCMWorkspacePreferences(request, defaults);
+        return LCMWorkspacePreferences(request, defaults, shared);
     }
     if ([operation isEqual:@"capabilities"]) {
         return LCMWorkspaceJSON(@{@"managesTweaks": @(primary)});
