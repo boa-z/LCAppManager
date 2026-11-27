@@ -11,6 +11,7 @@ struct AppsView: View {
     @State private var showsHost = false
     @State private var showsInstall = false
     @State private var showsFilePicker = false
+    @State private var isFilePickerOnScreen = false
     @State private var pickedArchive: URL?
     @State private var isStagingInstall = false
     @State private var installFraction: Double?
@@ -87,7 +88,10 @@ struct AppsView: View {
                 if snapshot?.host.connection == .connected && HostActionClient().isAvailable {
                     Menu {
                         if HostActionClient().canInstallLocalArchive {
-                            Button { showsFilePicker = true } label: {
+                            Button {
+                                isFilePickerOnScreen = true
+                                showsFilePicker = true
+                            } label: {
                                 Label("Install IPA File", systemImage: "doc.badge.plus")
                             }
                         }
@@ -151,10 +155,11 @@ struct AppsView: View {
         .sheet(isPresented: $showsInstall) {
             InstallURLView()
         }
-        .sheet(isPresented: $showsFilePicker, onDismiss: stagePickedArchive) {
+        .sheet(isPresented: $showsFilePicker, onDismiss: filePickerDidDismiss) {
             IPAFilePicker { url in
                 pickedArchive = url
                 showsFilePicker = false
+                if !isFilePickerOnScreen { stagePickedArchive() }
             }
         }
         .alert("Install IPA?", isPresented: $localInstallReady) {
@@ -199,6 +204,12 @@ struct AppsView: View {
                 }
             }
         }
+    }
+
+    @MainActor
+    private func filePickerDidDismiss() {
+        isFilePickerOnScreen = false
+        stagePickedArchive()
     }
 
     @MainActor
