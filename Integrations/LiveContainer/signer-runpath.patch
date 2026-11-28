@@ -1,0 +1,19 @@
+diff --git a/LiveContainer.xcodeproj/project.pbxproj b/LiveContainer.xcodeproj/project.pbxproj
+--- a/LiveContainer.xcodeproj/project.pbxproj
++++ b/LiveContainer.xcodeproj/project.pbxproj
+@@ -1287,6 +1287,7 @@
+ 					"$(PROJECT_DIR)/OpenSSL/Frameworks/iphoneos",
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
++				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path";
+ 				LOCALIZED_STRING_SWIFTUI_SUPPORT = NO;
+ 				MACOSX_DEPLOYMENT_TARGET = 15.2;
+ 				PRODUCT_NAME = "$(TARGET_NAME)";
+@@ -1312,6 +1313,7 @@
+ 					"$(PROJECT_DIR)/OpenSSL/Frameworks/iphoneos",
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
++				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path";
+ 				LOCALIZED_STRING_SWIFTUI_SUPPORT = NO;
+ 				MACOSX_DEPLOYMENT_TARGET = 15.2;
+ 				PRODUCT_NAME = "$(TARGET_NAME)";

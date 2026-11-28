@@ -116,6 +116,8 @@ The Host writes a pending marker before starting the Manager. The Manager clears
 
 The **JITLess** section imports a user-selected PKCS#12 file using LiveContainer’s native ZSign certificate parser. The primary Host stores the imported data, password and update date in its existing signing preferences. **Remove Certificate** clears those preferences after confirmation. The status response contains presence flags, identifiers and dates. Certificate and password values stay with the Host after import.
 
+ZSign resolves its sibling OpenSSL framework relative to its own binary. This keeps the embedded dependency available when the active executable and bundle belong to the Guest.
+
 **JITLess Diagnose** displays Host signing status and reads entitlements from the retained Host and LiveProcess executables. **Check Certificate** uses the native certificate validation request, including its network revocation lookup. **Test JITLess Mode** uses the Host’s packaged test library, the existing signer and the operating system’s signature check. Store-based certificate import remains a separate workflow.
 
 **Clear Notifications** uses the Host bundle identifier with LiveContainer’s existing notification-center targeting mechanism. It submits removal of delivered and pending notifications and resets the badge after the user confirms.

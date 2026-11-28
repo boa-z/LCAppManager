@@ -17,6 +17,18 @@ plutil -lint "$app/Info.plist"
 test "$(xcrun lipo -archs "$app/LiveContainer")" = arm64
 test -f "$app/Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI"
 test -f "$app/Frameworks/TweakLoader.dylib"
+test -f "$app/Frameworks/OpenSSL.framework/OpenSSL"
+test -f "$app/Frameworks/ZSign.dylib"
+xcrun otool -l "$app/Frameworks/ZSign.dylib" | awk '
+    $1 == "cmd" { runpath = ($2 == "LC_RPATH") }
+    runpath && $1 == "path" && $2 == "@loader_path" { found = 1 }
+    END {
+        if (!found) {
+            print "ZSign must resolve its sibling OpenSSL framework from @loader_path." > "/dev/stderr"
+            exit 1
+        }
+    }
+'
 test ! -e "$app/embedded.mobileprovision"
 if codesign -dv "$app/LiveContainer" &>/dev/null; then
     printf 'Expected an unsigned Host archive.\n' >&2
