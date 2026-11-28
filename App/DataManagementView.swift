@@ -19,6 +19,10 @@ struct DataManagementView: View {
     @State private var confirmsTemporaryCleanup = false
     @State private var showsTemporaryCleanupResult = false
     @State private var temporaryCleanup: HostActionClient.TemporaryFileCleanup?
+    @State private var canClearCaches = false
+    @State private var confirmsCacheCleanup = false
+    @State private var showsCacheCleanupResult = false
+    @State private var cacheCleanup: HostActionClient.CacheCleanup?
 
     var body: some View {
         Form {
@@ -37,6 +41,10 @@ struct DataManagementView: View {
                     .disabled(busy)
                 if canClearTemporaryFiles {
                     Button("Clean Temporary Files", role: .destructive) { confirmsTemporaryCleanup = true }
+                        .disabled(busy)
+                }
+                if canClearCaches {
+                    Button("Clean Caches", role: .destructive) { confirmsCacheCleanup = true }
                         .disabled(busy)
                 }
                 if busy {
@@ -59,6 +67,28 @@ struct DataManagementView: View {
             canTransfer = actions.canTransferAppGroup
             canClearIconCache = actions.canClearIconCache
             canClearTemporaryFiles = actions.canClearTemporaryFiles
+            canClearCaches = actions.canClearCaches
+        }
+        .alert("Clean Caches", isPresented: $confirmsCacheCleanup) {
+            Button("Delete", role: .destructive, action: clearCaches)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to clear the cache?")
+        }
+        .alert("Clean Caches", isPresented: $showsCacheCleanupResult) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            if let cacheCleanup {
+                if cacheCleanup.incomplete {
+                    Text("Cleared \(cacheCleanup.cleaned) cache folders. Some caches could not be cleared.")
+                } else if cacheCleanup.cleaned == 0 {
+                    Text("No caches to clean.")
+                } else {
+                    Text("Caches cleared.")
+                }
+            } else {
+                Text("The Host couldn’t access the cache folders.")
+            }
         }
         .alert("Clean Temporary Files", isPresented: $confirmsTemporaryCleanup) {
             Button("Delete", role: .destructive, action: clearTemporaryFiles)
@@ -177,6 +207,17 @@ struct DataManagementView: View {
             }.value
             busy = false
             showsTemporaryCleanupResult = true
+        }
+    }
+
+    private func clearCaches() {
+        busy = true
+        Task {
+            cacheCleanup = await Task.detached(priority: .userInitiated) {
+                HostActionClient().clearCaches()
+            }.value
+            busy = false
+            showsCacheCleanupResult = true
         }
     }
 

@@ -125,7 +125,7 @@ static BOOL fixtureProtectionSession;
     NSString *base = [[NSString stringWithUTF8String:fixture] stringByAppendingPathComponent:@"Bulk"];
     NSString *home = [base stringByAppendingPathComponent:@"Home"];
     return LCMCleanupUnusedRequest(request, home, [base stringByAppendingPathComponent:@"Group"],
-                                   [home stringByAppendingPathComponent:@"tmp"], YES, ^BOOL(NSString *name) {
+                                   [home stringByAppendingPathComponent:@"tmp"], YES, YES, ^BOOL(NSString *name) {
         return [name isEqual:@"ActiveData"];
     }, ^BOOL(__unused NSString *name) {
         return YES;

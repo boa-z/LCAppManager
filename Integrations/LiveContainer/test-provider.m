@@ -1068,7 +1068,7 @@ static void TestBulkCleanup(NSURL *base) {
     NSMutableArray *cleared = [NSMutableArray array];
     NSDictionary *(^run)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *fields, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
-        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, ^BOOL(NSString *name) {
+        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, NO, ^BOOL(NSString *name) {
             return [name isEqual:@"ActiveData"];
         }, ^BOOL(NSString *name) {
             [cleared addObject:name];
@@ -1109,6 +1109,61 @@ static void TestBulkCleanup(NSURL *base) {
           @"Could not restore orphan for UI fixture");
 }
 
+static void TestApplicationCacheCleanup(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
+    NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
+    NSURL *apps = [home URLByAppendingPathComponent:@"Documents/Applications" isDirectory:YES];
+    NSFileManager *files = NSFileManager.defaultManager;
+    MakeApp(apps, @"CachePrivate", @{@"LCDataUUID": @"PrivateCache"});
+    MakeApp(apps, @"CacheSecondReference", @{@"LCContainers": @[@{@"folderName": @"PrivateCache"}]});
+    MakeApp(apps, @"CacheActive", @{@"LCDataUUID": @"ActiveData"});
+    MakeApp(apps, @"CacheUnresolved", @{@"LCContainers": @[@{@"folderName": @"BookmarkCache",
+        @"bookmarkData": [@"invalid" dataUsingEncoding:NSUTF8StringEncoding]}]});
+    NSArray<NSURL *> *cleanedRoots = @[home, [home URLByAppendingPathComponent:@"Documents/SideStore"],
+        [home URLByAppendingPathComponent:@"Documents/Data/Application/PrivateCache"],
+        [home URLByAppendingPathComponent:@"Documents/Data/Application/HiddenData"],
+        [group URLByAppendingPathComponent:@"LiveContainer/Data/Application/SharedData"]];
+    NSArray<NSURL *> *preservedRoots = @[[home URLByAppendingPathComponent:@"Documents/Data/Application/ActiveData"],
+        [home URLByAppendingPathComponent:@"Documents/Data/Application/Orphan"],
+        [home URLByAppendingPathComponent:@"Documents/Data/Application/BookmarkCache"]];
+    NSData *marker = [@"marker" dataUsingEncoding:NSUTF8StringEncoding];
+    void (^seed)(NSArray<NSURL *> *) = ^(NSArray<NSURL *> *roots) {
+        for (NSURL *root in roots) {
+            NSURL *cache = [root URLByAppendingPathComponent:@"Library/Caches/Nested" isDirectory:YES];
+            Check([files createDirectoryAtURL:cache withIntermediateDirectories:YES attributes:nil error:NULL] &&
+                  [marker writeToURL:[cache URLByAppendingPathComponent:@"marker"] atomically:YES] &&
+                  [marker writeToURL:[root URLByAppendingPathComponent:@"Library/keep"] atomically:YES],
+                  @"Could not seed the application cache fixture");
+        }
+    };
+    seed(cleanedRoots);
+    seed(preservedRoots);
+    NSDictionary *(^run)(NSString *, BOOL) = ^NSDictionary *(NSString *operation, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
+        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, YES, ^BOOL(NSString *name) {
+            return [name isEqual:@"ActiveData"];
+        }, ^BOOL(__unused NSString *name) {
+            return NO;
+        });
+    };
+    Check([run(@"capabilities", YES)[@"clearCaches"] isEqual:@YES] && !run(@"clearCaches", NO),
+          @"Application cache cleanup exposed the wrong capability");
+    Check([run(@"clearCaches", YES) isEqual:@{@"cleaned": @5, @"incomplete": @YES}],
+          @"Application cache cleanup did not report deduplicated roots and skipped containers");
+    for (NSURL *root in cleanedRoots) {
+        NSURL *cache = [root URLByAppendingPathComponent:@"Library/Caches"];
+        Check([files fileExistsAtPath:cache.path] &&
+              ![files fileExistsAtPath:[cache URLByAppendingPathComponent:@"Nested"].path] &&
+              [files fileExistsAtPath:[root URLByAppendingPathComponent:@"Library/keep"].path],
+              @"Application cache cleanup touched files outside the cache or left cache contents");
+    }
+    for (NSURL *root in preservedRoots) {
+        Check([files fileExistsAtPath:[root URLByAppendingPathComponent:@"Library/Caches/Nested/marker"].path],
+              @"Application cache cleanup touched an active, unbound, or unresolved container");
+    }
+    seed(cleanedRoots);
+}
+
 static void TestTemporaryFileCleanup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
     NSURL *tmp = [home URLByAppendingPathComponent:@"tmp" isDirectory:YES];
@@ -1129,7 +1184,7 @@ static void TestTemporaryFileCleanup(NSURL *base) {
     seed();
     NSDictionary *(^run)(NSString *, NSString *, BOOL) = ^NSDictionary *(NSString *operation, NSString *path, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
-        return LCMCleanupUnusedRequest(request, home.path, nil, path, primary, ^BOOL(__unused NSString *name) {
+        return LCMCleanupUnusedRequest(request, home.path, nil, path, primary, NO, ^BOOL(__unused NSString *name) {
             return NO;
         }, ^BOOL(__unused NSString *name) {
             return NO;
@@ -1183,7 +1238,7 @@ static void TestIconCacheCleanup(NSURL *base) {
 
     NSDictionary *(^run)(NSString *, BOOL) = ^NSDictionary *(NSString *operation, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
-        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, ^BOOL(__unused NSString *name) {
+        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, NO, ^BOOL(__unused NSString *name) {
             return NO;
         }, ^BOOL(__unused NSString *name) {
             return NO;
@@ -1466,6 +1521,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
+        TestApplicationCacheCleanup(base);
         TestTemporaryFileCleanup(base);
         TestIconCacheCleanup(base);
         TestDanglingFolderMigration(base);

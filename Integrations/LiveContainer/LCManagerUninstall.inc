@@ -239,21 +239,7 @@ static BOOL LCMIsHostTemporaryPath(NSString *home, NSString *temporaryPath) {
     return [home isAbsolutePath] && [temporaryPath.stringByStandardizingPath isEqual:expected.stringByStandardizingPath];
 }
 
-static NSDictionary *LCMClearHostTemporaryFiles(NSString *home, NSString *temporaryPath) {
-    if (!LCMIsHostTemporaryPath(home, temporaryPath)) {
-        return nil;
-    }
-    NSURL *homeURL = [[NSURL fileURLWithPath:home isDirectory:YES] URLByResolvingSymlinksInPath];
-    int parent = open(homeURL.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (parent < 0) {
-        return nil;
-    }
-    int directory = openat(parent, "tmp", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    int failure = errno;
-    close(parent);
-    if (directory < 0) {
-        return failure == ENOENT ? @{@"removed": @0, @"incomplete": @NO} : nil;
-    }
+static NSDictionary *LCMClearOpenDirectory(int directory) {
     DIR *stream = fdopendir(directory);
     if (!stream) {
         close(directory);
@@ -287,7 +273,185 @@ static NSDictionary *LCMClearHostTemporaryFiles(NSString *home, NSString *tempor
     return @{@"removed": @(removed), @"incomplete": @(incomplete)};
 }
 
-static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, NSString *temporaryPath, BOOL primary,
+static int LCMOpenCleanupDirectory(int parent, const char *name) {
+    return openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+
+static int LCMOpenCleanupHome(NSString *home) {
+    if (![home isAbsolutePath]) {
+        return -1;
+    }
+    NSURL *url = [[NSURL fileURLWithPath:home isDirectory:YES] URLByResolvingSymlinksInPath];
+    return LCMOpenCleanupDirectory(AT_FDCWD, url.fileSystemRepresentation);
+}
+
+static NSDictionary *LCMClearHostTemporaryFiles(NSString *home, NSString *temporaryPath) {
+    if (!LCMIsHostTemporaryPath(home, temporaryPath)) {
+        return nil;
+    }
+    int parent = LCMOpenCleanupHome(home);
+    if (parent < 0) {
+        return nil;
+    }
+    int directory = LCMOpenCleanupDirectory(parent, "tmp");
+    int failure = errno;
+    close(parent);
+    if (directory < 0) {
+        return failure == ENOENT ? @{@"removed": @0, @"incomplete": @NO} : nil;
+    }
+    return LCMClearOpenDirectory(directory);
+}
+
+typedef struct {
+    NSUInteger cleaned;
+    BOOL incomplete;
+} LCMCacheCleanupResult;
+
+static void LCMClearContainerCaches(int container, NSMutableSet<NSString *> *seen, LCMCacheCleanupResult *result) {
+    int library = LCMOpenCleanupDirectory(container, "Library");
+    if (library < 0) {
+        result->incomplete |= errno != ENOENT;
+        return;
+    }
+    int caches = LCMOpenCleanupDirectory(library, "Caches");
+    int failure = errno;
+    close(library);
+    if (caches < 0) {
+        result->incomplete |= failure != ENOENT;
+        return;
+    }
+    struct stat attributes;
+    if (fstat(caches, &attributes) != 0) {
+        result->incomplete = YES;
+        close(caches);
+        return;
+    }
+    NSString *identity = [NSString stringWithFormat:@"%llu:%llu", (unsigned long long)attributes.st_dev,
+                                                   (unsigned long long)attributes.st_ino];
+    if ([seen containsObject:identity]) {
+        close(caches);
+        return;
+    }
+    [seen addObject:identity];
+    NSDictionary *cleanup = LCMClearOpenDirectory(caches);
+    if (!cleanup || [cleanup[@"incomplete"] boolValue]) {
+        result->incomplete = YES;
+    } else {
+        result->cleaned++;
+    }
+}
+
+static void LCMClearBoundCache(id record, int dataRoot, BOOL (^inUse)(NSString *),
+                              NSMutableSet<NSString *> *seen, LCMCacheCleanupResult *result) {
+    NSString *folder = [record isKindOfClass:NSDictionary.class] ? LCMContainerFolder(record[@"folderName"]) : nil;
+    if (!folder || inUse(folder)) {
+        result->incomplete = YES;
+        return;
+    }
+    id bookmark = record[@"bookmarkData"];
+    NSURL *external = nil;
+    if (bookmark) {
+        BOOL stale = NO;
+        if ([bookmark isKindOfClass:NSData.class]) {
+            external = [NSURL URLByResolvingBookmarkData:bookmark options:NSURLBookmarkResolutionWithoutUI
+                                           relativeToURL:nil bookmarkDataIsStale:&stale error:NULL];
+        }
+        if (!external.isFileURL || stale || ![external startAccessingSecurityScopedResource]) {
+            result->incomplete = YES;
+            return;
+        }
+    }
+    int container = external ? LCMOpenCleanupDirectory(AT_FDCWD, external.fileSystemRepresentation)
+                             : LCMOpenCleanupDirectory(dataRoot, folder.fileSystemRepresentation);
+    if (container >= 0) {
+        LCMClearContainerCaches(container, seen, result);
+        close(container);
+    } else {
+        result->incomplete |= errno != ENOENT || external != nil;
+    }
+    [external stopAccessingSecurityScopedResource];
+}
+
+static void LCMClearAppCaches(NSURL *root, int dataRoot, BOOL (^inUse)(NSString *),
+                              NSMutableSet<NSString *> *seen, LCMCacheCleanupResult *result) {
+    int applications = LCMOpenCleanupDirectory(AT_FDCWD, root.fileSystemRepresentation);
+    if (applications < 0) {
+        result->incomplete = YES;
+        return;
+    }
+    NSArray *names = LCMDirectoryNames(applications);
+    result->incomplete |= names == nil;
+    for (NSString *name in names) {
+        if (!LCMIsAppDirectory(name)) {
+            continue;
+        }
+        int app = LCMOpenCleanupDirectory(applications, name.fileSystemRepresentation);
+        if (app < 0) {
+            result->incomplete |= errno != ENOENT;
+            continue;
+        }
+        struct stat attributes;
+        NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
+        if (!metadata && fstatat(app, "LCAppInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT) {
+            metadata = LCMReadPlist(app, "Info.plist");
+        }
+        close(app);
+        id records = metadata[@"LCContainers"];
+        if (!metadata || (records && ![records isKindOfClass:NSArray.class])) {
+            result->incomplete = YES;
+            continue;
+        }
+        if (!records && metadata[@"LCDataUUID"]) {
+            records = @[@{@"folderName": metadata[@"LCDataUUID"]}];
+        }
+        for (id record in records) {
+            if (dataRoot < 0 && [record isKindOfClass:NSDictionary.class] && !record[@"bookmarkData"]) {
+                continue;
+            }
+            LCMClearBoundCache(record, dataRoot, inUse, seen, result);
+        }
+    }
+    close(applications);
+}
+
+static NSDictionary *LCMClearHostCaches(NSString *home, NSString *group, BOOL hasSideStore, BOOL (^inUse)(NSString *)) {
+    int parent = LCMOpenCleanupHome(home);
+    if (parent < 0) {
+        return nil;
+    }
+    LCMCacheCleanupResult result = {0};
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    LCMClearContainerCaches(parent, seen, &result);
+    if (hasSideStore) {
+        int documents = LCMOpenCleanupDirectory(parent, "Documents");
+        if (documents >= 0) {
+            LCMClearBoundCache(@{@"folderName": @"SideStore"}, documents, inUse, seen, &result);
+            close(documents);
+        } else {
+            result.incomplete |= errno != ENOENT;
+        }
+    }
+    close(parent);
+    NSURL *privateRoot = LCMApplicationsRoot(home, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(group, @"LiveContainer");
+    for (NSString *scope in @[@"private", @"shared"]) {
+        BOOL shared = [scope isEqual:@"shared"];
+        NSURL *root = shared ? sharedRoot : privateRoot;
+        if (!root || (shared && [sharedRoot.path isEqual:privateRoot.path])) {
+            continue;
+        }
+        int dataRoot = LCMOpenDataRoot(home, group, scope, NO);
+        result.incomplete |= dataRoot < 0 && errno != ENOENT;
+        LCMClearAppCaches(root, dataRoot, inUse, seen, &result);
+        if (dataRoot >= 0) {
+            close(dataRoot);
+        }
+    }
+    return @{@"cleaned": @(result.cleaned), @"incomplete": @(result.incomplete)};
+}
+
+static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, NSString *temporaryPath,
+                                              BOOL primary, BOOL hasSideStore,
                                               BOOL (^inUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
     if (!primary || !inUse || !clearKeychain || ![data isKindOfClass:NSData.class] || data.length > 1024) {
         return nil;
@@ -298,8 +462,13 @@ static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSStr
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"capabilities"]) {
-        return @{@"cleanup": @YES, @"clearIconCache": @YES,
+        return @{@"cleanup": @YES, @"clearIconCache": @YES, @"clearCaches": @YES,
                  @"clearTemporaryFiles": @(LCMIsHostTemporaryPath(home, temporaryPath))};
+    }
+    if ([operation isEqual:@"clearCaches"]) {
+        @synchronized (NSUserDefaults.class) {
+            return LCMClearHostCaches(home, group, hasSideStore, inUse);
+        }
     }
     if ([operation isEqual:@"clearTemporaryFiles"]) {
         @synchronized (NSUserDefaults.class) {

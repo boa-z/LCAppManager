@@ -14,7 +14,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
              return nil;
          }
 -        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, YES, ^BOOL(NSString *folder) {
-+        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, lcmHostTemporaryPath, YES, ^BOOL(NSString *folder) {
++        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, lcmHostTemporaryPath, YES, sideStoreExist, ^BOOL(NSString *folder) {
              return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
                  [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
          }, ^BOOL(NSString *folder) {

@@ -521,6 +521,39 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testClearCachesRequiresConfirmation() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let root = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"]))
+            .appendingPathComponent("Bulk/Home")
+        let hostCache = root.appendingPathComponent("Library/Caches/Nested/marker")
+        let guestCache = root.appendingPathComponent("Documents/Data/Application/PrivateCache/Library/Caches/Nested/marker")
+        let activeCache = root.appendingPathComponent("Documents/Data/Application/ActiveData/Library/Caches/Nested/marker")
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = environment["LCM_BRIDGE_FIXTURE"]
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let clean = app.buttons["Clean Caches"]
+        XCTAssertTrue(clean.waitForExistence(timeout: 5))
+        clean.tap()
+        let alert = app.alerts["Clean Caches"]
+        XCTAssertTrue(alert.buttons["Cancel"].waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: hostCache.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: guestCache.path))
+
+        clean.tap()
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(alert.staticTexts["Cleared 5 cache folders. Some caches could not be cleared."].waitForExistence(timeout: 5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: hostCache.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: guestCache.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: activeCache.path))
+    }
+
+    @MainActor
     func testTemporaryFileCleanupRequiresConfirmation() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
