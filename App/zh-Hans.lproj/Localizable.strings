@@ -104,5 +104,6 @@
 "Enter URL or URL Scheme" = "请输入链接";
 "The input url is invalid. Please check and try again" = "输入的链接无效，请检查后重试。";
 "Run App" = "启动App";
+"Some apps are running in multitask mode. Running this app will terminate those apps. Continue?" = "有一些App正在以多任务模式运行，启动此App会终止这些App，要继续吗？";
 "Install App" = "安装App";
 "This web page can be opened in \"%@\",  continue?" = "此页面可以在“%@”中打开，要继续吗？";

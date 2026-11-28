@@ -1080,6 +1080,7 @@ public struct HostActionClient: Sendable {
         case opened
         case nativeWindow(String)
         case classicJIT(String)
+        case confirmRestart
         case refused(String?)
     }
 
@@ -1136,7 +1137,8 @@ public struct HostActionClient: Sendable {
 
     @MainActor
     public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool, manual: Bool = false,
-                                      associatedBundleIdentifiers: [String]? = nil) async -> GuestLaunchResult? {
+                                      associatedBundleIdentifiers: [String]? = nil,
+                                      restartConfirmed: Bool = false) async -> GuestLaunchResult? {
         var fields: [String: Any] = ["url": url.absoluteString]
         fields["associatedBundleIDs"] = associatedBundleIdentifiers
         let selector = manual ? "lcManagerResolveManualURLV1:" : "lcManagerResolveRedirectedURLV1:"
@@ -1152,7 +1154,8 @@ public struct HostActionClient: Sendable {
         guard let app = resolvedGuestLink(resolved) else { return .refused("No available app can open this link.") }
         let container = app.containers.first { $0.id == app.defaultContainerID }
         return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url,
-                                 manualLink: manual, associatedBundleIdentifiers: associatedBundleIdentifiers)
+                                 manualLink: manual, associatedBundleIdentifiers: associatedBundleIdentifiers,
+                                 restartConfirmed: restartConfirmed)
     }
 
     private func resolvedGuestLink(_ resolved: [String: Any]) -> LCManagedApp? {
@@ -1189,6 +1192,7 @@ public struct HostActionClient: Sendable {
                             manualLink: Bool = false,
                             associatedBundleIdentifiers: [String]? = nil,
                             multitaskOverride: Bool? = nil,
+                            restartConfirmed: Bool = false,
                             signingProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
@@ -1203,6 +1207,7 @@ public struct HostActionClient: Sendable {
         #if os(iOS)
         fields["nativeWindow"] = supportsNativeWindows
         fields["multitaskOverride"] = multitaskOverride
+        if restartConfirmed { fields["restartConfirmed"] = true }
         let methodName = multitaskOverride == nil ? "lcManagerLaunchMultitaskV1:completion:" : "lcManagerLaunchInModeV1:completion:"
         let launchMethod = bridgeMethod(named: methodName, resultType: "v", argumentTypes: ["@", "@?"])
         let progressMethod = signingProgress == nil ? nil : bridgeMethod(
@@ -1235,6 +1240,7 @@ public struct HostActionClient: Sendable {
             switch response["state"] {
             case "opened": return .opened
             case "classic": break
+            case "confirmRestart": return .confirmRestart
             case "classicJIT":
                 guard let ticket = response["ticket"], UUID(uuidString: ticket) != nil else { return .refused(nil) }
                 return .classicJIT(ticket)

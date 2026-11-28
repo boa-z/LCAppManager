@@ -1,0 +1,297 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 9162c61..b372bc1 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -90,7 +90,8 @@ + (BOOL)finishClassicJIT:(NSString *)ticket run:(BOOL)run;
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
+            multitaskOverride:(NSNumber *)multitaskOverride
+-              nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
++                  nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
++           restartConfirmed:(BOOL)restartConfirmed
+                  openURL:(NSString *)openURL
+                 validate:(BOOL (^)(NSString *))validate progress:(void (^)(double))progress
+               completion:(void (^)(NSDictionary *))completion;
+@@ -1087,6 +1088,11 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                 completion(@{@"state": @"failed"});
+                 return;
+             }
++            id restartConfirmed = request[@"restartConfirmed"];
++            if (restartConfirmed && !LCMIsBoolean(restartConfirmed)) {
++                completion(@{@"state": @"failed"});
++                return;
++            }
+             BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
+             NSUInteger protectionGeneration = lcmProtectionGeneration;
+             if (!LCMCanLaunchWithLink(request, lcSharedDefaults)) {
+@@ -1119,7 +1125,8 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                     multitaskOverride:mode
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+-                    authorizedProtection:protectedLaunch openURL:LCMLaunchRequestLink(request).absoluteString
++                    authorizedProtection:protectedLaunch restartConfirmed:[restartConfirmed boolValue]
++                    openURL:LCMLaunchRequestLink(request).absoluteString
+                     validate:^BOOL(NSString *container) {
+                         if (lcmActiveInstallID || lcmAppSigning || (protectedLaunch && (!LCMHasProtectionSession() ||
+                             protectionGeneration != lcmProtectionGeneration))) return NO;
+diff --git a/LiveContainerSwiftUI/Models/LCAppModel.swift b/LiveContainerSwiftUI/Models/LCAppModel.swift
+index 90212ff..70bc6c7 100644
+--- a/LiveContainerSwiftUI/Models/LCAppModel.swift
++++ b/LiveContainerSwiftUI/Models/LCAppModel.swift
+@@ -261,62 +261,17 @@ class LCAppModel: ObservableObject, Hashable {
+ //        }
+         
+         // if the selected container is in use (either other lc or multitask), open the host lc associated with it
+-        if
+-            let fn = uiSelectedContainer?.folderName,
+-            var runningLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: fn)
+-        {
+-            runningLC = (runningLC as NSString).deletingPathExtension
+-            
+-            var openURLComp = URLComponents()
+-            openURLComp.scheme = runningLC
+-            if let urlStr {
+-                openURLComp.host = "open-url"
+-                openURLComp.queryItems = [
+-                    URLQueryItem(name: "url", value: Data(urlStr.utf8).base64EncodedString())
+-                ]
+-            }
+-            if await UIApplication.shared.canOpenURL(openURLComp.url!) {
+-                await UIApplication.shared.open(openURLComp.url!)
+-                return
+-            }
++        if let currentDataFolder,
++           let runningLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: currentDataFolder),
++           await LCUtils.openHostRunningContainer(runningLC, openURL: urlStr) {
++            return
+         }
+         
+         // find a free lc to run non-multitasking shared app. If none, ask user if they want to terminate all multitasking apps
+         if MultitaskManager.isMultitasking() && !multitask {
+-            if self.uiIsShared {
+-                var freeScheme: String? = nil
+-                LCUtils.forEachInstalledLC(isFree: true) { scheme, shouldBreak in
+-                    freeScheme = scheme
+-                    shouldBreak = true
+-                }
+-                if let freeScheme {
+-                    LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
+-                    LCUtils.appGroupUserDefault.set(self.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
+-                    LCUtils.appGroupUserDefault.set(uiSelectedContainer?.folderName, forKey: "LCLaunchExtensionContainerName")
+-                    if let urlStr {
+-                        LCUtils.appGroupUserDefault.set(urlStr, forKey: "LCLaunchExtensionLaunchURL")
+-                    }
+-                    LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+-                    var launchURLComp = URLComponents()
+-                    launchURLComp.scheme = freeScheme
+-                    launchURLComp.host = "livecontainer-launch"
+-                    var queryItems: [URLQueryItem] = []
+-                    if let bundlePath = self.appInfo.relativeBundlePath {
+-                        queryItems.append(URLQueryItem(name: "bundle-name", value: bundlePath))
+-                    }
+-                    if let folderName = uiSelectedContainer?.folderName {
+-                        queryItems.append(URLQueryItem(name: "container-folder-name", value: folderName))
+-                    }
+-                    
+-                    launchURLComp.queryItems = queryItems
+-                    
+-                    if let url = launchURLComp.url {
+-                        await UIApplication.shared.open(url)
+-                    } else {
+-                        throw "Unable to build URL from launchURLComp???"
+-                    }
+-                    return
+-                }
++            if uiIsShared, let directory = appInfo.relativeBundlePath, let currentDataFolder,
++               await LCUtils.handoffSharedGuest(directory: directory, container: currentDataFolder, openURL: urlStr) {
++                return
+             }
+             
+             guard let ans = await delegate?.showRunWhenMultitaskAlert(), ans else {
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index c60faa6..2ded1e5 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -70,24 +70,25 @@ final class LCManagerMultitask: NSObject {
+         return !run
+     }
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:progress:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:restartConfirmed:openURL:validate:progress:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, multitaskOverride: NSNumber?,
+                        nativeMode: Bool, canOpenNative: Bool,
+-                       authorizedProtection: Bool, openURL: String?,
++                       authorizedProtection: Bool, restartConfirmed: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
+                        progress: ((Double) -> Void)?,
+                        completion: @escaping (NSDictionary) -> Void) {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+-               canOpenNative: canOpenNative, authorizedProtection: authorizedProtection,
++               canOpenNative: canOpenNative, authorizedProtection: authorizedProtection, restartConfirmed: restartConfirmed,
+                multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate,
+                progress: progress, completion: completion)
+     }
+ 
+     private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                                hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+-                               authorizedProtection: Bool, multitaskOverride: Bool?, openURL: String?,
++                               authorizedProtection: Bool, restartConfirmed: Bool = false,
++                               multitaskOverride: Bool?, openURL: String?,
+                                validate: @escaping (String) -> Bool,
+                                progress: ((Double) -> Void)?,
+                                completion: @escaping (NSDictionary) -> Void) {
+@@ -106,6 +107,24 @@ final class LCManagerMultitask: NSObject {
+         let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
+             .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
+         func launchClassic() {
++            if MultitaskManager.isMultitasking(), !restartConfirmed {
++                guard shared, !authorizedProtection, let container = requestedContainer ?? app.dataUUID,
++                      LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
++                    completion(["state": "confirmRestart"])
++                    return
++                }
++                guard validate(container) else {
++                    completion(["state": "failed", "message": "The selected app or data folder is no longer available for this launch."])
++                    return
++                }
++                launchInProgress = true
++                Task { @MainActor in
++                    let opened = await LCUtils.handoffSharedGuest(directory: directory, container: container, openURL: openURL)
++                    launchInProgress = false
++                    completion(["state": opened ? "opened" : "confirmRestart"])
++                }
++                return
++            }
+             #if !targetEnvironment(simulator) || LCM_SIMULATE_CLASSIC_JIT
+             if app.isJITNeeded || app.is32bit,
+                let container = requestedContainer ?? app.dataUUID,
+@@ -146,6 +165,25 @@ final class LCManagerMultitask: NSObject {
+                 completion(["state": "opened"])
+                 return
+             }
++            if shared, !authorizedProtection,
++               let runningHost = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container),
++               (runningHost as NSString).deletingPathExtension != UserDefaults.lcAppUrlScheme() {
++                guard validate(container) else {
++                    completion(["state": "failed", "message": "The selected app or data folder is no longer available for this launch."])
++                    return
++                }
++                launchInProgress = true
++                Task { @MainActor in
++                    let opened = await LCUtils.openHostRunningContainer(runningHost, openURL: openURL)
++                    launchInProgress = false
++                    if opened {
++                        completion(["state": "opened"])
++                    } else {
++                        launchClassic()
++                    }
++                }
++                return
++            }
+         }
+         let prefersMultitask = multitaskOverride ?? (app.multitaskSpecified == .yes ||
+             (app.multitaskSpecified == .default && defaultMultitask))
+@@ -159,7 +197,7 @@ final class LCManagerMultitask: NSObject {
+             return
+         }
+         if LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) != nil {
+-            completion(["state": "classic"])
++            launchClassic()
+             return
+         }
+         let debugger: LCStandaloneJITDebugger?
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index 694f8fd..f62873d 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -256,6 +256,74 @@ extension LCUtils {
+         }
+     }
+     
++    @MainActor
++    static func openHostRunningContainer(_ runningHost: String, openURL: String?) async -> Bool {
++        let scheme = (runningHost as NSString).deletingPathExtension
++        guard LCSharedUtils.lcUrlSchemes().contains(scheme) else { return false }
++        var route = URLComponents()
++        route.scheme = scheme
++        if let openURL {
++            route.host = "open-url"
++            route.queryItems = [
++                URLQueryItem(name: "url", value: Data(openURL.utf8).base64EncodedString())
++            ]
++        }
++        guard let url = route.url, UIApplication.shared.canOpenURL(url) else { return false }
++        return await UIApplication.shared.open(url)
++    }
++
++    @MainActor
++    static func handoffSharedGuest(directory: String, container: String, openURL: String?) async -> Bool {
++        var destination: String?
++        forEachInstalledLC(isFree: true) { scheme, stop in
++            destination = scheme
++            stop = true
++        }
++        guard let destination, let settings = UserDefaults.lcShared() else { return false }
++        var route = URLComponents()
++        route.scheme = destination
++        route.host = "livecontainer-launch"
++        route.queryItems = [
++            URLQueryItem(name: "bundle-name", value: directory),
++            URLQueryItem(name: "container-folder-name", value: container)
++        ]
++        guard let url = route.url else { return false }
++        let stagedAt = Date()
++        if let previous = settings.object(forKey: "LCLaunchExtensionLaunchDate") as? Date,
++           abs(previous.timeIntervalSince(stagedAt)) < 3,
++           settings.string(forKey: "LCLaunchExtensionBundleID") != nil {
++            return false
++        }
++        settings.set(destination, forKey: "LCLaunchExtensionScheme")
++        settings.set(directory, forKey: "LCLaunchExtensionBundleID")
++        settings.set(container, forKey: "LCLaunchExtensionContainerName")
++        settings.set(openURL, forKey: "LCLaunchExtensionLaunchURL")
++        settings.set(stagedAt, forKey: "LCLaunchExtensionLaunchDate")
++        settings.synchronize()
++        if await UIApplication.shared.open(url) { return true }
++        if settings.object(forKey: "LCLaunchExtensionLaunchDate") as? Date == stagedAt {
++            for key in ["Scheme", "BundleID", "ContainerName", "LaunchURL", "LaunchDate"] {
++                settings.removeObject(forKey: "LCLaunchExtension\(key)")
++            }
++        }
++        return false
++    }
++
++    @MainActor
++    static func takeSharedGuestHandoffURL(directory: String, container: String) -> String? {
++        guard let settings = UserDefaults.lcShared(),
++              settings.string(forKey: "LCLaunchExtensionScheme") == UserDefaults.lcAppUrlScheme(),
++              settings.string(forKey: "LCLaunchExtensionBundleID") == directory,
++              settings.string(forKey: "LCLaunchExtensionContainerName") == container,
++              let stagedAt = settings.object(forKey: "LCLaunchExtensionLaunchDate") as? Date,
++              (-3..<0).contains(stagedAt.timeIntervalSinceNow) else { return nil }
++        let url = settings.string(forKey: "LCLaunchExtensionLaunchURL")
++        for key in ["Scheme", "BundleID", "ContainerName", "LaunchURL", "LaunchDate"] {
++            settings.removeObject(forKey: "LCLaunchExtension\(key)")
++        }
++        return url
++    }
++
+     public static func removeAppKeychain(dataUUID label: String) {
+         _ = LCSharedUtils.removeKeychainItems(container: label)
+     }
+diff --git a/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift b/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
+index b408a1a..82bcebd 100644
+--- a/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
++++ b/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
+@@ -1105,6 +1105,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
+                     }
+                 }
+                 if let bundleId, bundleId != "ui"{
++                    if urlStr == nil, let containerName {
++                        urlStr = LCUtils.takeSharedGuestHandoffURL(directory: bundleId, container: containerName)
++                    }
+                     Task { await launchAppWithBundleId(bundleId: bundleId, container: containerName, urlStr: urlStr, forceJIT: forceJIT) }
+                 }
+             }

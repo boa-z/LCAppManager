@@ -37,6 +37,8 @@ struct AppsView: View {
     @State private var pendingBrowserLink: GuestLinkBrowser.Link?
     @State private var failedSwitch = false
     @State private var launchInProgress = false
+    @State private var showsClassicRestart = false
+    @State private var pendingClassicRestart: (@MainActor (Bool) async -> HostActionClient.GuestLaunchResult?)?
     @State private var showsClassicJIT = false
     @State private var classicJITTicket: String?
     @State private var runClassicWithoutJIT = false
@@ -306,6 +308,12 @@ struct AppsView: View {
             } else {
                 Text("LiveContainer could not open this copy. Refresh the list or check for another app with the same install folder.")
             }
+        }
+        .alert("Run App", isPresented: $showsClassicRestart) {
+            Button("Continue", role: .destructive) { finishClassicRestart(confirmed: true) }
+            Button("Cancel", role: .cancel) { finishClassicRestart(confirmed: false) }
+        } message: {
+            Text("Some apps are running in multitask mode. Running this app will terminate those apps. Continue?")
         }
         .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
             Button("OK", role: .cancel) {}
@@ -1127,20 +1135,18 @@ struct AppsView: View {
 
     @MainActor
     private func run(_ app: LCManagedApp, multitaskOverride: Bool? = nil) {
-        guard !launchInProgress else { return }
-        launchInProgress = true
-        let launch = AppLaunch(appID: app.id)
-        currentLaunch = launch
         let container = selectedContainer(for: app)
-        Task {
-            acceptLaunch(await HostActionClient().launchGuest(app, container: container,
-                                                              supportsNativeWindows: openNativeGuestWindow != nil,
-                                                              multitaskOverride: multitaskOverride) { fraction in
+        performLaunch { restartConfirmed in
+            let launch = AppLaunch(appID: app.id)
+            currentLaunch = launch
+            defer { currentLaunch = nil }
+            return await HostActionClient().launchGuest(app, container: container,
+                                                        supportsNativeWindows: openNativeGuestWindow != nil,
+                                                        multitaskOverride: multitaskOverride,
+                                                        restartConfirmed: restartConfirmed) { fraction in
                 guard currentLaunch?.id == launch.id else { return }
                 currentLaunch?.signingProgress = fraction
-            })
-            currentLaunch = nil
-            openRedirectedURLAfterLaunch()
+            }
         }
     }
 
@@ -1182,16 +1188,11 @@ struct AppsView: View {
 
     @MainActor
     private func launchManualLink(_ url: URL, bundleIdentifiers: [String]? = nil) {
-        guard !launchInProgress else { return }
-        launchInProgress = true
-        Task {
-            if let result = await HostActionClient().launchRedirectedGuest(
+        performLaunch { restartConfirmed in
+            await HostActionClient().launchRedirectedGuest(
                 url, supportsNativeWindows: openNativeGuestWindow != nil, manual: true,
-                associatedBundleIdentifiers: bundleIdentifiers
-            ) {
-                acceptLaunch(result)
-            }
-            openRedirectedURLAfterLaunch()
+                associatedBundleIdentifiers: bundleIdentifiers, restartConfirmed: restartConfirmed
+            )
         }
     }
 
@@ -1211,12 +1212,9 @@ struct AppsView: View {
             }
             return
         }
-        launchInProgress = true
-        Task {
-            if let result = await actions.launchRedirectedGuest(url, supportsNativeWindows: openNativeGuestWindow != nil) {
-                acceptLaunch(result)
-            }
-            openRedirectedURLAfterLaunch()
+        performLaunch { restartConfirmed in
+            await actions.launchRedirectedGuest(url, supportsNativeWindows: openNativeGuestWindow != nil,
+                                                restartConfirmed: restartConfirmed)
         }
     }
 
@@ -1226,6 +1224,36 @@ struct AppsView: View {
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let address = items.first(where: { $0.name == "url" })?.value, address.utf8.count <= 8192 else { return nil }
         return URL(string: address)
+    }
+
+    @MainActor
+    private func performLaunch(restartConfirmed: Bool = false,
+                               _ request: @escaping @MainActor (Bool) async -> HostActionClient.GuestLaunchResult?) {
+        guard !launchInProgress else { return }
+        launchInProgress = true
+        Task {
+            if let result = await request(restartConfirmed) {
+                if case .confirmRestart = result, !restartConfirmed {
+                    pendingClassicRestart = request
+                    showsClassicRestart = true
+                    return
+                }
+                acceptLaunch(result)
+            }
+            openRedirectedURLAfterLaunch()
+        }
+    }
+
+    @MainActor
+    private func finishClassicRestart(confirmed: Bool) {
+        guard let request = pendingClassicRestart else { return }
+        pendingClassicRestart = nil
+        if confirmed {
+            launchInProgress = false
+            performLaunch(restartConfirmed: true, request)
+        } else {
+            openRedirectedURLAfterLaunch()
+        }
     }
 
     @MainActor
@@ -1261,6 +1289,9 @@ struct AppsView: View {
             showsClassicJIT = true
         case .refused(let error):
             launchError = error
+            failedSwitch = true
+        case .confirmRestart:
+            launchError = nil
             failedSwitch = true
         case .opened:
             break
