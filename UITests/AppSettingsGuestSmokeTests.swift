@@ -537,7 +537,9 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
             let name = Locale(identifier: "en_US").localizedString(forIdentifier: languageCode) ?? languageCode
             XCTAssertTrue(language.label.contains(name), language.debugDescription)
             language.tap()
-            host.staticTexts["Auto"].tap()
+            let automatic = host.buttons["Auto"]
+            XCTAssertTrue(automatic.waitForExistence(timeout: 5), host.debugDescription)
+            automatic.tap()
             host.navigationBars.buttons[fixture].tap()
             XCTAssertTrue(language.label.contains("Auto"), language.debugDescription)
         }
