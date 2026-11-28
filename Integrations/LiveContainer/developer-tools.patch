@@ -18,7 +18,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  @implementation NSUserDefaults(LiveContainer)
  + (instancetype)lcUserDefaults {
      return lcUserDefaults;
-@@ -709,3 +715,34 @@
+@@ -709,3 +715,40 @@
 ++(NSDictionary *)lcManagerDeveloperToolsV1:(NSData *)data {
 +    if (!LCMCanUseHostSettings() || ![data isKindOfClass:NSData.class] || data.length > 256) {
 +        return nil;
@@ -36,8 +36,14 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    }
 +    Class<LCMFLEXManager> flex = (Class<LCMFLEXManager>)NSClassFromString(@"FLEXManager");
 +    BOOL canShow = [flex respondsToSelector:@selector(sharedManager)];
-+    if ([operation isEqual:@"capabilities"]) {
-+        return @{@"canShowFLEX": @(canShow)};
++    if ([operation isEqual:@"capabilities"] || [operation isEqual:@"resetSideStore"]) {
++        NSString *groupID = [LCSharedUtils appGroupID];
++        NSURL *group = LCMDeveloperSideStoreGroup(groupID, [LCSharedUtils teamIdentifier]) ?
++            [LCSharedUtils appGroupPath] : nil;
++        if ([operation isEqual:@"resetSideStore"]) {
++            return @{@"state": LCMResetDeveloperSideStore(group)};
++        }
++        return @{@"canShowFLEX": @(canShow), @"canResetSideStore": @(group != nil)};
 +    }
 +    if ([operation isEqual:@"showFLEX"] && canShow && NSThread.isMainThread &&
 +        UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {

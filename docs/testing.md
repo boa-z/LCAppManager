@@ -6,6 +6,8 @@ Add `TEST_RUNNER_LCM_ABOUT_DEVELOPER_SETTINGS=1` on a compatible disposable Host
 
 For the developer exports, also set `TEST_RUNNER_LCM_ABOUT_BUNDLE_EXPORT` to the expected new `.app` under the disposable Host’s Documents directory. The test verifies the copied Host bundle ID, refusal to overwrite, and the disabled FLEX action on a Host without FLEX. Set `TEST_RUNNER_LCM_ABOUT_DYLD_EXPORT` to the expected new `Documents/dyld` path on a Simulator with a regular `/usr/lib/dyld` source. The provider fixture checks both copy types and verifies that staging disappears.
 
+Set `TEST_RUNNER_LCM_ABOUT_NO_SIDESTORE_GROUP=1` with Developer Settings enabled on a Host without a SideStore App Group to check that **Nuke SideStore** is disabled. The provider fixture tests deletion of only `Database` and `Apps` in a disposable group, including a repeated reset and symlink handling. To exercise the actual action on a fresh Simulator, sign the Host with the `group.com.SideStore.SideStore` entitlement, create fixture `Database` and `Apps` folders and the file `LiveContainer/sidestore-reset-test-marker`, and set `TEST_RUNNER_LCM_ABOUT_SIDESTORE_RESET_FIXTURE` to that disposable group root. The test checks that cancelling preserves both folders and confirming clears them while preserving the marker.
+
 ## Package and Simulator
 
 ```sh

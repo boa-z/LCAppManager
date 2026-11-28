@@ -933,8 +933,27 @@ public struct HostActionClient: Sendable {
         case exported, exists, unavailable, failed
     }
 
+    public struct DeveloperToolCapabilities: Sendable {
+        public let canShowFLEX: Bool
+        public let canResetSideStore: Bool
+    }
+
+    public enum DeveloperSideStoreResetResult: String, Sendable {
+        case reset, unavailable, incomplete
+    }
+
+    public func developerToolCapabilities() -> DeveloperToolCapabilities? {
+        guard let reply = developerTool("capabilities"), let flex = reply["canShowFLEX"] as? Bool else { return nil }
+        return DeveloperToolCapabilities(canShowFLEX: flex, canResetSideStore: reply["canResetSideStore"] as? Bool == true)
+    }
+
     public func canShowDeveloperFLEX() -> Bool? {
-        developerTool("capabilities")?["canShowFLEX"] as? Bool
+        developerToolCapabilities()?.canShowFLEX
+    }
+
+    public func resetDeveloperSideStore() -> DeveloperSideStoreResetResult {
+        guard let state = developerTool("resetSideStore")?["state"] as? String else { return .unavailable }
+        return DeveloperSideStoreResetResult(rawValue: state) ?? .unavailable
     }
 
     public func exportDeveloperFile(_ file: DeveloperExport) -> DeveloperExportResult {

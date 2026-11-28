@@ -80,6 +80,42 @@ final class HostAboutGuestSmokeTests: XCTestCase {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: destination))
             XCTAssertGreaterThan(bytes.count, 32)
         }
+        if environment["LCM_ABOUT_NO_SIDESTORE_GROUP"] == "1" {
+            let reset = host.buttons["Nuke SideStore"]
+            for _ in 0..<5 where !reset.exists { host.swipeUp() }
+            XCTAssertTrue(reset.exists, host.debugDescription)
+            XCTAssertFalse(reset.isEnabled)
+        }
+        if let fixturePath = environment["LCM_ABOUT_SIDESTORE_RESET_FIXTURE"] {
+            checkSideStoreReset(in: host, fixturePath: fixturePath)
+        }
+    }
+
+    @MainActor
+    private func checkSideStoreReset(in host: XCUIApplication, fixturePath: String) {
+        let fixture = URL(fileURLWithPath: fixturePath, isDirectory: true)
+        let files = FileManager.default
+        let marker = fixture.appendingPathComponent("LiveContainer/sidestore-reset-test-marker")
+        let targets = ["Database", "Apps"].map { fixture.appendingPathComponent($0).path }
+        guard files.fileExists(atPath: marker.path), targets.allSatisfy({ files.fileExists(atPath: $0) }) else {
+            XCTFail("The disposable SideStore reset fixture is missing")
+            return
+        }
+        let reset = host.buttons["Nuke SideStore"]
+        for _ in 0..<5 where !reset.isHittable { host.swipeDown() }
+        XCTAssertTrue(reset.isHittable, host.debugDescription)
+        XCTAssertTrue(reset.isEnabled)
+        reset.tap()
+        let confirmation = host.alerts["Nuke SideStore"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(targets.allSatisfy { files.fileExists(atPath: $0) })
+        reset.tap()
+        confirmation.buttons["Delete"].tap()
+        let result = host.alerts["SideStore Reset"]
+        XCTAssertTrue(result.staticTexts["SideStore’s Database and Apps folders were cleared."].waitForExistence(timeout: 8))
+        XCTAssertFalse(targets.contains { files.fileExists(atPath: $0) })
+        XCTAssertTrue(files.fileExists(atPath: marker.path))
     }
 
     private func waitForExport(at path: String) {

@@ -5,6 +5,34 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static BOOL LCMDeveloperSideStoreGroup(NSString *group, NSString *team) {
+    NSString *base = @"group.com.SideStore.SideStore";
+    return [group isEqualToString:base] ||
+        (team.length && [group isEqualToString:[base stringByAppendingPathExtension:team]]);
+}
+
+static NSString *LCMResetDeveloperSideStore(NSURL *group) {
+    struct stat attributes;
+    if (!group.isFileURL || lstat(group.fileSystemRepresentation, &attributes) != 0 ||
+        !S_ISDIR(attributes.st_mode)) {
+        return @"unavailable";
+    }
+    NSMutableArray<NSURL *> *targets = [NSMutableArray arrayWithCapacity:2];
+    for (NSString *name in @[@"Database", @"Apps"]) {
+        NSURL *target = [group URLByAppendingPathComponent:name];
+        if (lstat(target.fileSystemRepresentation, &attributes) == 0) {
+            if (!S_ISDIR(attributes.st_mode)) return @"unavailable";
+            [targets addObject:target];
+        } else if (errno != ENOENT) {
+            return @"unavailable";
+        }
+    }
+    for (NSURL *target in targets) {
+        if (![NSFileManager.defaultManager removeItemAtURL:target error:NULL]) return @"incomplete";
+    }
+    return @"reset";
+}
+
 static NSString *LCMExportDeveloperFile(NSURL *source, NSString *home, BOOL directory) {
     struct stat attributes;
     if (!source.isFileURL || ![home isAbsolutePath] ||

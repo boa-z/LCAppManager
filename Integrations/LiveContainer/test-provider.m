@@ -2105,6 +2105,39 @@ static void TestDeveloperExports(NSURL *base, NSURL *home) {
     }
 }
 
+static void TestDeveloperSideStoreReset(NSURL *base) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *group = [base URLByAppendingPathComponent:@"DisposableSideStoreGroup" isDirectory:YES];
+    NSURL *database = [group URLByAppendingPathComponent:@"Database" isDirectory:YES];
+    NSURL *apps = [group URLByAppendingPathComponent:@"Apps" isDirectory:YES];
+    NSURL *liveContainer = [group URLByAppendingPathComponent:@"LiveContainer" isDirectory:YES];
+    for (NSURL *folder in @[database, liveContainer]) {
+        Check([files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL],
+              @"Could not create SideStore reset fixture");
+    }
+    Check(LCMDeveloperSideStoreGroup(@"group.com.SideStore.SideStore", nil) &&
+          LCMDeveloperSideStoreGroup(@"group.com.SideStore.SideStore.TESTTEAM", @"TESTTEAM") &&
+          !LCMDeveloperSideStoreGroup(@"group.com.SideStore.SideStore.OTHERTEAM", @"TESTTEAM") &&
+          !LCMDeveloperSideStoreGroup(@"group.com.rileytestut.AltStore.TESTTEAM", @"TESTTEAM"),
+          @"Developer reset accepted an unrelated App Group");
+    NSURL *marker = [liveContainer URLByAppendingPathComponent:@"keep"];
+    Check([[@"keep" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:marker atomically:YES] &&
+          [files createSymbolicLinkAtURL:apps withDestinationURL:liveContainer error:NULL],
+          @"Could not create the protected sibling and link");
+    Check([LCMResetDeveloperSideStore(group) isEqual:@"unavailable"] &&
+          [files fileExistsAtPath:database.path] && [files fileExistsAtPath:marker.path],
+          @"Developer reset modified the group with a symlink in place of Apps");
+    Check([files removeItemAtURL:apps error:NULL] &&
+          [files createDirectoryAtURL:apps withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [files createSymbolicLinkAtURL:[apps URLByAppendingPathComponent:@"nested"]
+                      withDestinationURL:liveContainer error:NULL],
+          @"Could not create an Apps fixture with a nested link");
+    Check([LCMResetDeveloperSideStore(group) isEqual:@"reset"] &&
+          ![files fileExistsAtPath:database.path] && ![files fileExistsAtPath:apps.path] &&
+          [files fileExistsAtPath:marker.path] && [LCMResetDeveloperSideStore(group) isEqual:@"reset"],
+          @"Developer reset failed to clear only SideStore data");
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         Check(argc == 2, @"Pass a disposable fixture directory");
@@ -2358,6 +2391,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestDeveloperExports(base, home);
+        TestDeveloperSideStoreReset(base);
         TestBulkCleanup(base);
         TestDataManagementFolders(base);
         TestKeychainCleanup();
