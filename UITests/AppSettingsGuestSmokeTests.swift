@@ -29,26 +29,28 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
         let folderName = folder.lastPathComponent
         let title = host.buttons["\(folderName), Actions Menu"]
-        if !title.waitForExistence(timeout: 12) {
-            let browse = host.buttons["Browse"].firstMatch
-            if browse.waitForExistence(timeout: 5) { browse.tap() }
-            let local = host.cells["DOC.sidebar.item.On My iPhone"]
-            if local.waitForExistence(timeout: 2) { local.tap() }
-            let provider = host.cells["LiveContainer, Container"]
-            if provider.waitForExistence(timeout: 3) { provider.tap() }
-            let cell = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderName)).firstMatch
-            if !cell.waitForExistence(timeout: 3) {
-                let search = host.searchFields.firstMatch
-                XCTAssertTrue(search.waitForExistence(timeout: 5), host.debugDescription)
-                search.tap()
-                search.typeText("\(folderName)\n")
+        let browse = host.buttons["Browse"].firstMatch
+        if !title.exists, browse.waitForExistence(timeout: 20), !browse.isSelected { browse.tap() }
+        if !title.waitForExistence(timeout: 5) {
+            let search = host.searchFields.firstMatch
+            guard search.waitForExistence(timeout: 8) else {
+                XCTFail(host.debugDescription)
+                return
             }
-            XCTAssertTrue(cell.waitForExistence(timeout: 8), host.debugDescription)
+            search.tap()
+            search.typeText("\(folderName)\n")
+            let cell = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderName)).firstMatch
+            guard cell.waitForExistence(timeout: 8) else {
+                XCTFail(host.debugDescription)
+                return
+            }
             cell.tap()
         }
         let open = host.buttons["DOCPicker.actionButton"]
-        XCTAssertTrue(open.waitForExistence(timeout: 4), host.debugDescription)
-        XCTAssertTrue(title.waitForExistence(timeout: 5), host.debugDescription)
+        guard open.waitForExistence(timeout: 5), title.waitForExistence(timeout: 5) else {
+            XCTFail(host.debugDescription)
+            return
+        }
         open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if !open.waitForNonExistence(timeout: 3), open.isHittable {
             open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
