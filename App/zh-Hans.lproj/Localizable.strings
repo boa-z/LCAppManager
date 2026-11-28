@@ -108,6 +108,7 @@
 "Installation Date" = "安装时间";
 "Statistics" = "统计数据";
 "Error" = "错误";
+"LiveContainer declined the change. Check the current settings and try again." = "LiveContainer 拒绝了这项更改。请检查当前设置后重试。";
 "OK" = "好";
 "Enter the name of new folder" = "输入新文件夹的名称";
 "Move" = "移动";

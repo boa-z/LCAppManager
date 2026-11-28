@@ -149,6 +149,11 @@ struct AppsView: View {
         .onDisappear {
             closeProtection()
         }
+        .alert("Error", isPresented: $protectionFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer declined the change. Check the current settings and try again.")
+        }
     }
 
     private var appList: some View {
@@ -411,9 +416,6 @@ struct AppsView: View {
                     savedCustomOrder = data
                 }
             }
-        }
-        .alert("Couldn’t Update Protection", isPresented: $protectionFailed) {
-            Button("OK", role: .cancel) {}
         }
     }
 

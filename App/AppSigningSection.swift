@@ -4,8 +4,8 @@ import SwiftUI
 struct AppSigningSection: View {
     let app: LCManagedApp
     @Binding var isSaving: Bool
+    @Binding var availability: HostActionClient.AppSigningState?
     let reload: () async -> Void
-    @State private var availability: HostActionClient.AppSigningState?
     @State private var isSigning = false
     @State private var confirmsUnsigned = false
     @State private var showsResult = false
@@ -21,13 +21,6 @@ struct AppSigningSection: View {
                 } footer: {
                     Text("Try to sign again if this app failed to launch with error like 'Invalid Signature'. If this still doesn't work, renew JIT-Less certificate.")
                 }
-            }
-        }
-        .task(id: app) {
-            while !Task.isCancelled {
-                availability = host.appSigningState(for: app)
-                guard availability?.busy == true else { break }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
         .alert("Force Sign", isPresented: $confirmsUnsigned) {
