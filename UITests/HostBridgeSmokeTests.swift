@@ -427,8 +427,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(created.waitForExistence(timeout: 5))
         created.tap()
         XCTAssertTrue(app.staticTexts[suggestedName].exists)
-        app.buttons["Unbind Container"].tap()
-        app.buttons["Unbind"].tap()
+        app.buttons["Unbind From App"].tap()
         XCTAssertTrue(app.buttons["New Data Folder"].waitForExistence(timeout: 5))
         XCTAssertFalse(created.exists)
 
@@ -443,9 +442,13 @@ final class HostBridgeSmokeTests: XCTestCase {
         let isolation = app.switches["container-isolate-app-group"]
         let override = app.switches["container-spoof-idfv"]
         XCTAssertTrue(isolation.waitForExistence(timeout: 5))
+        let setDefault = app.buttons["Set As Default Container"]
+        XCTAssertTrue(setDefault.exists)
+        setDefault.tap()
+        XCTAssertTrue(app.staticTexts["This is the default container"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["UI Test Container"].exists)
         isolation.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         override.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        app.buttons["Save Container Settings"].tap()
         let vendor = app.textFields["container-idfv"]
         let generated = NSPredicate { _, _ in
             (vendor.value as? String).flatMap(UUID.init(uuidString:)) != nil
@@ -453,17 +456,15 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: generated, object: vendor)],
                                       timeout: 5), .completed)
         app.buttons["Delete Data"].tap()
-        let reset = app.alerts["Delete Data?"]
+        let reset = app.alerts["Delete Data"]
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         reset.buttons["Cancel"].tap()
         app.buttons["Delete Data"].tap()
         reset.buttons["Delete"].tap()
-        let resetComplete = app.alerts["Container Data Cleared"]
-        XCTAssertTrue(resetComplete.waitForExistence(timeout: 5))
-        resetComplete.buttons["OK"].tap()
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
         XCTAssertTrue(vendor.exists)
         app.buttons["Remove Container"].tap()
-        let confirmation = app.alerts["Remove Container?"]
+        let confirmation = app.alerts["Remove Container"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["Remove Container"].exists)

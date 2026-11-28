@@ -969,7 +969,11 @@ struct AppsView: View {
             AppDetailView(app: displayed, isDemo: isDemo, reload: refresh, updatingProtection: updatingProtection,
                           canProtect: !isDemo && displayed.bundleIdentifier != Bundle.main.bundleIdentifier &&
                             HostActionClient().canManageProtectedApps,
-                          updateProtection: protect, moveDidFinish: { destination in
+                          updateProtection: protect, defaultContainerDidChange: { app, container in
+                              if let selected = chosenContainers[app.id], selected == app.defaultContainerID {
+                                  chosenContainers[app.id] = container.id
+                              }
+                          }, moveDidFinish: { destination in
                               guard let destinationID = LCAppID(scope: destination, relativeBundleDirectory: app.id.relativeBundleDirectory) else {
                                   return
                               }

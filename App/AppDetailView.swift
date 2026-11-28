@@ -9,6 +9,7 @@ struct AppDetailView: View {
     let updatingProtection: Bool
     let canProtect: Bool
     let updateProtection: (HostProtectionAction, LCManagedApp) -> Void
+    let defaultContainerDidChange: (LCManagedApp, LCAppContainer) -> Void
     let moveDidFinish: (LCAppID.Scope) async -> Void
     @State private var remark = ""
     @State private var savedRemark = ""
@@ -187,7 +188,9 @@ struct AppDetailView: View {
             ForEach(app.containers) { container in
                 if canManageContainers {
                     NavigationLink {
-                        ContainerDetailView(app: app, container: container, reload: reload)
+                        ContainerDetailView(app: app, container: container, reload: reload) {
+                            defaultContainerDidChange(app, container)
+                        }
                     } label: {
                         Text(container.name)
                     }

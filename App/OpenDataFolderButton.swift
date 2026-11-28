@@ -6,6 +6,7 @@ struct OpenDataFolderButton: View {
     let app: LCManagedApp
     let container: LCAppContainer
     @Binding var failed: Bool
+    var showsIcon = true
 
     var body: some View {
         if app.id.scope == .private, container.isExternal != true, HostActionClient().canOpenDataFolder {
@@ -18,7 +19,11 @@ struct OpenDataFolderButton: View {
                     failed = !(await UIApplication.shared.open(url))
                 }
             } label: {
-                Label("Open Data Folder", systemImage: "folder")
+                if showsIcon {
+                    Label("Open Data Folder", systemImage: "folder")
+                } else {
+                    Text("Open Data Folder")
+                }
             }
         }
     }

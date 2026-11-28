@@ -153,10 +153,9 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(host.staticTexts[local].firstMatch.waitForExistence(timeout: 8), host.debugDescription)
 
         binding.tap()
-        let unbind = host.buttons["Unbind Container"]
+        let unbind = host.buttons["Unbind From App"]
         XCTAssertTrue(unbind.waitForExistence(timeout: 5), host.debugDescription)
         unbind.tap()
-        host.buttons["Unbind"].tap()
         XCTAssertTrue(binding.waitForNonExistence(timeout: 8), host.debugDescription)
         XCTAssertEqual(try Data(contentsOf: metadata), savedMetadata)
         host.navigationBars.buttons["My Apps"].tap()

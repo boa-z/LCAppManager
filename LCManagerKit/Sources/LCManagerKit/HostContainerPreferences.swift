@@ -5,6 +5,7 @@ public struct HostContainerPreferences: Decodable, Equatable, Sendable {
     public var isolateAppGroup: Bool
     public var spoofIdentifierForVendor: Bool
     public var spoofedIdentifierForVendor: UUID?
+    public private(set) var inUse: Bool?
 
     public init(name: String, isolateAppGroup: Bool, spoofIdentifierForVendor: Bool,
                 spoofedIdentifierForVendor: UUID? = nil) {

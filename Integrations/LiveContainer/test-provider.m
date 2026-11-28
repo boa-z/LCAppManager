@@ -1089,7 +1089,7 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(!ChangeContainers(@"clearContainerData", @"private", @"Active Container Test.app", @[@"in-use"], @"in-use",
                             home, group, YES), @"Running container data was cleared");
     NSDictionary *runningPreferences = ContainerPreferences(@"Active Container Test.app", @"in-use", nil, nil, home, group);
-    Check(runningPreferences && !ContainerPreferences(@"Active Container Test.app", @"in-use", runningPreferences,
+    Check([runningPreferences[@"inUse"] isEqual:@YES] && !ContainerPreferences(@"Active Container Test.app", @"in-use", runningPreferences,
                                                       draft, home, group), @"Running container accepted a settings change");
     MakeApp(privateRoot, @"External Container Test", @{
         @"LCPatchRevision": @6, @"LCDataUUID": @"external",

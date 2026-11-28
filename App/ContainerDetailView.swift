@@ -5,66 +5,84 @@ struct ContainerDetailView: View {
     let app: LCManagedApp
     let container: LCAppContainer
     let reload: () async -> Void
+    let defaultContainerDidChange: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
-    @State private var confirmingUnbind = false
     @State private var confirmingDelete = false
     @State private var confirmingClearData = false
-    @State private var dataCleared = false
     @State private var dataCleanupIncomplete = false
     @State private var cleanupPending = false
     @State private var failed = false
     @State private var failedOpenDataFolder = false
     @State private var original: HostContainerPreferences?
-    @State private var draft = HostContainerPreferences(name: "", isolateAppGroup: false, spoofIdentifierForVendor: false)
+    @State private var name = ""
+    @State private var isolateAppGroup = false
+    @State private var spoofIdentifierForVendor = false
     @State private var vendorID = ""
+    @State private var invalidIDFV = false
+    @State private var didSetDefault = false
 
     var body: some View {
         Form {
-            Section("Container") {
+            Section {
                 if original != nil {
-                    TextField("Name", text: $draft.name)
-                        .accessibilityIdentifier("container-settings-name")
-                        .submitLabel(.done)
-                        .onSubmit(savePreferences)
-                } else {
-                    DetailField(label: "Name", value: container.name)
-                }
-                DetailField(label: "Folder", value: container.id)
-                if original != nil {
-                    Toggle("Isolate App Group", isOn: $draft.isolateAppGroup)
-                        .accessibilityIdentifier("container-isolate-app-group")
-                }
-                if container.id == app.defaultContainerID {
-                    Label("Default Container", systemImage: "checkmark.circle")
-                } else {
-                    Button("Set as Default", action: setDefault)
-                }
-            }
-            if let original {
-                Section {
-                    Toggle("Override Identifier for Vendor (IDFV)", isOn: $draft.spoofIdentifierForVendor)
-                        .accessibilityIdentifier("container-spoof-idfv")
-                    if draft.spoofIdentifierForVendor {
-                        TextField("UUID (Auto)", text: $vendorID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("container-idfv")
-                            .submitLabel(.done)
-                            .onSubmit(savePreferences)
+                    HStack {
+                        Text("Container Name")
+                        Spacer()
+                        TextField("Container Name", text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityIdentifier("container-settings-name")
+                            .onSubmit { savePreference(\.name, value: name) }
                     }
-                    Button("Save Container Settings", action: savePreferences)
-                        .disabled(preferencesToSave == nil || preferencesToSave == original)
+                } else {
+                    informationRow("Container Name", value: container.name)
+                }
+                informationRow("Container Folder Name", value: container.id)
+                if original != nil {
+                    Toggle("Isolate App Group", isOn: $isolateAppGroup)
+                        .accessibilityIdentifier("container-isolate-app-group")
+                        .onChange(of: isolateAppGroup) { savePreference(\.isolateAppGroup, value: $0) }
+                }
+                if didSetDefault || container.id == app.defaultContainerID {
+                    Text("This is the default container").foregroundStyle(.gray)
+                } else {
+                    Button("Set As Default Container", action: setDefault)
+                }
+            } footer: {
+                Text("LiveContainer will use the default container when none is specified.")
+            }
+            if original != nil {
+                Section {
+                    Toggle("Spoof identifierForVendor", isOn: $spoofIdentifierForVendor)
+                        .accessibilityIdentifier("container-spoof-idfv")
+                        .onChange(of: spoofIdentifierForVendor) { savePreference(\.spoofIdentifierForVendor, value: $0) }
+                    if spoofIdentifierForVendor {
+                        HStack {
+                            Text("UUID")
+                            TextField("Auto", text: $vendorID)
+                                .multilineTextAlignment(.trailing)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("container-idfv")
+                                .onSubmit(saveIDFV)
+                        }
+                    }
                 }
             }
             Section {
-                OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
-                Button("Unbind Container", role: .destructive) { confirmingUnbind = true }
-                if container.isExternal != true && HostActionClient().canClearLocalContainerData {
-                    Button("Delete Data", role: .destructive) { confirmingClearData = true }
-                }
-                if container.isExternal != true && HostActionClient().canDeleteLocalContainers {
-                    Button("Remove Container", role: .destructive) { confirmingDelete = true }
+                if original?.inUse == true {
+                    Text("This container is currently in use").foregroundStyle(.gray)
+                } else {
+                    OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder, showsIcon: false)
+                    if app.id.scope == .private || container.isExternal == true {
+                        Button("Unbind From App", action: unbind)
+                    }
+                    if container.isExternal != true && HostActionClient().canClearLocalContainerData {
+                        Button("Delete Data", role: .destructive) { confirmingClearData = true }
+                    }
+                    if container.isExternal != true && HostActionClient().canDeleteLocalContainers {
+                        Button("Remove Container", role: .destructive) { confirmingDelete = true }
+                    }
                 }
             }
         }
@@ -72,29 +90,17 @@ struct ContainerDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .disabled(saving)
         .task { await loadPreferences() }
-        .confirmationDialog("Unbind Container?", isPresented: $confirmingUnbind, titleVisibility: .visible) {
-            Button("Unbind", role: .destructive, action: unbind)
-        } message: {
-            if container.isExternal == true {
-                Text("The external data folder and its contents stay where they are.")
-            } else {
-                Text("The data folder stays on this LiveContainer installation.")
-            }
-        }
-        .alert("Remove Container?", isPresented: $confirmingDelete) {
+        .alert("Remove Container", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive, action: delete)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes the local data folder for \(container.name).")
+            Text("Do you want to remove this container?")
         }
-        .alert("Delete Data?", isPresented: $confirmingClearData) {
+        .alert("Delete Data", isPresented: $confirmingClearData) {
             Button("Delete", role: .destructive, action: clearData)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes app data in \(original?.name ?? container.name). The container, its settings, and its Keychain entries are kept.")
-        }
-        .alert("Container Data Cleared", isPresented: $dataCleared) {
-            Button("OK", role: .cancel) {}
+            Text("Do you want to delete all data of this container?")
         }
         .alert("Data Cleanup Incomplete", isPresented: $dataCleanupIncomplete) {
             Button("OK", role: .cancel) {}
@@ -116,21 +122,31 @@ struct ContainerDetailView: View {
         } message: {
             Text("Check that the selected container still exists and Files is available.")
         }
+        .alert("Invalid IDFV", isPresented: $invalidIDFV) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func informationRow(_ title: LocalizedStringKey, value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(.gray)
+        }
     }
 
     private func setDefault() {
-        update { [app, container] in HostActionClient().setDefaultContainer(container, for: app) }
+        update(dismissOnSuccess: false) { [app, container] in
+            HostActionClient().setDefaultContainer(container, for: app)
+        }
     }
 
-    private var preferencesToSave: HostContainerPreferences? {
-        guard !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              draft.name.utf16.count <= 1024 else { return nil }
-        var value = draft
-        if draft.spoofIdentifierForVendor && !vendorID.isEmpty {
-            guard let parsedID = UUID(uuidString: vendorID) else { return nil }
-            value.spoofedIdentifierForVendor = parsedID
+    private func saveIDFV() {
+        guard let id = UUID(uuidString: vendorID) else {
+            invalidIDFV = true
+            return
         }
-        return value
+        savePreference(\.spoofedIdentifierForVendor, value: id)
     }
 
     private func loadPreferences() async {
@@ -142,24 +158,32 @@ struct ContainerDetailView: View {
         if let loaded { showPreferences(loaded) }
     }
 
-    private func savePreferences() {
-        guard let original, let preferencesToSave, preferencesToSave != original, !saving else { return }
+    private func savePreference<Value: Equatable>(_ key: WritableKeyPath<HostContainerPreferences, Value>, value: Value) {
+        guard let original, original[keyPath: key] != value, !saving else { return }
+        var draft = original
+        draft[keyPath: key] = value
+        let updated = draft
         saving = true
         Task {
             let saved = await Task.detached(priority: .userInitiated) { [app, container] in
-                HostActionClient().saveContainerPreferences(preferencesToSave, expected: original, for: container, in: app)
+                HostActionClient().saveContainerPreferences(updated, expected: original, for: container, in: app)
             }.value
-            if let saved { showPreferences(saved) }
+            let preferences = saved ?? original
+            showPreferences(preferences, updateName: key == \HostContainerPreferences.name,
+                            updateVendorID: key == \HostContainerPreferences.spoofedIdentifierForVendor ||
+                                preferences.spoofedIdentifierForVendor != original.spoofedIdentifierForVendor)
             await reload()
             saving = false
             failed = saved == nil
         }
     }
 
-    private func showPreferences(_ preferences: HostContainerPreferences) {
+    private func showPreferences(_ preferences: HostContainerPreferences, updateName: Bool = true, updateVendorID: Bool = true) {
         original = preferences
-        draft = preferences
-        vendorID = preferences.spoofedIdentifierForVendor?.uuidString ?? ""
+        isolateAppGroup = preferences.isolateAppGroup
+        spoofIdentifierForVendor = preferences.spoofIdentifierForVendor
+        if updateName { name = preferences.name }
+        if updateVendorID { vendorID = preferences.spoofedIdentifierForVendor?.uuidString ?? "" }
     }
 
     private func unbind() {
@@ -194,7 +218,7 @@ struct ContainerDetailView: View {
             }.value
             saving = false
             switch result {
-            case .deleted: dataCleared = true
+            case .deleted: break
             case .cleanupPending: dataCleanupIncomplete = true
             case .refused: failed = true
             }
@@ -206,11 +230,17 @@ struct ContainerDetailView: View {
         Task { await reload() }
     }
 
-    private func update(_ operation: @escaping @Sendable () -> Bool) {
+    private func update(dismissOnSuccess: Bool = true, _ operation: @escaping @Sendable () -> Bool) {
         saving = true
         Task {
             let saved = await Task.detached(priority: .userInitiated, operation: operation).value
-            if saved { dismiss() }
+            if saved {
+                if dismissOnSuccess { dismiss() }
+                else {
+                    didSetDefault = true
+                    defaultContainerDidChange()
+                }
+            }
             await reload()
             saving = false
             failed = !saved

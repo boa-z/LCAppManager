@@ -986,7 +986,9 @@ static NSData *LCMContainerPreferencesRequest(int app, NSDictionary *request, NS
     if ([identifier isEqual:metadata[@"appIdentifier"]]) {
         NSDictionary *current = LCMContainerPreferences(records[index], metadata);
         if ([request[@"operation"] isEqual:@"containerPreferences"]) {
-            response = [NSJSONSerialization dataWithJSONObject:current options:0 error:NULL];
+            NSMutableDictionary *status = [current mutableCopy];
+            if (containerInUse(identity)) status[@"inUse"] = @YES;
+            response = [NSJSONSerialization dataWithJSONObject:status options:0 error:NULL];
         } else if (LCMNoOtherContainerReference(request, hostHome, hostGroup, identity) && !containerInUse(identity) &&
                    LCMSaveContainerPreferences(app, container, index, records, original, metadata, current, request)) {
             NSDictionary *saved = LCMContainerPreferences(records[index], LCMReadPlist(container, "LCContainerInfo.plist"));
