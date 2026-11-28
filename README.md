@@ -45,4 +45,4 @@ Xcode manages signing for a direct device build with the selected team. CI and `
 - [Host integration findings and Phase 1 proposal](docs/host-bridge.md)
 - [Simulator, CI, and disposable-device test procedures](docs/testing.md)
 
-The project is licensed under [AGPL-3.0-only](LICENSE). Application and test code are original. The GNU license text is identical to the license in the LiveContainer reference commit recorded in the host integration notes.
+The project is licensed under [AGPL-3.0-only](LICENSE). The About section reuses the GitHub and Twitter image sets from `Resources/Assets.xcassets` in LiveContainer revision `b0f53e8934df325970e9b6ff52932a43b585c424`. The GNU license text is identical to the license in that reference commit.

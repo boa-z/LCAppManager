@@ -1,5 +1,7 @@
 # Testing
 
+Run `HostAboutGuestSmokeTests/testAboutShowsRunningHostVersion` on a disposable Simulator running the experimental Host. Set `TEST_RUNNER_LCM_ABOUT_HOST` to the Host bundle ID, `TEST_RUNNER_LCM_ABOUT_GUEST` to the installed Manager bundle directory, and `TEST_RUNNER_LCM_ABOUT_VERSION` to the version from the Host product’s `Info.plist`. Use `CFBundleShortVersionString-LCVersionInfo` when both fields exist. The test starts the Manager as a Guest and checks the About entries and version row.
+
 ## Package and Simulator
 
 ```sh

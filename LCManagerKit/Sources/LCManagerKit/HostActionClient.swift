@@ -9,6 +9,25 @@ public struct HostActionClient: Sendable {
     public init() {}
 
     @MainActor
+    public func hostVersion() -> String? {
+        #if os(iOS)
+        guard let (method, selector) = bridgeMethod(named: "lcMainBundle", argumentTypes: []) else { return nil }
+        typealias HostBundle = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
+        let readBundle = unsafeBitCast(method_getImplementation(method), to: HostBundle.self)
+        guard let bundle = readBundle(UserDefaults.self, selector)?.takeUnretainedValue() as? Bundle,
+              let version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String,
+              !version.isEmpty, version.utf8.count <= 64 else { return nil }
+        if let revision = bundle.infoDictionary?["LCVersionInfo"] as? String,
+           !revision.isEmpty, revision.utf8.count <= 160 {
+            return "\(version)-\(revision)"
+        }
+        return version
+        #else
+        return nil
+        #endif
+    }
+
+    @MainActor
     public func multipleInstances() -> HostMultipleInstances? {
         multipleInstances(["operation": "read"])
     }

@@ -8,6 +8,7 @@ struct SettingsView: View {
     let switchMode: () -> Void
     let artworkDidChange: () -> Void
     @State private var hostInfo: HostInfo?
+    @State private var hostVersion: String?
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
@@ -144,6 +145,9 @@ struct SettingsView: View {
                         Text("LiveContainer preferences require a compatible Host.")
                     }
                 }
+                if hostInfo?.connection == .connected {
+                    HostAboutSection(version: hostVersion)
+                }
             }
             .navigationTitle("Settings")
             .alert("Couldn’t Update Setting", isPresented: $failed) {
@@ -175,6 +179,7 @@ struct SettingsView: View {
                 canClearNotifications = actions.canClearHostNotifications()
                 emulator = actions.emulatorPreference()
                 hostInfo = await host.hostInfo()
+                hostVersion = actions.hostVersion()
             }
         }
         .navigationViewStyle(.stack)
