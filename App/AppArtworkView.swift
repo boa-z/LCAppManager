@@ -3,6 +3,7 @@ import UIKit
 
 struct AppArtworkView: View {
     let image: UIImage?
+    var size: CGFloat = 48
 
     var body: some View {
         Group {
@@ -16,9 +17,9 @@ struct AppArtworkView: View {
                     .foregroundStyle(Color.accentColor)
             }
         }
-        .frame(width: 48, height: 48)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(width: size, height: size)
+        .background(.background, in: RoundedRectangle(cornerRadius: size / 4))
+        .clipShape(RoundedRectangle(cornerRadius: size / 4))
         .accessibilityHidden(true)
     }
 }

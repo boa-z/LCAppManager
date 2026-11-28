@@ -8,6 +8,7 @@
 #include "LCManagerDataFolders.inc"
 #include "LCManagerKeychain.inc"
 #include "LCManagerStartup.inc"
+#include "LCManagerStorage.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -63,6 +64,55 @@ static void TestManagerStartup(NSURL *base) {
     Check(!LCMTakeStartupTarget(host, home.path, nil) && ![host objectForKey:LCMStartupSelectionKey],
           @"Protected startup target was not rejected");
     [host removePersistentDomainForName:suite];
+}
+
+static void TestStorageReport(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Storage"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *group = [base URLByAppendingPathComponent:@"SharedStorage"];
+    NSURL *shared = [group URLByAppendingPathComponent:@"LiveContainer/Applications"];
+    NSURL *temporary = [home URLByAppendingPathComponent:@"tmp"];
+    NSArray *containers = @[@{@"folderName": @"local", @"name": @"Local"},
+                            @{@"folderName": @"external", @"name": @"External", @"bookmarkData": [NSData data]}];
+    MakeApp(root, @"Reader", @{@"LCPatchRevision": @7, @"LCContainers": containers});
+    MakeApp(root, @"Copy", @{@"LCPatchRevision": @7, @"LCContainers": containers});
+    MakeApp(root, @"Protected", @{@"LCPatchRevision": @7, @"isHidden": @YES});
+    MakeApp(shared, @"Shared", @{@"LCPatchRevision": @7});
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSData *payload = [NSMutableData dataWithLength:8192];
+    for (NSString *name in @[@"Documents/Data/Application/local", @"Documents/Data/Application/external",
+                            @"Documents/Data/AppGroup", @"Documents/Tweaks", @"Library", @"tmp"]) {
+        NSURL *folder = [home URLByAppendingPathComponent:name];
+        Check([manager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL] &&
+              [payload writeToURL:[folder URLByAppendingPathComponent:@"payload"] atomically:YES],
+              @"Could not create a storage folder");
+    }
+    NSURL *local = [home URLByAppendingPathComponent:@"Documents/Data/Application/local"];
+    NSString *link = [[local URLByAppendingPathComponent:@"link"] path];
+    Check([manager createSymbolicLinkAtPath:link withDestinationPath:temporary.path error:NULL],
+          @"Could not create a storage symlink");
+    NSData *data = LCMStorageReport(home.path, group.path, temporary.path);
+    Check(data != nil, @"Storage bridge returned no report");
+    NSDictionary *report = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    NSArray *rows = report[@"apps"];
+    NSDictionary *categories = report[@"categories"];
+    Check(rows.count == 3 && ![[rows valueForKey:@"name"] containsObject:@"Protected"],
+          @"Storage report exposed a protected app or lost a visible app");
+    int fd = open(local.fileSystemRepresentation, O_RDONLY | O_DIRECTORY);
+    struct stat file;
+    Check(fd >= 0 && fstatat(fd, "payload", &file, AT_SYMLINK_NOFOLLOW) == 0,
+          @"Could not read expected allocated size");
+    close(fd);
+    NSNumber *expected = @(file.st_blocks * 512);
+    Check([expected longLongValue] > 0 && [categories[@"containers"] isEqual:expected] &&
+          [categories[@"temporary"] isEqual:expected] && [categories[@"appGroup"] isEqual:expected] &&
+          [categories[@"tweaks"] isEqual:expected] && [categories[@"other"] longLongValue] > 0,
+          @"Storage summary followed a link, double counted a container, or lost a category");
+    for (NSDictionary *row in rows) {
+        if ([row[@"scope"] isEqual:@"shared"]) continue;
+        Check([row[@"containerBytes"] isEqual:@{@"local": expected}],
+              @"Per-app storage included external files or lost the local container");
+    }
 }
 
 static void TestAppListPresentation(NSURL *home, NSURL *group, NSURL *privateRoot, NSURL *sharedRoot) {
@@ -1695,6 +1745,7 @@ int main(int argc, char *argv[]) {
         TestMultitaskSettings(defaults);
         TestRedirectedURL(home, group);
         TestManagerStartup(base);
+        TestStorageReport(base);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

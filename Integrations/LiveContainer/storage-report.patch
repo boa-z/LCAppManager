@@ -1,0 +1,25 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -29,6 +29,7 @@
+ #include "LCManagerDataFolders.inc"
+ #include "LCManagerKeychain.inc"
+ #include "LCManagerStartup.inc"
++#include "LCManagerStorage.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+@@ -142,6 +143,13 @@ +(NSData *)lcManagerAppListV1 {
+     return LCMAppCatalog(lcmHostHome, lcAppGroupPath, LCMCatalogAppList);
+ }
+ 
+++(NSData *)lcManagerStorageV1:(NSString *)operation {
++    if (isLiveProcess || isSideStore || ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) return nil;
++    if ([operation isEqual:@"probe"]) return [NSData data];
++    return [operation isEqual:@"read"] ? LCMStorageReport(lcmHostHome, lcAppGroupPath, lcmHostTemporaryPath) : nil;
++}
++
+ +(NSData *)lcmArtworkRequest:(NSData *)request protectedIcon:(BOOL)protectedIcon {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         (protectedIcon && ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"])) {

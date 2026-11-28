@@ -8,6 +8,15 @@ import UIKit
 public struct HostActionClient: Sendable {
     public init() {}
 
+    public var canReadStorage: Bool {
+        invoke("probe" as NSString, using: "lcManagerStorageV1:") is Data
+    }
+
+    public func storageReport() -> HostStorageReport? {
+        guard let data = invoke("read" as NSString, using: "lcManagerStorageV1:") as? Data else { return nil }
+        return HostStorageReport.decode(data)
+    }
+
     public var canClearKeychain: Bool {
         (invoke(["operation": "capabilities"], using: "lcManagerKeychainCleanupV1:") as? [String: Bool])?["clearKeychain"] == true
     }

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var hostInfo: HostInfo?
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
+    @State private var hasStorageManagement = false
     @State private var launcher: (enabled: Bool, canEnable: Bool)?
     @State private var confirmsOriginalLauncher = false
     @State private var showsDiagnostics = false
@@ -76,10 +77,15 @@ struct SettingsView: View {
                         Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
                     }
                 }
-                if hasDataManagement {
+                if hasStorageManagement || hasDataManagement {
                     Section {
-                        NavigationLink("Data Management") {
-                            DataManagementView(artworkDidChange: artworkDidChange)
+                        if hasStorageManagement {
+                            NavigationLink("Storage Management") { StorageManagementView() }
+                        }
+                        if hasDataManagement {
+                            NavigationLink("Data Management") {
+                                DataManagementView(artworkDidChange: artworkDidChange)
+                            }
                         }
                     }
                 }
@@ -113,6 +119,7 @@ struct SettingsView: View {
                 launcher = actions.launcherSettings()
                 hasMultitaskSettings = actions.multitaskSettings() != nil
                 hasDataManagement = actions.canCleanUnusedData
+                hasStorageManagement = actions.canReadStorage
                 hostInfo = await host.hostInfo()
             }
         }

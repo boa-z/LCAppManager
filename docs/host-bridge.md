@@ -104,6 +104,10 @@ After importing LCAppManager into the primary development Host and opening it wi
 
 The Host writes a pending marker before starting the Manager. The Manager clears it once the catalog connects and its scene is active. A subsequent ordinary launch with that marker still set disables the default, restores the original launcher and shows the saved Host error or a recovery message. **Open Original LiveContainer** uses the native `bundle-name=ui` route for one launch. Turning off the toggle clears the default for future launches.
 
+## Storage Management
+
+**Settings → Storage Management** renders the Host’s allocated storage totals and a size-ordered list of visible apps. Each app opens a detail view with its bundle and local container sizes. The Host measures its own Documents, shared LiveContainer storage when accessible, Library and temporary directory. The read-only bridge returns byte counts and visible catalog entries. Directory traversal skips symlinks. A local container referenced by multiple apps contributes once to the aggregate. Protected apps are omitted from the per-app list and their local storage contributes to Other. External containers appear without a size because this bridge does not resolve their bookmarks.
+
 ## Source catalog and installation handoff
 
 On the development Host, `lcManagerInPlaceInstallV1:` consumes the same local IPA staging slot after confirmation in LCAppManager. The primary Classic runtime loads the Host framework by its retained bundle path and calls `LCManagerIPAInstallSession`, which reuses `LCIPAInstaller` without starting the launcher. The installer resolves signing state, the signer path, the signing Bundle ID and localized errors from the retained Host context. A new application is published under private `Documents/Applications` after patching, any signing the Host requires, and initial metadata persistence succeed. LCAppManager receives progress and a terminal result, then reloads the filtered catalog.
