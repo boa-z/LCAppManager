@@ -62,6 +62,41 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testExternalBindingSurvivesRestartAndUnbindPreservesData() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_EXTERNAL_FOLDER_REOPEN"] == "1")
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_APP"])
+        let folder = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_PATH"]))
+        let metadata = folder.appendingPathComponent("LCContainerInfo.plist")
+        let savedMetadata = try Data(contentsOf: metadata)
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+
+        let binding = host.staticTexts[folder.lastPathComponent].firstMatch
+        XCTAssertTrue(binding.waitForExistence(timeout: 6), host.debugDescription)
+        let local = "Local \(UUID().uuidString.prefix(8))"
+        host.buttons["New Data Folder"].tap()
+        let input = host.alerts.firstMatch.textFields.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5), host.debugDescription)
+        input.tap()
+        input.typeText(local)
+        host.alerts.buttons["OK"].tap()
+        XCTAssertTrue(host.staticTexts[local].firstMatch.waitForExistence(timeout: 8), host.debugDescription)
+
+        binding.tap()
+        let unbind = host.buttons["Unbind Container"]
+        XCTAssertTrue(unbind.waitForExistence(timeout: 5), host.debugDescription)
+        unbind.tap()
+        host.buttons["Unbind"].tap()
+        XCTAssertTrue(binding.waitForNonExistence(timeout: 8), host.debugDescription)
+        XCTAssertEqual(try Data(contentsOf: metadata), savedMetadata)
+        host.navigationBars.buttons["My Apps"].tap()
+    }
+
+    @MainActor
     func testForceSignUsesNativeHostWithoutCertificate() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_FORCE_SIGN_HOST"] != nil)
