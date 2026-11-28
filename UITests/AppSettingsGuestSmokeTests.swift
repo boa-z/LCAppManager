@@ -16,37 +16,38 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let picker = host.buttons["Select External Data Folder"]
         reveal(picker, in: host)
         picker.tap()
-        let cancel = host.buttons["Cancel"].firstMatch
-        guard cancel.waitForExistence(timeout: 30) else {
-            XCTFail(host.debugDescription)
+        if environment["LCM_EXTERNAL_FOLDER_SELECT"] != "1" {
+            let recents = host.buttons["Recents"].firstMatch
+            if recents.waitForExistence(timeout: 20) { recents.tap() }
+            let cancel = host.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 30), host.debugDescription)
+            cancel.tap()
+            XCTAssertTrue(picker.waitForExistence(timeout: 5))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
             return
         }
-        cancel.tap()
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
-
-        guard environment["LCM_EXTERNAL_FOLDER_SELECT"] == "1" else { return }
-        picker.tap()
-        let browse = host.buttons["Browse"].firstMatch
-        if browse.waitForExistence(timeout: 2) { browse.tap() }
-        let local = host.cells["DOC.sidebar.item.On My iPhone"]
-        if local.waitForExistence(timeout: 2) { local.tap() }
-        let provider = host.cells["LiveContainer, Container"]
-        if provider.waitForExistence(timeout: 3) { provider.tap() }
 
         let folderName = folder.lastPathComponent
-        let cell = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderName)).firstMatch
-        if !cell.waitForExistence(timeout: 3) {
-            let search = host.searchFields.firstMatch
-            XCTAssertTrue(search.waitForExistence(timeout: 5), host.debugDescription)
-            search.tap()
-            search.typeText("\(folderName)\n")
+        let title = host.buttons["\(folderName), Actions Menu"]
+        if !title.waitForExistence(timeout: 12) {
+            let browse = host.buttons["Browse"].firstMatch
+            if browse.waitForExistence(timeout: 5) { browse.tap() }
+            let local = host.cells["DOC.sidebar.item.On My iPhone"]
+            if local.waitForExistence(timeout: 2) { local.tap() }
+            let provider = host.cells["LiveContainer, Container"]
+            if provider.waitForExistence(timeout: 3) { provider.tap() }
+            let cell = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderName)).firstMatch
+            if !cell.waitForExistence(timeout: 3) {
+                let search = host.searchFields.firstMatch
+                XCTAssertTrue(search.waitForExistence(timeout: 5), host.debugDescription)
+                search.tap()
+                search.typeText("\(folderName)\n")
+            }
+            XCTAssertTrue(cell.waitForExistence(timeout: 8), host.debugDescription)
+            cell.tap()
         }
-        XCTAssertTrue(cell.waitForExistence(timeout: 8), host.debugDescription)
-        cell.tap()
         let open = host.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(open.waitForExistence(timeout: 4), host.debugDescription)
-        let title = host.buttons["\(folderName), Actions Menu"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), host.debugDescription)
         open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if !open.waitForNonExistence(timeout: 3), open.isHittable {

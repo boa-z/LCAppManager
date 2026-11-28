@@ -20,11 +20,23 @@ index 14a97b5..e18a7da 100644
 +
  static LCMClassicModeProbe LCMGetClassicModeProbe(void) {
 diff --git a/TweakLoader/DocumentPicker.m b/TweakLoader/DocumentPicker.m
-index 79c1d99..076e8d6 100644
+index 79c1d99..e0b1b55 100644
 --- a/TweakLoader/DocumentPicker.m
 +++ b/TweakLoader/DocumentPicker.m
-@@ -29,0 +30,4 @@
+@@ -21 +21,2 @@ static void NSFMGuestHooksInit() {
+-    if ([NSUserDefaults.guestAppInfo[@"fixFilePickerNew"] boolValue] || NSUserDefaults.isSideStore) {
++    if ([NSUserDefaults.guestAppInfo[@"fixFilePickerNew"] boolValue] || NSUserDefaults.isSideStore ||
++        [NSUserDefaults.lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+@@ -29,0 +31,4 @@ - (instancetype)hook_initForOpeningContentTypes:(NSArray<UTType *> *)contentType
 +    if (!asCopy && contentTypes.count == 1 && [contentTypes.firstObject isEqual:UTTypeFolder] &&
 +        [NSUserDefaults.lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
 +        return [self hook_initForOpeningContentTypes:contentTypes asCopy:NO];
++    }
+@@ -105,0 +111,7 @@ - (void)hook_setHostIdentifier:(NSString *)ignored {
++    if ([NSUserDefaults.lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        NSString *hostIdentifier = NSUserDefaults.lcMainBundle.bundleIdentifier;
++        if (hostIdentifier.length) {
++            [self hook_setHostIdentifier:hostIdentifier];
++            return;
++        }
 +    }
