@@ -678,6 +678,7 @@ struct AppsView: View {
                     } label: {
                         Label("Settings", systemImage: "gear")
                     }
+                    .accessibilityIdentifier("protected-app-settings")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .buttonStyle(.borderless)

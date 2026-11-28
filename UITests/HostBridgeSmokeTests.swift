@@ -111,7 +111,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
         XCTAssertFalse(card.exists)
 
-        let settings = app.buttons["Settings"].firstMatch
+        let settings = app.buttons["protected-app-settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
         let tweakFolder = app.descendants(matching: .any)["app-tweak-folder"].firstMatch

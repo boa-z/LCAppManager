@@ -95,10 +95,11 @@ struct AppDetailView: View {
                 Text("Remark")
                 Spacer()
                 if canEditData {
-                    TextField("Enter remark...", text: Binding(get: { remark }, set: setRemark))
+                    TextField("Enter remark...", text: $remark)
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("app-remark")
+                        .onChange(of: remark) { value in setRemark(value) }
                 } else {
                     Text(app.remark ?? "").foregroundStyle(.secondary)
                 }
@@ -158,7 +159,7 @@ struct AppDetailView: View {
 
     private var statisticsSection: some View {
         Section("Statistics") {
-            statistic("Last Launched", date: app.lastLaunched)
+            statistic("Last Opened", date: app.lastLaunched)
             statistic("Installation Date", date: app.installationDate)
         }
     }
@@ -177,11 +178,15 @@ struct AppDetailView: View {
     }
 
     private func setRemark(_ value: String) {
-        guard value != savedRemark, value.utf16.count <= 1024 else { return }
+        guard value != savedRemark else { return }
+        guard value.utf16.count <= 1024 else {
+            remark = savedRemark
+            return
+        }
         if host.setRemark(value, expected: savedRemark, for: app) {
             savedRemark = value
-            remark = value
         } else {
+            remark = savedRemark
             saveFailed = true
             Task { await reload() }
         }
@@ -212,7 +217,7 @@ private struct NewDataFolderPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 16, *) {
-            content.alert("Enter a Name for the Data Folder", isPresented: $isPresented) {
+            content.alert("Enter the name of new folder", isPresented: $isPresented) {
                 TextField("", text: $name).accessibilityIdentifier("container-name")
                 Button("OK", action: create)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf16.count > 1024)
