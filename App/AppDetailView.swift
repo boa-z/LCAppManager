@@ -310,6 +310,8 @@ struct AppDetailView: View {
                 pendingExternalFolder = folder
                 showsExternalFolderWarning = true
             }
+        } catch CocoaError.userCancelled {
+            return
         } catch {
             saveFailed = true
         }

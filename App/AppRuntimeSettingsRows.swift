@@ -103,9 +103,17 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                     .disabled(!canEdit)
                 }
-                if #available(iOS 16, *), preferences.classicMode != nil {
+                if #available(iOS 16, *) {
                     Section {
-                        Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
+                        if preferences.classicMode != nil {
+                            Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
+                                .accessibilityIdentifier("app-compatibility-mode")
+                        } else {
+                            LabeledContent("(Experimental) Compatibility Mode") {
+                                Text("Unavailable")
+                            }
+                            .accessibilityIdentifier("app-compatibility-mode")
+                        }
                     } footer: {
                         Text("(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad.")
                     }

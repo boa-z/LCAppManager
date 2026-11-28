@@ -111,6 +111,7 @@
 "Don’t Load TweakLoader" = "不加载TweakLoader";
 "Might help bypass some app’s injection detection." = "可能可以帮助绕过一些App的注入检测。";
 "(Experimental) Compatibility Mode" = "兼容模式";
+"Unavailable" = "不可用";
 "(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad." = "引导系统以合适的分辨率显示App。在iPadOS上，不原生支持iPad的App会以iPhone模式显示。";
 "Spoof SDK Version" = "强制指定SDK版本";
 "Spoofing SDK version forces system libraries to operate in the SDK version the app is built with." = "强制指定SDK版本会使得系统库拥有App构建的SDK版本的行为。";

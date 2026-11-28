@@ -65,6 +65,8 @@ struct AppJITScriptRow: View {
                     return
                 }
                 save(script, expected: status)
+            } catch CocoaError.userCancelled {
+                return
             } catch {
                 fileError = error.localizedDescription
             }

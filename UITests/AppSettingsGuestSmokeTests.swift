@@ -235,6 +235,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
             cancel.tap()
             XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), host.debugDescription)
             XCTAssertTrue(picker.waitForExistence(timeout: 5))
+            XCTAssertFalse(host.alerts["Error"].exists)
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
             return
         }
@@ -657,10 +658,12 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
             host.buttons["app-language-picker"],
             host.switches["Fix File Picker"],
             host.switches["Fix Local Notifications"],
+            host.switches["Fix Background Processing Tasks"],
             host.switches["Use LiveContainer's Bundle ID"],
             host.descendants(matching: .any)["app-orientation-lock"].firstMatch,
             host.switches["Hide LiveContainer from dyld API"],
             host.switches["Don’t Inject TweakLoader"],
+            host.descendants(matching: .any)["app-compatibility-mode"].firstMatch,
             host.switches["Spoof SDK Version"],
             host.switches["(Legacy) Fix File Picker"],
             host.buttons["Force Sign"],
