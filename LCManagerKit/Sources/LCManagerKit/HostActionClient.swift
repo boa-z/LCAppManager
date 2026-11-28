@@ -1055,11 +1055,24 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool) async -> GuestLaunchResult? {
+    public var canOpenManualGuestLinks: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerResolveManualURLV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    @MainActor
+    public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool, manual: Bool = false) async -> GuestLaunchResult? {
         let fields = ["url": url.absoluteString]
-        guard var resolved = invoke(fields, using: "lcManagerResolveRedirectedURLV1:") as? [String: Any] else { return nil }
+        let selector = manual ? "lcManagerResolveManualURLV1:" : "lcManagerResolveRedirectedURLV1:"
+        guard var resolved = invoke(fields, using: selector) as? [String: Any] else {
+            return manual ? .refused("No available app can open this link.") : nil
+        }
         if resolved["state"] as? String == "authenticate" {
-            guard let response = await protectionRequest(["operation": "resolveURL", "url": url.absoluteString]),
+            let operation = manual ? "resolveManualURL" : "resolveURL"
+            guard let response = await protectionRequest(["operation": operation, "url": url.absoluteString]),
                   let authorized = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else { return nil }
             resolved = authorized
         }
@@ -1071,7 +1084,8 @@ public struct HostActionClient: Sendable {
             return .refused("No available app can open this link.")
         }
         let container = app.containers.first { $0.id == app.defaultContainerID }
-        return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url)
+        return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url,
+                                 manualLink: manual)
     }
 
     @MainActor
@@ -1094,11 +1108,13 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
                             supportsNativeWindows: Bool = false, openURL: URL? = nil,
+                            manualLink: Bool = false,
                             multitaskOverride: Bool? = nil,
                             signingProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
         fields["openURL"] = openURL?.absoluteString
+        if manualLink { fields["manualLink"] = true }
         if protectedLaunch {
             guard canLaunchProtectedApps else { return .refused(nil) }
             fields["expectedHidden"] = app.isHidden
@@ -1151,6 +1167,9 @@ public struct HostActionClient: Sendable {
             }
         }
         #endif
+        if manualLink {
+            return request(fields, using: "lcManagerLaunchClassicLinkV1:") ? .opened : .refused(nil)
+        }
         if protectedLaunch {
             return request(fields, using: "lcManagerSwitchProtectedGuestV1:") ? .opened : .refused(nil)
         }

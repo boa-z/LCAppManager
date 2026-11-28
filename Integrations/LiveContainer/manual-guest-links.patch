@@ -1,0 +1,88 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index de8d3a7..6555dd2 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -721,9 +721,10 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+     }
+     BOOL unlock = [operation isEqual:@"unlock"];
+     void (^reply)(BOOL) = ^(BOOL authorized) {
+-        if ([request[@"operation"] isEqual:@"resolveURL"]) {
++        if ([operation isEqual:@"resolveURL"] || [operation isEqual:@"resolveManualURL"]) {
+             NSDictionary *resolved = LCMHasProtectionSession()
+-                ? LCMRedirectedApp(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES) : nil;
++                ? LCMAppForLink(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES,
++                                [operation isEqual:@"resolveManualURL"]) : nil;
+             completion(resolved ? [NSJSONSerialization dataWithJSONObject:resolved options:0 error:NULL] : nil);
+             return;
+         }
+@@ -868,6 +869,16 @@ +(NSDictionary *)lcManagerResolveRedirectedURLV1:(NSData *)data {
+     return LCMRedirectedApp(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, LCMHasProtectionSession());
+ }
+ 
+++(NSDictionary *)lcManagerResolveManualURLV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread || lcmActiveInstallID ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![data isKindOfClass:NSData.class] || data.length > 8192) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    return LCMAppForLink(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults,
++                         LCMHasProtectionSession(), YES);
++}
++
+ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID || lcmAppSigning) {
+         return nil;
+@@ -881,8 +892,7 @@ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+         }
+         return LCMDataManagementFilzaRoute(fields[@"folder"], lcmHostHome, lcAppGroupPath, lcMainBundle.bundleURL, lcAppUrlScheme);
+     }
+-    if ([fields isKindOfClass:NSDictionary.class] && fields[@"openURL"] &&
+-        ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"]) return nil;
++    if (![fields isKindOfClass:NSDictionary.class] || !LCMCanLaunchWithLink(fields, lcSharedDefaults)) return nil;
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+ 
+@@ -901,12 +911,24 @@ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+     }
+     id fields = [request isKindOfClass:NSData.class] && request.length <= 8192
+         ? [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL] : nil;
+-    if (![fields isKindOfClass:NSDictionary.class] ||
+-        (fields[@"openURL"] && ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"])) return @NO;
++    if (![fields isKindOfClass:NSDictionary.class] || !LCMCanLaunchWithLink(fields, lcSharedDefaults)) return @NO;
+     NSURL *url = LCMGuestLaunchURLWithProtection(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, YES);
+     return @(url && [LCSharedUtils launchToGuestAppWithURL:url]);
+ }
+ 
+++(NSNumber *)lcManagerLaunchClassicLinkV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread || lcmActiveInstallID || lcmAppSigning ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![data isKindOfClass:NSData.class] || data.length > 8192) return @NO;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class] || !LCMCanLaunchWithLink(request, lcSharedDefaults) ||
++        ![request[@"manualLink"] isEqual:@YES]) return @NO;
++    BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
++    if (protectedLaunch && !LCMHasProtectionSession()) return @NO;
++    NSURL *route = LCMGuestLaunchURLWithProtection(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, protectedLaunch);
++    return @(route && [LCSharedUtils launchToGuestAppWithURL:route]);
++}
++
+ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
+     [self lcManagerLaunchInModeV1:data completion:completion];
+ }
+@@ -938,10 +960,13 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+             }
+             BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
+             NSUInteger protectionGeneration = lcmProtectionGeneration;
+-            if ((request[@"openURL"] && ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"]) ||
+-                (protectedLaunch && !LCMHasProtectionSession()) ||
++            if (!LCMCanLaunchWithLink(request, lcSharedDefaults)) {
++                completion(@{@"state": @"failed", @"message": @"LiveContainer did not authorize this link request."});
++                return;
++            }
++            if ((protectedLaunch && !LCMHasProtectionSession()) ||
+                 !LCMGuestLaunchURLWithProtection(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, protectedLaunch)) {
+-                completion(@{@"state": @"failed"});
++                completion(@{@"state": @"failed", @"message": @"The selected app or data folder is no longer available for this launch."});
+                 return;
+             }
+             BOOL shared = [request[@"scope"] isEqual:@"shared"];

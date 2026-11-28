@@ -1158,9 +1158,16 @@ static void TestRedirectedURL(NSURL *home, NSURL *group) {
         info[@"CFBundleURLTypes"] = @[@{@"CFBundleURLSchemes": @[schemes[index]]}];
         Check([info writeToURL:plist error:NULL], @"Could not register URL fixture");
     }
+    NSString *link = @"fixture-visible://open?token=a%2Bb&name=two";
+    NSDictionary *manual = LCMAppForLink(link, home.path, group.path, shared, NO, YES);
+    Check([manual[@"catalog"][@"apps"][0][@"directory"] isEqual:@"Redirect Visible.app"] &&
+          LCMCanLaunchWithLink(@{@"openURL": link, @"manualLink": @YES}, shared) &&
+          !LCMCanLaunchWithLink(@{@"openURL": link}, shared) &&
+          !LCMCanLaunchWithLink(@{@"openURL": link, @"manualLink": @1}, shared) &&
+          !LCMCanLaunchWithLink(@{@"manualLink": @YES}, shared),
+          @"Manual launch must work without automatic forwarding and require a typed request");
     [shared setObject:[schemes arrayByAddingObjectsFromArray:@[@"fixture-stale", @"livecontainer", @"https"]]
                forKey:@"LCGuestURLSchemes"];
-    NSString *link = @"fixture-visible://open?token=a%2Bb&name=two";
     Check(!LCMRedirectedApp(link, home.path, group.path, shared, NO), @"Redirected URL ignored disabled preference");
     [shared setBool:YES forKey:@"LCRedirectURLToHost"];
     NSDictionary *visible = LCMRedirectedApp(link, home.path, group.path, shared, NO);
@@ -1176,6 +1183,10 @@ static void TestRedirectedURL(NSURL *home, NSURL *group) {
           !LCMRedirectedApp(@"https://example.com/", home.path, group.path, shared, YES) &&
           !LCMRedirectedApp(@"livecontainer://open-url", home.path, group.path, shared, YES),
           @"Hidden, stale or reserved scheme escaped URL filtering");
+    Check([LCMAppForLink(@"fixture-hidden://open", home.path, group.path, shared, NO, YES)[@"state"] isEqual:@"notFound"] &&
+          [LCMAppForLink(@"fixture-locked://open", home.path, group.path, shared, NO, YES)[@"state"] isEqual:@"authenticate"] &&
+          !LCMAppForLink(@"livecontainer://open-url", home.path, group.path, shared, YES, YES),
+          @"A manual link bypassed visibility, authentication or reserved routes");
     NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Redirect Visible.app",
         @"bundleIdentifier": @"test.reader", @"container": @"redirect-container", @"openURL": link} mutableCopy];
     NSURL *(^route)(void) = ^NSURL *{

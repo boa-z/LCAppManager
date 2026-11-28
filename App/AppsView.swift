@@ -31,6 +31,10 @@ struct AppsView: View {
     @State private var localInstallFailed = false
     @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
+    @State private var showsOpenLink = false
+    @State private var invalidOpenLink = false
+    @State private var browserAddress: GuestLinkBrowser.Address?
+    @State private var pendingBrowserLink: URL?
     @State private var failedSwitch = false
     @State private var launchInProgress = false
     @State private var showsClassicJIT = false
@@ -226,6 +230,13 @@ struct AppsView: View {
                 .disabled(snapshot == nil)
                 .accessibilityIdentifier("host-diagnostics")
                 Menu {
+                    if snapshot?.host.connection == .connected && HostActionClient().canOpenManualGuestLinks {
+                        Button { showsOpenLink = true } label: {
+                            Label("Open Link", systemImage: "link")
+                        }
+                        .accessibilityIdentifier("open-guest-link")
+                        .disabled(launchInProgress)
+                    }
                     Picker("Sort by", selection: Binding(get: { sortMode }, set: { mode in
                         savedSortMode = mode.rawValue
                         if mode == .custom { showsCustomSort = true }
@@ -275,6 +286,18 @@ struct AppsView: View {
 
     private var screen: some View {
         appListWithHomeScreenActions
+        .modifier(OpenLinkPrompt(isPresented: $showsOpenLink, submit: openLink))
+        .alert("Error", isPresented: $invalidOpenLink) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The input url is invalid. Please check and try again")
+        }
+        .fullScreenCover(item: $browserAddress, onDismiss: followBrowserLink) { address in
+            GuestLinkBrowser(address: address) { url in
+                pendingBrowserLink = url
+                browserAddress = nil
+            }
+        }
         .alert("Couldn’t Open App", isPresented: $failedSwitch) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -1119,6 +1142,47 @@ struct AppsView: View {
             currentLaunch = nil
             openRedirectedURLAfterLaunch()
         }
+    }
+
+    @MainActor
+    private func openLink(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard text.utf8.count <= 4096,
+              let components = URLComponents(string: text),
+              let url = components.scheme == nil ? URL(string: "https://\(text)") : components.url,
+              let scheme = url.scheme?.lowercased(),
+              !["http", "https"].contains(scheme) || url.host?.isEmpty == false else {
+            invalidOpenLink = true
+            return
+        }
+        if scheme == "http" || scheme == "https" {
+            browserAddress = GuestLinkBrowser.Address(url: url)
+        } else if scheme == "itms-services" {
+            guard (try? IPAInstallRequest(url.absoluteString)) != nil else {
+                invalidOpenLink = true
+                return
+            }
+            sourceInstallURL = url
+        } else {
+            guard !launchInProgress else { return }
+            launchInProgress = true
+            Task {
+                if let result = await HostActionClient().launchRedirectedGuest(
+                    url, supportsNativeWindows: openNativeGuestWindow != nil, manual: true
+                ) {
+                    acceptLaunch(result)
+                }
+                openRedirectedURLAfterLaunch()
+            }
+        }
+    }
+
+    @MainActor
+    private func followBrowserLink() {
+        guard let url = pendingBrowserLink else { return }
+        pendingBrowserLink = nil
+        openLink(url.absoluteString)
     }
 
     @MainActor

@@ -1370,18 +1370,21 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
     return LCMAppCatalog(hostHome, hostGroup, LCMCatalogVisible);
 }
 
-static NSDictionary *LCMRedirectedApp(id value, NSString *hostHome, NSString *hostGroup,
-                                      NSUserDefaults *shared, BOOL authorized) {
+static NSDictionary *LCMAppForLink(id value, NSString *hostHome, NSString *hostGroup,
+                                   NSUserDefaults *shared, BOOL authorized, BOOL manual) {
     NSString *scheme = LCMRedirectedURL(value).scheme.lowercaseString;
-    if (!scheme.length || ![shared boolForKey:@"LCRedirectURLToHost"]) return nil;
-    BOOL indexed = NO;
-    for (NSString *registered in [shared stringArrayForKey:@"LCGuestURLSchemes"]) {
-        if ([registered caseInsensitiveCompare:scheme] == NSOrderedSame) {
-            indexed = YES;
-            break;
+    if (!scheme.length) return nil;
+    if (!manual) {
+        if (![shared boolForKey:@"LCRedirectURLToHost"]) return nil;
+        BOOL indexed = NO;
+        for (NSString *registered in [shared stringArrayForKey:@"LCGuestURLSchemes"]) {
+            if ([registered caseInsensitiveCompare:scheme] == NSOrderedSame) {
+                indexed = YES;
+                break;
+            }
         }
+        if (!indexed) return nil;
     }
-    if (!indexed) return nil;
 
     NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
@@ -1401,6 +1404,17 @@ static NSDictionary *LCMRedirectedApp(id value, NSString *hostHome, NSString *ho
         return @{@"state": @"authenticate"};
     }
     return @{@"state": @"ready", @"catalog": @{@"version": @1, @"apps": @[app]}};
+}
+
+static NSDictionary *LCMRedirectedApp(id value, NSString *hostHome, NSString *hostGroup,
+                                      NSUserDefaults *shared, BOOL authorized) {
+    return LCMAppForLink(value, hostHome, hostGroup, shared, authorized, NO);
+}
+
+static BOOL LCMCanLaunchWithLink(NSDictionary *request, NSUserDefaults *shared) {
+    id manual = request[@"manualLink"];
+    if (manual && (!LCMIsBoolean(manual) || !request[@"openURL"])) return NO;
+    return !request[@"openURL"] || [manual isEqual:@YES] || [shared boolForKey:@"LCRedirectURLToHost"];
 }
 
 static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, NSString *hostGroup,

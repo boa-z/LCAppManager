@@ -92,6 +92,7 @@ cp "$integration/LCStandaloneJITDebugger.swift" "$output/LiveContainerSwiftUI/Ut
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/native-window-jit.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/classic-last-opened.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/classic-jit.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/manual-guest-links.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"

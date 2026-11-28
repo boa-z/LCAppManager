@@ -156,6 +156,8 @@ In Host mode, tap **Run** to use the app's configured launch behavior. The Host 
 
 On the primary Host running iOS 16 or later, a classic launch that requires JIT can present **Waiting for JIT** in the Manager. The Host prepares the selected app and container and invokes LiveContainer’s debugger dispatcher. **Cancel** clears the pending selection owned by that request. **Run without JIT** revalidates it and uses LiveContainer’s standard relaunch entry point. A secondary Host and iOS 15 use the existing classic handoff. Debugger attachment requires separate validation on a signed device.
 
+The Apps menu’s **Open Link** accepts a web address, an `itms-services` manifest, or a Guest URL scheme. The Manager opens HTTP(S) pages in its full-screen WebKit browser, asks before following a page link into a Guest, and forwards installation manifests to the existing download form. The primary Host resolves entered Guest schemes through `lcManagerResolveManualURLV1:` and uses the regular Guest launch path with the original URL. The manual action works with automatic URL forwarding disabled. The Host continues to check the recipient’s manifest, protected-app authentication, Strict Hiding, and reserved routes. Detection of a website’s associated apps for HTTPS universal links remains separate work.
+
 For multitask launches, `lcManagerLaunchWithProgressV1:progress:completion:` forwards the native executable signer's `Progress.fractionCompleted` to the Run button. The button uses an indeterminate indicator if the executable signer does not report progress. Classic launches hand off to LiveContainer's own launcher, which presents any signing progress after the handoff.
 
 ## Signing diagnostics and notifications
