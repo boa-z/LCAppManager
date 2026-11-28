@@ -1,0 +1,165 @@
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+index f3672cd..806c76f 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+@@ -22,5 +22,6 @@ API_AVAILABLE(ios(16.0))
+ - (void)unminimizeWindowPiP;
+ - (void)updateVerticalConstraints;
+ @property(nonatomic, copy) void (^pidAvailableHandler)(NSNumber *pid, NSError *error);
++@property(nonatomic, copy) void (^automaticRelaunchHandler)(void);
+ @end
+ 
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+index f77ee6d..3963853 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+@@ -348,7 +348,8 @@ - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+         }];
+         
+         if(skipTerminationScreen) {
+-            [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
++            [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID
++                                                    isManualTermination:isManual restart:self.automaticRelaunchHandler];
+         }
+     } else {
+         UILabel *label = [[UILabel alloc] initWithFrame:self.view.bounds];
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index f352c8d..2ae233c 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -12,6 +12,17 @@ final class LCManagerMultitask: NSObject {
+                        authorizedProtection: Bool,
+                        validate: @escaping (String) -> Bool,
+                        completion: @escaping (NSDictionary) -> Void) {
++        launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
++               hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
++               canOpenNative: canOpenNative, authorizedProtection: authorizedProtection,
++               forceMultitask: false, validate: validate, completion: completion)
++    }
++
++    private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
++                               hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
++                               authorizedProtection: Bool, forceMultitask: Bool,
++                               validate: @escaping (String) -> Bool,
++                               completion: @escaping (NSDictionary) -> Void) {
+         guard !launchInProgress else {
+             completion(["state": "failed", "message": "LiveContainer is already starting an app."])
+             return
+@@ -36,7 +47,7 @@ final class LCManagerMultitask: NSObject {
+                 return
+             }
+         }
+-        let prefersMultitask = app.multitaskSpecified == .yes ||
++        let prefersMultitask = forceMultitask || app.multitaskSpecified == .yes ||
+             (app.multitaskSpecified == .default && defaultMultitask)
+         guard prefersMultitask, app.defaultClassicMode == 0 else {
+             completion(["state": "classic"])
+@@ -85,7 +96,18 @@ final class LCManagerMultitask: NSObject {
+                     return
+                 }
+                 let pid = try await LCUtils.launchVirtualMultitaskGuestApp(
+-                    app.displayName(), bundleId: directory, dataUUID: container, appInfo: app)
++                    app.displayName(), bundleId: directory, dataUUID: container, appInfo: app,
++                    onRestart: {
++                        guard app.lastLaunched.distance(to: .now) > 2, validate(container) else { return }
++                        launch(bundle: bundle, directory: directory, container: container, shared: shared,
++                               hostDocuments: hostDocuments, defaultMultitask: false,
++                               nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
++                               forceMultitask: true, validate: validate) { result in
++                            if let message = result["message"] as? String {
++                                print("Failed to restart \(directory): \(message)")
++                            }
++                        }
++                    })
+                 guard let pid, pid.intValue > 0 else {
+                     completion(["state": "failed"])
+                     return
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift b/LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift
+index a3c4044..d8cbd10 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift
+@@ -235,23 +235,30 @@ class MultitaskRelaunchManager: NSObject {
+     private static var pendingKeys: Set<String> = []
+     private static let pendingLock = NSLock()
+     
+-    static func scheduleRelaunchIfNeeded(bundleId: String, dataUUID: String, isManualTermination: Bool) {
+-        let defaults = LCUtils.appGroupUserDefault
+-        let multitaskMode = MultitaskMode(rawValue: defaults.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
+-        guard defaults.bool(forKey: "LCSkipTerminatedScreen"),
+-              defaults.bool(forKey: "LCRestartTerminatedApp"),
+-              multitaskMode == .virtualWindow,
+-              !isManualTermination else { return }
+-        
++    static func scheduleRelaunchIfNeeded(bundleId: String, dataUUID: String, isManualTermination: Bool,
++                                        restart: (() -> Void)? = nil) {
++        guard !isManualTermination, shouldRelaunch() else { return }
+         let key = "\(bundleId)#\(dataUUID)"
+         guard markPendingIfNeeded(key: key) else { return }
+-        
++
+         Task {
+             defer { clearPending(key: key) }
+             try? await Task.sleep(nanoseconds: 500_000_000)
+-            await relaunchApp(bundleId: bundleId, dataUUID: dataUUID)
++            guard shouldRelaunch() else { return }
++            if let restart {
++                await MainActor.run { restart() }
++            } else {
++                await relaunchApp(bundleId: bundleId, dataUUID: dataUUID)
++            }
+         }
+     }
++
++    private static func shouldRelaunch() -> Bool {
++        let defaults = LCUtils.appGroupUserDefault
++        let multitaskMode = MultitaskMode(rawValue: defaults.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
++        return defaults.bool(forKey: "LCSkipTerminatedScreen") &&
++            defaults.bool(forKey: "LCRestartTerminatedApp") && multitaskMode == .virtualWindow
++    }
+     
+     private static func markPendingIfNeeded(key: String) -> Bool {
+         pendingLock.lock()
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.h b/LiveContainerSwiftUI/Utilities/LCUtils.h
+index 4132de6..f698d8f 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.h
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.h
+@@ -37,6 +37,12 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
+                     completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler
+     NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:completion:))
+     NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:)) API_AVAILABLE(ios(16.0));
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            onRestart:(void (^)(void))onRestart
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler
++    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:onRestart:completion:))
++    NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:onRestart:)) API_AVAILABLE(ios(16.0));
+ 
+ 
+ + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index 719bfdb..f177677 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -93,6 +93,14 @@ + (void)launchMultitaskGuestApp:(NSString *)displayName completionHandler:(void
+ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
+                              dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
+                     completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
++    [self launchVirtualMultitaskGuestApp:displayName bundleId:bundleId dataUUID:dataUUID appInfo:appInfo
++                               onRestart:nil completionHandler:completionHandler];
++}
++
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            onRestart:(void (^)(void))onRestart
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
+     UIViewController *rootVC = nil;
+     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+         if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:UIWindowScene.class]) {
+@@ -110,6 +118,7 @@ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSStrin
+     DecoratedAppSceneViewController *launcher = [[DecoratedAppSceneViewController alloc]
+         initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:appInfo];
+     launcher.pidAvailableHandler = completionHandler;
++    launcher.automaticRelaunchHandler = onRestart;
+     launcher.view.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin |
+                                     UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+     launcher.view.center = rootVC.view.center;

@@ -35,6 +35,9 @@ struct MultitaskSettingsView: View {
                         }
                         toggle(.autoEndPiP, title: "Automatically End Picture in Picture")
                         toggle(.skipTerminatedScreen, title: "Skip Terminated Screen")
+                        if settings[.skipTerminatedScreen] == true {
+                            toggle(.restartTerminatedApp, title: "Restart app automatically after termination")
+                        }
                         toggle(.bottomWindowBar, title: "Bottom Window Bar")
                     }
                 }

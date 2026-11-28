@@ -739,7 +739,9 @@ static void TestMultitaskSettings(NSUserDefaults *host) {
     };
     NSData *initial = request(@"{\"operation\":\"read\"}");
     NSDictionary *settings = initial ? [NSJSONSerialization JSONObjectWithData:initial options:0 error:NULL] : nil;
-    Check([settings[@"mode"] isEqual:@0] && [settings[@"dockWidth"] isEqual:@80],
+    NSNumber *restartDefault = settings[@"toggles"][@"restartTerminatedApp"];
+    Check([settings[@"mode"] isEqual:@0] && [settings[@"dockWidth"] isEqual:@80] &&
+          LCMWorkspaceBoolean(restartDefault) && !restartDefault.boolValue,
           @"Unexpected initial multitask settings");
     Check(request(@"{\"operation\":\"set\",\"setting\":\"autoLaunch\",\"value\":true}") &&
           [host boolForKey:@"LCLaunchInMultitaskMode"] && ![shared objectForKey:@"LCLaunchInMultitaskMode"],
@@ -749,10 +751,15 @@ static void TestMultitaskSettings(NSUserDefaults *host) {
           @"Multitask mode did not use shared defaults");
     Check(request(@"{\"operation\":\"set\",\"setting\":\"dockWidth\",\"value\":92.5}") &&
           [shared doubleForKey:@"LCDockWidth"] == 92.5, @"Dock width did not use shared defaults");
+    NSData *restart = request(@"{\"operation\":\"set\",\"setting\":\"restartTerminatedApp\",\"value\":true}");
+    NSDictionary *updated = restart ? [NSJSONSerialization JSONObjectWithData:restart options:0 error:NULL] : nil;
+    Check([updated[@"toggles"][@"restartTerminatedApp"] isEqual:@YES] && [shared boolForKey:@"LCRestartTerminatedApp"] &&
+          ![host objectForKey:@"LCRestartTerminatedApp"], @"Automatic restart did not use shared defaults");
     Check(!request(@"{\"operation\":\"set\",\"setting\":\"mode\",\"value\":true}") &&
           !request(@"{\"operation\":\"set\",\"setting\":\"mode\",\"value\":0.5}") &&
           !request(@"{\"operation\":\"set\",\"setting\":\"dockWidth\",\"value\":121}") &&
           !request(@"{\"operation\":\"set\",\"setting\":\"autoLaunch\",\"value\":0}") &&
+          !request(@"{\"operation\":\"set\",\"setting\":\"restartTerminatedApp\",\"value\":0}") &&
           !request(@"{\"operation\":\"set\",\"setting\":\"LCStrictHiding\",\"value\":false}"),
           @"Multitask settings accepted invalid values or keys");
     [shared removePersistentDomainForName:suite];

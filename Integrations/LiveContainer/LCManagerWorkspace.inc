@@ -119,7 +119,8 @@ static NSData *LCMMultitaskSettingsRequest(NSData *data, NSUserDefaults *host, N
     }
     NSDictionary *hostKeys = @{@"autoLaunch": @"LCLaunchInMultitaskMode", @"maximized": @"LCLaunchMultitaskMaximized"};
     NSDictionary *sharedKeys = @{@"bottomWindowBar": @"LCMultitaskBottomWindowBar", @"autoEndPiP": @"LCAutoEndPiP",
-                                  @"skipTerminatedScreen": @"LCSkipTerminatedScreen", @"oneAppOnStage": @"LCMaxOneAppOnStage",
+                                  @"skipTerminatedScreen": @"LCSkipTerminatedScreen",
+                                  @"restartTerminatedApp": @"LCRestartTerminatedApp", @"oneAppOnStage": @"LCMaxOneAppOnStage",
                                   @"hideCollapsedDock": @"LCHideCollapsedDock"};
     NSString *modeKey = @"LCMultitaskMode";
     NSString *widthKey = @"LCDockWidth";

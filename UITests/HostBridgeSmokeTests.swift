@@ -752,4 +752,40 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(autoLaunch.waitForExistence(timeout: 5))
         XCTAssertNotEqual(autoLaunch.value as? String, launchValue)
     }
+
+    @MainActor
+    func testMultitaskRestartFollowsSkipTerminatedScreen() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launch()
+        app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
+        app.buttons["Multitask"].tap()
+
+        let skip = app.switches["host-multitask-skipTerminatedScreen"]
+        let restart = app.switches["host-multitask-restartTerminatedApp"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        let skipControl = skip.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
+        if skip.value as? String == "1" {
+            skipControl.tap()
+        }
+        XCTAssertTrue(restart.waitForNonExistence(timeout: 5))
+
+        skipControl.tap()
+        XCTAssertTrue(restart.waitForExistence(timeout: 5))
+        let initialValue = try XCTUnwrap(restart.value as? String)
+        restart.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0)).tap()
+        let updated = NSPredicate(format: "value != %@", initialValue)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updated, object: restart)], timeout: 5),
+                       .completed)
+
+        app.navigationBars["Multitask"].buttons["Settings"].tap()
+        app.buttons["Multitask"].tap()
+        XCTAssertTrue(restart.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(restart.value as? String, initialValue)
+    }
 }
