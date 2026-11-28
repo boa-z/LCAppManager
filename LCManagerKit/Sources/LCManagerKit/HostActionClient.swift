@@ -8,6 +8,62 @@ import UIKit
 public struct HostActionClient: Sendable {
     public init() {}
 
+    @MainActor
+    public func signingStatus() -> HostSigningStatus? {
+        signingSettings(["operation": "read"])
+    }
+
+    @MainActor
+    public func importSigningCertificate(_ certificate: Data, password: String) -> HostSigningStatus? {
+        signingSettings(["operation": "import", "certificate": certificate, "password": password])
+    }
+
+    @MainActor
+    public func removeSigningCertificate() -> HostSigningStatus? {
+        signingSettings(["operation": "remove"])
+    }
+
+    public func signingEntitlements(liveProcess: Bool) -> String? {
+        let operation = liveProcess ? "liveProcessEntitlements" : "hostEntitlements"
+        return invoke(["operation": operation] as NSDictionary, using: "lcManagerSigningSettingsV1:") as? String
+    }
+
+    @MainActor
+    public func signingCheck(test: Bool) async -> HostSigningCheck? {
+        #if os(iOS)
+        guard let (method, selector) = bridgeMethod(named: "lcManagerSigningTaskV1:completion:",
+                                                  resultType: "v", argumentTypes: ["@", "@?"]) else { return nil }
+        typealias Completion = @convention(block) (NSDictionary) -> Void
+        typealias Check = @convention(c) (AnyClass, Selector, NSString, @escaping Completion) -> Void
+        let check = unsafeBitCast(method_getImplementation(method), to: Check.self)
+        return await withCheckedContinuation { continuation in
+            check(UserDefaults.self, selector, (test ? "test" : "validate") as NSString) {
+                continuation.resume(returning: HostSigningCheck($0))
+            }
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    @MainActor
+    public func canClearHostNotifications() -> Bool {
+        (invoke("probe" as NSString, using: "lcManagerHostNotificationsV1:") as? NSNumber)?.boolValue == true
+    }
+
+    @MainActor
+    public func clearHostNotifications() -> Bool {
+        (invoke("clear" as NSString, using: "lcManagerHostNotificationsV1:") as? NSNumber)?.boolValue == true
+    }
+
+    @MainActor
+    private func signingSettings(_ request: [String: Any]) -> HostSigningStatus? {
+        guard let response = invoke(request as NSDictionary, using: "lcManagerSigningSettingsV1:") as? [String: Any] else {
+            return nil
+        }
+        return HostSigningStatus(response)
+    }
+
     public var canReadStorage: Bool {
         invoke("probe" as NSString, using: "lcManagerStorageV1:") is Data
     }

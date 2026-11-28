@@ -1,6 +1,7 @@
 import LCManagerKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct AppsView: View {
     let repository: AppRepository
@@ -272,7 +273,7 @@ struct AppsView: View {
             }
         }
         .sheet(isPresented: $showsFilePicker, onDismiss: filePickerDidDismiss) {
-            IPAFilePicker { url in
+            CopiedDocumentPicker(types: ["ipa", "tipa"].compactMap { UTType(filenameExtension: $0) }) { url in
                 pickedArchive = url
                 showsFilePicker = false
                 if !isFilePickerOnScreen { stagePickedArchive() }

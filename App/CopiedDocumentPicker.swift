@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct IPAFilePicker: UIViewControllerRepresentable {
+struct CopiedDocumentPicker: UIViewControllerRepresentable {
+    let types: [UTType]
     let select: (URL?) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -10,7 +11,6 @@ struct IPAFilePicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let types = ["ipa", "tipa"].compactMap { UTType(filenameExtension: $0) }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.delegate = context.coordinator
         return picker

@@ -66,6 +66,7 @@ cp "$integration/LCIPAInstaller.swift" "$output/LiveContainerSwiftUI/Utilities/"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/default-launcher.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/storage-report.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/emulator-selection.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/signing-settings.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"

@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
+    @State private var signing: HostSigningStatus?
+    @State private var canClearNotifications = false
+    @State private var confirmsNotificationsCleanup = false
     @State private var emulator: HostEmulatorPreference?
     @State private var launcher: (enabled: Bool, canEnable: Bool)?
     @State private var confirmsOriginalLauncher = false
@@ -18,6 +21,10 @@ struct SettingsView: View {
     private let actions = HostActionClient()
 
     var body: some View {
+        SigningSettingsSection(status: $signing, content: settingsNavigation)
+    }
+
+    private func settingsNavigation(signingSection: SigningSettingsRows) -> some View {
         NavigationView {
             Form {
                 if let launcher {
@@ -44,6 +51,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                signingSection
                 EmulatorPickerSection(setting: $emulator)
                 if values != nil {
                     if values?[HostPreference.dynamicColors.rawValue] != nil {
@@ -79,6 +87,11 @@ struct SettingsView: View {
                         Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
                     }
                 }
+                if canClearNotifications {
+                    Section {
+                        Button("Clear Notifications") { confirmsNotificationsCleanup = true }
+                    }
+                }
                 if hasStorageManagement || hasDataManagement {
                     Section {
                         if hasStorageManagement {
@@ -112,6 +125,12 @@ struct SettingsView: View {
                 Button("Open Original LiveContainer") { failed = !actions.openOriginalLauncher() }
                 Button("Cancel", role: .cancel) {}
             }
+            .alert("Clear Notifications?", isPresented: $confirmsNotificationsCleanup) {
+                Button("Clear", role: .destructive) { failed = !actions.clearHostNotifications() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Remove delivered and scheduled notifications from LiveContainer and reset its badge.")
+            }
             .sheet(isPresented: $showsDiagnostics) {
                 if let hostInfo {
                     HostStatusView(host: hostInfo, switchMode: switchMode)
@@ -122,6 +141,8 @@ struct SettingsView: View {
                 hasMultitaskSettings = actions.multitaskSettings() != nil
                 hasDataManagement = actions.canCleanUnusedData
                 hasStorageManagement = actions.canReadStorage
+                signing = actions.signingStatus()
+                canClearNotifications = actions.canClearHostNotifications()
                 emulator = actions.emulatorPreference()
                 hostInfo = await host.hostInfo()
             }
