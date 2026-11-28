@@ -674,11 +674,12 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func protectedLaunchPreferences(for app: LCManagedApp,
                                            preferences: HostLaunchPreferences? = nil,
-                                           expected: HostLaunchPreferences? = nil) -> HostLaunchPreferences? {
+                                           expected: HostLaunchPreferences? = nil,
+                                           includeLanguages: Bool = true) -> HostLaunchPreferences? {
         guard app.isHidden || app.isLocked, (preferences == nil) == (expected == nil) else { return nil }
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = preferences == nil ? "read" : "save"
-        if preferences == nil { fields["includeLanguages"] = true }
+        if preferences == nil { fields["includeLanguages"] = includeLanguages }
         fields["preferences"] = preferences?.bridgeValues
         fields["expected"] = expected?.bridgeValues
         fields["expectedHidden"] = app.isHidden
@@ -1215,8 +1216,11 @@ public struct HostActionClient: Sendable {
         #if os(iOS)
         guard #available(iOS 16, *),
               bridgeMethod(named: "lcManagerLaunchInModeV1:completion:", resultType: "v",
-                           argumentTypes: ["@", "@?"]) != nil,
-              let preferences = launchPreferences(for: app, includeLanguages: false) else { return nil }
+                           argumentTypes: ["@", "@?"]) != nil else { return nil }
+        let preferences = app.isLocked || app.isHidden
+            ? protectedLaunchPreferences(for: app, includeLanguages: false)
+            : launchPreferences(for: app, includeLanguages: false)
+        guard let preferences else { return nil }
         switch preferences.multitask {
         case .enabled: return false
         case .disabled: return true

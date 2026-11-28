@@ -531,7 +531,10 @@ struct AppsView: View {
     }
 
     private func visibleAppCard(_ app: LCManagedApp, connection: HostInfo.Connection) -> some View {
-            AppArtworkLoader(app: app) { image, tint in
+            let isProtected = app.isLocked || app.isHidden
+            let host = HostActionClient()
+            let canRun = isProtected ? host.canLaunchProtectedApps : host.canSwitchGuest
+            return AppArtworkLoader(app: app) { image, tint in
                 HStack(spacing: 12) {
                     if connection == .connected {
                         appLabel(app, image: image)
@@ -543,16 +546,16 @@ struct AppsView: View {
                     }
                     if connection == .connected,
                        app.bundleIdentifier != Bundle.main.bundleIdentifier,
-                       HostActionClient().canSwitchGuest {
+                       canRun {
                         Button {
                             run(app)
                         } label: {
                             runLabel(for: app.id, tint: tint)
                         }
                         .buttonStyle(.plain)
-                        .disabled(installFraction != nil || launchInProgress)
+                        .disabled(installFraction != nil || launchInProgress || updatingProtection || closingProtection)
                         .accessibilityLabel("Run \(app.name)")
-                        .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+                        .accessibilityIdentifier("\(isProtected ? "run-protected" : "run")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                     }
                 }
                 .padding(12)
@@ -580,8 +583,8 @@ struct AppsView: View {
                 }
                 if connection == .connected {
                     if app.bundleIdentifier != Bundle.main.bundleIdentifier,
-                       HostActionClient().canSwitchGuest,
-                       let alternate = HostActionClient().alternateLaunchUsesMultitask(for: app) {
+                       canRun,
+                       let alternate = host.alternateLaunchUsesMultitask(for: app) {
                         Button {
                             run(app, multitaskOverride: alternate)
                         } label: {
@@ -593,15 +596,17 @@ struct AppsView: View {
                         }
                         .disabled(installFraction != nil || launchInProgress)
                     }
-                    homeScreenMenu(for: app)
+                    if !isProtected {
+                        homeScreenMenu(for: app)
+                    }
                     Button {
                         openAppDetails(app)
                     } label: {
                         Label("Settings", systemImage: "gear")
                     }
                 }
-                if connection == .connected, app.id.scope == .private,
-                   app.bundleIdentifier != Bundle.main.bundleIdentifier, HostActionClient().canUninstallApps {
+                if connection == .connected, !isProtected, app.id.scope == .private,
+                   app.bundleIdentifier != Bundle.main.bundleIdentifier, host.canUninstallApps {
                     Button(role: .destructive) {
                         Task { await uninstall(app) }
                     } label: {
@@ -695,56 +700,8 @@ struct AppsView: View {
     }
 
     private func protectedCard(_ app: LCManagedApp) -> some View {
-        let actions = HostActionClient()
-        return AppArtworkLoader(app: app) { image, tint in
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    if actions.canLaunchProtectedApps {
-                        Button {
-                            run(app)
-                        } label: {
-                            runLabel(for: app.id, tint: tint)
-                        }
-                        .buttonStyle(.plain)
-                        if app.containers.count > 1 {
-                            Menu("Run in Data Container") {
-                                ForEach(app.containers) { container in
-                                    Button(container.name) {
-                                        chosenContainers[app.id] = container.id
-                                        run(app)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Button {
-                        openAppDetails(app)
-                    } label: {
-                        Label("Settings", systemImage: "gear")
-                    }
-                    .accessibilityIdentifier("protected-app-settings")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .buttonStyle(.borderless)
-                .padding(.top, 8)
-                .disabled(updatingProtection || launchInProgress)
-            } label: {
-                appLabel(app, image: image)
-                    .onTapGesture(count: 2) { openAppDetails(app) }
-                    .accessibilityAction(named: Text("Settings")) { openAppDetails(app) }
-            }
-            .padding(12)
-            .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-        }
-        .contextMenu {
-            Button {
-                openAppDetails(app)
-            } label: {
-                Label("Settings", systemImage: "gear")
-            }
-        }
-        .privacySensitive()
+        visibleAppCard(app, connection: .connected)
+            .privacySensitive()
     }
 
     private func hiddenAppPlaceholders(count: Int) -> some View {

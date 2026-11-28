@@ -59,9 +59,7 @@ struct AppDetailView: View {
                 AppRuntimeSettingsRows(app: app, canEdit: canEditRuntime, failed: $saveFailed) {
                     protectionSection
                 }
-                if signingAvailability != nil {
-                    AppSigningSection(app: app, isSaving: $isSaving, availability: $signingAvailability, reload: reload)
-                }
+                AppSigningSection(app: app, isSaving: $isSaving, availability: $signingAvailability, reload: reload)
                 statisticsSection
             }
         }

@@ -257,8 +257,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.navigationBars["My Apps"].exists)
         XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
-        target.tap()
-        let run = app.buttons["Run"].firstMatch
+        let run = app.buttons["run-protected-Private-Launch & Read.app"]
         XCTAssertTrue(run.waitForExistence(timeout: 5), app.debugDescription)
         run.tap()
         let record = URL(fileURLWithPath: fixture).appendingPathComponent("protected-launch.txt")
@@ -271,7 +270,10 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
         XCTAssertFalse(card.exists)
 
-        let settings = app.buttons["protected-app-settings"].firstMatch
+        target.press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Lock App"].exists)
+        XCTAssertFalse(app.buttons["Hide App"].exists)
+        let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
         let tweakFolder = app.descendants(matching: .any)["app-tweak-folder"].firstMatch
