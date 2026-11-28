@@ -30,7 +30,10 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                 } footer: {
                     if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true {
-                        Text("LiveContainer will try to acquire JIT permission before launching the app.\nAn JavaScript file passed to StikDebug when JIT launching the app.")
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("LiveContainer will try to acquire JIT permission before launching the app.")
+                            Text("An JavaScript file passed to StikDebug when JIT launching the app.")
+                        }
                     } else {
                         Text("LiveContainer will try to acquire JIT permission before launching the app.")
                     }
@@ -152,7 +155,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                 HStack {
                     Text("Language")
                     Spacer()
-                    Text(current.isEmpty ? "Auto" : Locale.current.localizedString(forIdentifier: current) ?? current)
+                    (current.isEmpty ? Text("Auto") : Text(verbatim: Locale.current.localizedString(forIdentifier: current) ?? current))
                         .foregroundStyle(.gray)
                 }
             }

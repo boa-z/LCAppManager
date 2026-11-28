@@ -53,6 +53,8 @@ Classic bootstrap records `lastLaunched` on the actual target after loading its 
 
 **Lock App** and **Hide App** are App Settings switches. Locking a public app grants scoped settings access for that exact copy until the form closes or the process backgrounds. The scope cannot open another app’s settings, enumerate protected apps, or start a protected app. Turning off Lock App requires native device-owner authentication and unhides the app when needed.
 
+The Guest’s App Settings form uses the stock section order and includes Simplified Chinese labels and help text adapted from `Resources/Localizable.xcstrings` at the pinned AGPL-3.0 LiveContainer revision above. The Host controls which operations are offered for the current instance, storage scope, and app state.
+
 The scoped settings route can update `remark` while the app is locked. It checks the protection flags and the previous remark before writing. Shared apps can be edited from the primary LiveContainer instance. The Host advertises this support as `protectedRemark`, so older integrations continue to present the protected remark as read-only.
 
 **JIT Launch Script** appears for 64-bit Guests with **Launch with JIT** enabled on iOS 26 or later. The Files picker keeps the JavaScript filter and uses the installed Host identity. `lcManagerJITScriptV1:` writes or removes LiveContainer’s `jitLaunchScriptJs` Base64 metadata for the exact selected app. The Guest reads only a loaded flag and revision, and the Bridge rejects stale writes. Import accepts up to 512 KiB within the Bridge’s bounded metadata file size. Disabling **Launch with JIT** hides the row and keeps the script. The stock Host’s `LCAppInfo` uses this same metadata. Dispatching the script and obtaining JIT from LCAppManager’s Run action remain separate work.
@@ -151,6 +153,8 @@ The Host writes a pending marker before starting the Manager. The Manager clears
 ## App card actions
 
 In Host mode, tap **Run** to use the app's configured launch behavior. The Host can foreground an existing window for the selected container. Double-tap a visible app card or choose **Settings** from its context menu to open the app's settings. The context menu also selects a container and offers a one-time alternate **Run** or **Multitask** action on Hosts that expose `lcManagerLaunchInModeV1:completion:`. The override applies to that request. The Host still enforces Classic Mode, protection, and runtime requirements.
+
+On the primary Host running iOS 16 or later, a classic launch that requires JIT can present **Waiting for JIT** in the Manager. The Host prepares the selected app and container and invokes LiveContainer’s debugger dispatcher. **Cancel** clears the pending selection owned by that request. **Run without JIT** revalidates it and uses LiveContainer’s standard relaunch entry point. A secondary Host and iOS 15 use the existing classic handoff. Debugger attachment requires separate validation on a signed device.
 
 For multitask launches, `lcManagerLaunchWithProgressV1:progress:completion:` forwards the native executable signer's `Progress.fractionCompleted` to the Run button. The button uses an indeterminate indicator if the executable signer does not report progress. Classic launches hand off to LiveContainer's own launcher, which presents any signing progress after the handoff.
 

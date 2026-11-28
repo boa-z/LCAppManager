@@ -408,7 +408,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(settings.exists)
         XCTAssertTrue(host.staticTexts["To completely hide apps, enable Strict Hiding mode in settings."].exists)
         host.swipeDown()
-        let remark = host.textFields["app-remark"]
+        let remark = host.textFields.matching(identifier: "app-remark").firstMatch
         XCTAssertTrue(remark.isHittable, host.debugDescription)
         let originalRemark = (remark.value as? String).flatMap { $0 == remark.placeholderValue ? nil : $0 } ?? ""
         remark.tap()

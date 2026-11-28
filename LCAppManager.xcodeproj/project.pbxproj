@@ -140,6 +140,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
 			);
 			mainGroup = A00000000000000000000002;
 			packageReferences = (

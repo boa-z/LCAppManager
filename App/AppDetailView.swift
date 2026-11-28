@@ -131,8 +131,8 @@ struct AppDetailView: View {
             HStack {
                 Text("Bundle Folder")
                 Spacer()
-                    Text(app.id.relativeBundleDirectory)
-                        .foregroundStyle(.gray)
+                Text(app.id.relativeBundleDirectory)
+                    .foregroundStyle(.gray)
                     .multilineTextAlignment(.trailing)
                     .textSelection(.enabled)
             }
@@ -370,7 +370,7 @@ struct AppTweakFolderRow: View {
                         HStack {
                             Text("Tweak Folder").foregroundStyle(.primary)
                             Spacer()
-                            Text(setting.selected.isEmpty ? "None" : setting.selected)
+                            selectionLabel(setting)
                                 .multilineTextAlignment(.trailing)
                         }
                     }
@@ -379,7 +379,7 @@ struct AppTweakFolderRow: View {
                     HStack {
                         Text("Tweak Folder")
                         Spacer()
-                        Text(setting.selected.isEmpty ? "None" : setting.selected)
+                        selectionLabel(setting)
                             .foregroundStyle(.gray)
                             .multilineTextAlignment(.trailing)
                     }
@@ -391,6 +391,10 @@ struct AppTweakFolderRow: View {
                 Text("The folder or its assignment changed. Check the available folders and try again.")
             }
         }
+    }
+
+    private func selectionLabel(_ setting: HostAppTweakFolder) -> Text {
+        setting.selected.isEmpty ? Text("None") : Text(verbatim: setting.selected)
     }
 
     private func select(_ folder: String, expected: String) {
