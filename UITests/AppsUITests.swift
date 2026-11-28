@@ -82,8 +82,9 @@ final class AppsUITests: XCTestCase {
         let remove = app.buttons["Remove Source"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
+        let confirm = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(subscription.waitForNonExistence(timeout: 5))
     }
 

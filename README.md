@@ -10,7 +10,7 @@ On a compatible primary Host, **Tweaks** browses folders and lets you create, re
 
 ## Software sources
 
-Open **Sources → Add Source** and enter an HTTPS AltStore source URL. The sheet lists current subscriptions and supports swipe removal. On the Sources tab, expand a catalog or search across subscriptions, inspect version details, and share release URLs on iOS 16 and later. Relative icons and download paths resolve against the catalog’s final HTTPS address after redirects. The Manager preserves that address in its cache. Catalog browsing works in standalone mode.
+Open **Sources → Add Source** and enter an HTTPS AltStore source URL or a hostname and path. The sheet lists current subscriptions and supports swipe removal. On the Sources tab, expand a catalog or search across subscriptions, inspect version details, and share release URLs on iOS 16 and later. Catalog browsing skips individual malformed records and the quick Install button uses the first release with a valid HTTPS download. Relative icons and download paths resolve against the catalog’s final HTTPS address after redirects. The Manager preserves that address in its cache. Catalog browsing works in standalone mode.
 
 With a compatible development Host, Sources uses LiveContainer’s subscription list. Existing Manager subscriptions are merged into that list once. Standalone mode and older Hosts use the Manager’s local subscriptions.
 

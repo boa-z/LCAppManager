@@ -5,6 +5,19 @@ public struct SourceClient: Sendable {
 
     public init() {}
 
+    public static func subscriptionURL(from input: String) throws -> URL {
+        let address = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard address.utf8.count <= 4096 else { throw SourceError.invalidURL }
+        if URLComponents(string: address)?.scheme != nil {
+            return try url(from: address)
+        }
+        guard !address.isEmpty, !address.hasPrefix("/"),
+              address.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+            throw SourceError.invalidURL
+        }
+        return try url(from: "https://\(address)")
+    }
+
     public static func url(from input: String) throws -> URL {
         let input = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard input.utf8.count <= 4096,

@@ -78,9 +78,10 @@ final class PublicSourceSmokeTests: XCTestCase {
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 10))
-        let sourceURL = "https://test-\(UUID().uuidString.prefix(8).lowercased()).invalid/catalog"
+        let sourceAddress = "test-\(UUID().uuidString.prefix(8).lowercased()).invalid/catalog"
+        let sourceURL = "https://\(sourceAddress)"
         var link = try XCTUnwrap(URLComponents(string: "livecontainer://source"))
-        link.queryItems = [URLQueryItem(name: "url", value: sourceURL)]
+        link.queryItems = [URLQueryItem(name: "url", value: sourceAddress)]
         app.open(try XCTUnwrap(link.url))
 
         XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 10), app.debugDescription)
@@ -111,7 +112,7 @@ final class PublicSourceSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["source-\(stock)"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["source-\(migrated)"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["source-\(added)"].exists)
-        addSource(added, to: app)
+        addSource(added, to: app, input: "new-subscription.invalid/source.json")
 
         app.terminate()
         openSources("ui")
@@ -202,12 +203,12 @@ final class PublicSourceSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func addSource(_ url: String, to app: XCUIApplication) {
+    private func addSource(_ url: String, to app: XCUIApplication, input: String? = nil) {
         app.buttons["Add Source"].tap()
         let field = app.textFields["source-url"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText(url)
+        field.typeText(input ?? url)
         app.buttons["submit-source"].tap()
         XCTAssertTrue(app.staticTexts[url].waitForExistence(timeout: 5))
         app.navigationBars["Add Source"].buttons["Close"].tap()

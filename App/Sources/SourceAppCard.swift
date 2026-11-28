@@ -41,7 +41,7 @@ struct SourceAppCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("source-app-\(sourceURL.absoluteString)-\(app.bundleIdentifier)")
 
-            if let url = app.versions.first?.httpsDownloadURL {
+            if let url = app.installableRelease?.httpsDownloadURL {
                 if host.canInstallInPlace {
                     Button("Install") { install(url) }
                         .buttonStyle(.borderedProminent)
@@ -64,7 +64,7 @@ struct SourceAppCard: View {
     }
 
     private var versionLabel: String {
-        guard let release = app.versions.first else { return app.bundleIdentifier }
+        guard let release = app.installableRelease ?? app.versions.first else { return app.bundleIdentifier }
         if let build = release.buildVersion, !build.isEmpty {
             return "\(release.version) (\(build)) • \(app.bundleIdentifier)"
         }

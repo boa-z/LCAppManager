@@ -102,7 +102,7 @@ struct SourceCatalogTests {
     @Test(arguments: [
         "{}",
         #"{"name":"Example","apps":[{"name":"First","bundleIdentifier":"same"},{"name":"Second","bundleIdentifier":"same"}]}"#,
-        #"{"name":"Example","apps":[{"name":"App","bundleIdentifier":"app","versions":[{"version":"1","size":-1}]}]}"#
+        #"{"name":"Example","apps":[{"name":"App","bundleIdentifier":""}]}"#
     ])
     func rejectsInvalidCatalogs(json: String) {
         #expect(throws: SourceError.invalidCatalog) {
@@ -111,11 +111,43 @@ struct SourceCatalogTests {
     }
 
     @Test
+    func browsesValidRecordsAndFindsTheFirstInstallableRelease() throws {
+        let catalog = try SourceCatalog.decode(Data("""
+        {"name":"Example","apps":[
+          {"bundleIdentifier":"missing.name"},
+          {"name":"Reader","bundleIdentifier":"example.reader","developerName":17,"versions":[
+            {"downloadURL":"https://example.com/missing-version.ipa"},
+            {"version":"4","size":-1},
+            {"version":"3","downloadURL":"file:///reader.ipa"},
+            {"version":"2","downloadURL":"https://example.com/reader.ipa"}
+          ]},
+          {"name":"Unreleased","bundleIdentifier":"example.unreleased"}
+        ]}
+        """.utf8))
+        #expect(catalog.apps.map(\.id) == ["example.reader", "example.unreleased"])
+        let reader = try #require(catalog.apps.first)
+        #expect(reader.developerName == nil)
+        #expect(reader.versions.map(\.version) == ["3", "2"])
+        #expect(reader.installableRelease?.version == "2")
+        #expect(try SourceCatalog.decode(Data(#"{"name":"Empty Source"}"#.utf8)).apps.isEmpty)
+    }
+
+    @Test
     func normalizesSourceURLAndRejectsUnsupportedInput() throws {
         #expect(try SourceClient.url(from: " HTTPS://EXAMPLE.COM:443#apps ").absoluteString == "https://example.com/")
         #expect(try SourceClient.url(from: "https://example.com/a%2Fb?q=1").absoluteString == "https://example.com/a%2Fb?q=1")
         for invalid in ["http://example.com", "https://", "https://user:pass@example.com", "file:///source.json"] {
             #expect(throws: SourceError.invalidURL) { try SourceClient.url(from: invalid) }
+        }
+    }
+
+    @Test
+    func expandsOnlyUserEnteredSourceAddresses() throws {
+        #expect(try SourceClient.subscriptionURL(from: " EXAMPLE.COM/feed?build=2 ").absoluteString ==
+                "https://example.com/feed?build=2")
+        #expect(throws: SourceError.invalidURL) { try SourceClient.url(from: "example.com/feed") }
+        for invalid in ["", "http://example.com", "/source.json", "file:///source.json", "user:pass@example.com", "two words"] {
+            #expect(throws: SourceError.invalidURL) { try SourceClient.subscriptionURL(from: invalid) }
         }
     }
 }

@@ -187,7 +187,7 @@ struct SourcesView: View {
     }
 
     private func add(_ input: String) throws {
-        let url = try SourceClient.url(from: input)
+        let url = try SourceClient.subscriptionURL(from: input)
         guard try merge([SourceSubscription(url: url, name: nil)]) else {
             throw SourceError.duplicateURL
         }

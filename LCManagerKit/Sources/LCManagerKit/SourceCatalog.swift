@@ -22,7 +22,11 @@ public struct SourceCatalog: Decodable, Sendable {
         iconURL = Self.resourceURL(try? fields.decode(String.self, forKey: .iconURL),
                                    relativeTo: decoder.userInfo[.sourceCatalogURL] as? URL)
         tintColor = try? fields.decode(String.self, forKey: .tintColor)
-        apps = try fields.decode([SourceApp].self, forKey: .apps)
+        let records = try fields.decodeIfPresent([SourceCatalogRecord<SourceApp>].self, forKey: .apps) ?? []
+        apps = records.compactMap(\.value).filter(\.isValid)
+        if !records.isEmpty && apps.isEmpty {
+            throw SourceError.invalidCatalog
+        }
     }
 
     public static func decode(_ data: Data, relativeTo baseURL: URL? = nil) throws -> Self {
@@ -34,8 +38,7 @@ public struct SourceCatalog: Decodable, Sendable {
             let catalog = try decoder.decode(Self.self, from: data)
             let identifiers = catalog.apps.map(\.bundleIdentifier)
             guard !catalog.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  Set(identifiers).count == identifiers.count,
-                  catalog.apps.allSatisfy(\.isValid) else {
+                  Set(identifiers).count == identifiers.count else {
                 throw SourceError.invalidCatalog
             }
             return catalog
@@ -59,6 +62,14 @@ public struct SourceCatalog: Decodable, Sendable {
                 || $0.developerName?.localizedStandardContains(query) == true
                 || $0.subtitle?.localizedStandardContains(query) == true
         }
+    }
+}
+
+struct SourceCatalogRecord<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: any Decoder) throws {
+        value = try? Value(from: decoder)
     }
 }
 
