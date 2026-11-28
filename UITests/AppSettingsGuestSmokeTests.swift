@@ -2,6 +2,42 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testAdoptLegacyDataFolderKeepsExistingFiles() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_LEGACY_CONTAINER_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_HOST"]))
+        let manager = try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_MANAGER"])
+        let fixture = try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_APP"])
+        let folder = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_PATH"]))
+        let expectedOwner = try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_OWNER"])
+        let marker = folder.appendingPathComponent("marker.txt")
+        let original = try Data(contentsOf: marker)
+        let metadata = folder.appendingPathComponent("LCContainerInfo.plist")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: metadata.path))
+        host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let picker = host.buttons["Select Unused Containers"]
+        reveal(picker, in: host)
+        picker.tap()
+        let name = folder.lastPathComponent
+        let subtitle = host.staticTexts["\(name) - Unknown app"]
+        XCTAssertTrue(subtitle.waitForExistence(timeout: 5), host.debugDescription)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: metadata.path))
+        host.staticTexts[name].firstMatch.tap()
+        host.buttons["Done"].tap()
+        XCTAssertTrue(host.navigationBars[fixture].waitForExistence(timeout: 5))
+        XCTAssertTrue(host.staticTexts[name].firstMatch.waitForExistence(timeout: 5))
+        let adopted = try preferenceValues(in: folder, domain: "LCContainerInfo")
+        XCTAssertEqual(adopted["appIdentifier"] as? String, expectedOwner)
+        XCTAssertTrue((0..<128).contains(try XCTUnwrap(adopted["keychainGroupId"] as? Int)))
+        XCTAssertEqual(try Data(contentsOf: marker), original)
+    }
+
+    @MainActor
     func testNewlyLockedAppStorageConversionKeepsSettingsOpen() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_LOCKED_STORAGE_HOST"] != nil)

@@ -18,7 +18,7 @@ struct UnusedContainersView: View {
                     ForEach(containers) { container in
                         VStack(alignment: .leading) {
                             Text(container.name)
-                            Text("\(container.id) - \(app.bundleIdentifier)")
+                            Text("\(container.id) - \(container.ownerUnknown == true ? Text("Unknown app") : Text(verbatim: app.bundleIdentifier))")
                                 .font(.footnote)
                                 .foregroundStyle(.gray)
                         }

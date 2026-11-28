@@ -53,6 +53,7 @@
 "This container is not available at this moment" = "此容器当前不可用";
 "Invalid IDFV" = "无效的 IDFV";
 "No unused data folders." = "无未使用的数据文件夹。";
+"Unknown app" = "未知App";
 "Delete" = "删除";
 "Done" = "完成";
 "Helper Process Support" = "启用应用辅助进程";

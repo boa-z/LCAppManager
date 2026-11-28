@@ -1069,6 +1069,48 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(ChangeContainers(@"unbindContainer", @"private", target, @[second, first], first, home, group, YES) &&
           ChangeContainers(@"unbindContainer", @"private", target, @[second], second, home, group, YES),
           @"Could not restore fixture after rebinding");
+    NSURL *legacy = [dataRoot URLByAppendingPathComponent:@"Legacy Container"];
+    NSURL *legacyInfo = [legacy URLByAppendingPathComponent:@"LCContainerInfo.plist"];
+    NSURL *legacySample = [legacy URLByAppendingPathComponent:@"sample.txt"];
+    Check([NSFileManager.defaultManager createDirectoryAtURL:legacy withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [@"legacy data" writeToURL:legacySample atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+          @"Could not write legacy container fixture");
+    unused = ContainersRequest(@"listUnusedContainers", @"private", target, @[], @[], home, group, YES);
+    NSArray *legacyChoices = [unused filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"id == %@", legacy.lastPathComponent]];
+    id ownerUnknown = legacyChoices.firstObject[@"ownerUnknown"];
+    Check(legacyChoices.count == 1 && CFGetTypeID((__bridge CFTypeRef)ownerUnknown) == CFBooleanGetTypeID() &&
+          [ownerUnknown isEqual:@YES] &&
+          ![NSFileManager.defaultManager fileExistsAtPath:legacyInfo.path], @"Legacy listing changed metadata or omitted the folder");
+    Check(!ContainersRequest(@"bindContainers", @"private", target, @[], @[legacy.lastPathComponent, @"Missing"], home, group, YES) &&
+          ![NSFileManager.defaultManager fileExistsAtPath:legacyInfo.path], @"Invalid batch initialized a legacy container");
+    NSURL *legacyNamed = [dataRoot URLByAppendingPathComponent:@"Named Legacy Container"];
+    NSURL *legacyNamedInfo = [legacyNamed URLByAppendingPathComponent:@"LCContainerInfo.plist"];
+    NSDictionary *legacyOriginal = @{@"name": @"Previous Name", @"keychainGroupId": @(-1), @"isolateAppGroup": @YES};
+    Check([NSFileManager.defaultManager createDirectoryAtURL:legacyNamed withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [legacyOriginal writeToURL:legacyNamedInfo error:NULL], @"Could not write named legacy container fixture");
+    NSArray *batch = @[legacyNamed.lastPathComponent, legacy.lastPathComponent];
+    NSData *adoption = [NSJSONSerialization dataWithJSONObject:@{@"operation": @"bindContainers", @"scope": @"private",
+        @"directory": target, @"bundleIdentifier": @"test.reader", @"expectedContainers": @[], @"value": batch}
+        options:0 error:NULL];
+    __block NSUInteger checks = 0;
+    Check(!LCMAppSettingsRequest(adoption, home.path, group.path, YES, ^BOOL(NSString *folder) {
+        return [folder isEqual:legacy.lastPathComponent] && ++checks == 2;
+    }, nil) && checks == 2 && [legacyOriginal isEqual:[NSDictionary dictionaryWithContentsOfURL:legacyNamedInfo]] &&
+        ![NSFileManager.defaultManager fileExistsAtPath:legacyInfo.path] &&
+        [NSDictionary dictionaryWithContentsOfURL:settings][@"LCDataUUID"] == nil,
+        @"An intervening use did not restore the previous container metadata");
+    Check(ContainersRequest(@"bindContainers", @"private", target, @[], @[legacy.lastPathComponent, first], home, group, YES) != nil,
+          @"Could not bind a legacy folder together with an initialized container");
+    state = [NSDictionary dictionaryWithContentsOfURL:settings];
+    NSDictionary *legacyMetadata = [NSDictionary dictionaryWithContentsOfURL:legacyInfo];
+    Check([state[@"LCDataUUID"] isEqual:legacy.lastPathComponent] &&
+          [legacyMetadata[@"appIdentifier"] isEqual:@"test.reader"] && LCMKeychainGroup(legacyMetadata) >= 0 &&
+          LCMKeychainGroup(legacyMetadata) != LCMKeychainGroup(firstInfo) &&
+          [[NSString stringWithContentsOfURL:legacySample encoding:NSUTF8StringEncoding error:NULL] isEqual:@"legacy data"],
+          @"Legacy binding did not preserve data or assign a distinct group and default");
+    Check(ChangeContainers(@"unbindContainer", @"private", target, @[legacy.lastPathComponent, first], legacy.lastPathComponent, home, group, YES) &&
+          ChangeContainers(@"unbindContainer", @"private", target, @[first], first, home, group, YES),
+          @"Could not restore fixture after adopting a legacy container");
     NSData *launch = [@"{\"scope\":\"private\",\"directory\":\"Container Test.app\",\"bundleIdentifier\":\"test.reader\"}"
                       dataUsingEncoding:NSUTF8StringEncoding];
     Check(LCMGuestSwitchURL(launch, home.path, group.path, @"livecontainer") != nil, @"First launch did not prepare a container");

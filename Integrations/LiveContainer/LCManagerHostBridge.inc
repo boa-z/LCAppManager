@@ -763,6 +763,7 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
     }
     NSMutableArray *choices = [NSMutableArray array];
     NSMutableDictionary *updated = [original mutableCopy];
+    NSMutableArray<NSDictionary *> *legacy = [NSMutableArray array];
     for (id value in names) {
         NSString *identity = LCMContainerFolder(value);
         NSString *key = LCMContainerReferenceKey(identity);
@@ -774,27 +775,84 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
             continue;
         }
         NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
-        close(container);
-        NSString *name = LCMString(metadata[@"name"]);
+        struct stat attributes;
+        BOOL missing = !metadata && fstatat(container, "LCContainerInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 &&
+            errno == ENOENT;
+        NSNumber *storedGroup = metadata[@"keychainGroupId"];
+        BOOL needsGroup = missing || (metadata && (!storedGroup || [storedGroup isEqual:@(-1)]));
+        NSString *owner = LCMString(metadata[@"appIdentifier"]);
+        NSString *name = LCMString(metadata[@"name"]) ?: (needsGroup ? identity : nil);
         NSInteger group = LCMKeychainGroup(metadata);
-        if (!name || ![identifier isEqual:metadata[@"appIdentifier"]] || group < 0 ||
-            [used containsIndex:group] || containerInUse(identity)) {
+        BOOL validOwner = [identifier isEqual:owner] || (needsGroup && !metadata[@"appIdentifier"]);
+        BOOL validGroup = needsGroup ? used.count < (NSUInteger)LCMKeychainGroupCount :
+            group >= 0 && ![used containsIndex:group];
+        if (!name || !validOwner || !validGroup || containerInUse(identity)) {
+            close(container);
             continue;
         }
-        [choices addObject:@{@"id": identity, @"name": name}];
+        [choices addObject:@{@"id": identity, @"name": name, @"ownerUnknown": owner ? @NO : @YES}];
+        if (!listing && needsGroup) {
+            [legacy addObject:@{@"descriptor": @(container), @"id": identity, @"name": name,
+                                @"original": metadata ?: NSNull.null}];
+        } else {
+            close(container);
+        }
         if (!listing) {
-            [used addIndex:group];
+            if (!needsGroup) [used addIndex:group];
             [references addObject:key];
             LCMAppendBinding(updated, records, identity, name, nil);
         }
     }
-    close(dataRoot);
     if (listing) {
+        close(dataRoot);
         NSData *response = [NSJSONSerialization dataWithJSONObject:choices options:0 error:NULL];
         return response.length <= 1000000 ? response : nil;
     }
-    return choices.count == [selected count] && LCMWriteMetadata(app, "LCAppInfo.plist", original, updated)
-        ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
+    BOOL saved = choices.count == [selected count] && [original isEqual:LCMReadPlist(app, "LCAppInfo.plist")];
+    NSMutableArray<NSDictionary *> *written = [NSMutableArray array];
+    for (NSDictionary *folder in legacy) {
+        if (!saved) break;
+        NSString *identity = folder[@"id"];
+        int descriptor = [folder[@"descriptor"] intValue];
+        struct stat selectedFolder, currentFolder;
+        NSInteger group = LCMFreeKeychainGroup(used);
+        if (group < 0 || containerInUse(identity) || fstat(descriptor, &selectedFolder) != 0 ||
+            fstatat(dataRoot, identity.fileSystemRepresentation, &currentFolder, AT_SYMLINK_NOFOLLOW) != 0 ||
+            selectedFolder.st_dev != currentFolder.st_dev || selectedFolder.st_ino != currentFolder.st_ino) {
+            saved = NO;
+            break;
+        }
+        NSDictionary *previous = folder[@"original"] == NSNull.null ? nil : folder[@"original"];
+        NSMutableDictionary *metadata = [previous mutableCopy] ?: [NSMutableDictionary dictionary];
+        metadata[@"appIdentifier"] = identifier;
+        metadata[@"keychainGroupId"] = @(group);
+        metadata[@"name"] = folder[@"name"];
+        if (!metadata[@"isolateAppGroup"]) metadata[@"isolateAppGroup"] = @NO;
+        if (!metadata[@"spoofIdentifierForVendor"]) metadata[@"spoofIdentifierForVendor"] = @NO;
+        saved = LCMWriteMetadata(descriptor, "LCContainerInfo.plist", previous, metadata);
+        if (saved) {
+            [used addIndex:group];
+            [written addObject:@{@"folder": folder, @"metadata": metadata}];
+        }
+    }
+    saved = saved && LCMWriteMetadata(app, "LCAppInfo.plist", original, updated);
+    if (!saved) {
+        for (NSDictionary *change in written.reverseObjectEnumerator) {
+            NSDictionary *folder = change[@"folder"];
+            int descriptor = [folder[@"descriptor"] intValue];
+            NSDictionary *metadata = change[@"metadata"];
+            if (folder[@"original"] == NSNull.null) {
+                if ([metadata isEqual:LCMReadPlist(descriptor, "LCContainerInfo.plist")]) {
+                    unlinkat(descriptor, "LCContainerInfo.plist", 0);
+                }
+            } else {
+                LCMWriteMetadata(descriptor, "LCContainerInfo.plist", metadata, folder[@"original"]);
+            }
+        }
+    }
+    for (NSDictionary *folder in legacy) close([folder[@"descriptor"] intValue]);
+    close(dataRoot);
+    return saved ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
 }
 
 static BOOL LCMNoOtherContainerReference(NSDictionary *request, NSString *hostHome, NSString *hostGroup,
