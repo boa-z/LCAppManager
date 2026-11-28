@@ -17,11 +17,17 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(picker, in: host)
         picker.tap()
         if environment["LCM_EXTERNAL_FOLDER_SELECT"] != "1" {
-            let recents = host.buttons["Recents"].firstMatch
-            if recents.waitForExistence(timeout: 20) { recents.tap() }
             let cancel = host.buttons["Cancel"].firstMatch
-            XCTAssertTrue(cancel.waitForExistence(timeout: 30), host.debugDescription)
+            if !cancel.waitForExistence(timeout: 8) {
+                let more = host.buttons["TopOverflowBarButtonItem"].firstMatch
+                if more.waitForExistence(timeout: 15) { more.tap() }
+            }
+            guard cancel.waitForExistence(timeout: 8) else {
+                XCTFail(host.debugDescription)
+                return
+            }
             cancel.tap()
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), host.debugDescription)
             XCTAssertTrue(picker.waitForExistence(timeout: 5))
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
             return
