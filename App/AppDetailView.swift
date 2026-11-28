@@ -101,7 +101,7 @@ struct AppDetailView: View {
         } message: {
             Text("Adding a container in a non-local storage is not supported by most apps and will result in undefined behavior including crash. Continue?")
         }
-        .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
+        .alert("Error", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer declined the change. Check the current settings and try again.")
@@ -116,7 +116,7 @@ struct AppDetailView: View {
                 Text("Moving this app to Private Document Folder allows you to access its data and tweaks in the Files app, but it can not be run by other LiveContainers.")
             }
         }
-        .alert("Couldn’t Move App", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { storageError != nil },
             set: { if !$0 { storageError = nil } }
         )) {
@@ -150,9 +150,10 @@ struct AppDetailView: View {
                 }
             }
             AppTweakFolderRow(app: app, canEdit: canEditRuntime && app.id.scope == .private, setting: $tweakFolder)
-            if canEditData && app.bundleIdentifier != Bundle.main.bundleIdentifier &&
+            if app.bundleIdentifier != Bundle.main.bundleIdentifier &&
                 host.canMoveAppStorage(from: app.id.scope) {
                 Button(storageTitle) { showsStorageConfirmation = true }
+                    .disabled(!canEditData)
             }
         }
     }

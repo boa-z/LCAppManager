@@ -21,12 +21,12 @@ struct AppJITScriptRow: View {
                         .truncationMode(.middle)
                     Button(action: { save(Data(), expected: status) }) {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.gray)
                     }
                     .accessibilityLabel("Remove JIT Launch Script")
                     .buttonStyle(.borderless)
                 } else {
-                    Text("No file selected").foregroundStyle(.secondary)
+                    Text("No file selected").foregroundStyle(.gray)
                 }
                 Button("Select") { showsPicker = true }
                     .accessibilityLabel("Select JIT Launch Script")
@@ -34,7 +34,7 @@ struct AppJITScriptRow: View {
             }
             .disabled(isReading)
             .fileImporter(isPresented: $showsPicker, allowedContentTypes: [.javaScript], onCompletion: selectScript)
-            .alert("Couldn’t Read JIT Launch Script", isPresented: Binding(
+            .alert("Error", isPresented: Binding(
                 get: { fileError != nil }, set: { if !$0 { fileError = nil } }
             )) {
                 Button("OK", role: .cancel) {}

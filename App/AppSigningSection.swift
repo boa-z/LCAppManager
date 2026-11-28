@@ -6,8 +6,7 @@ struct AppSigningSection: View {
     @Binding var isSaving: Bool
     @Binding var availability: HostActionClient.AppSigningState?
     let reload: () async -> Void
-    @State private var request: UUID?
-    @State private var fraction: Double?
+    @State private var isSigning = false
     @State private var confirmsUnsigned = false
     @State private var showsResult = false
     @State private var result: HostActionClient.AppSigningResult?
@@ -18,17 +17,7 @@ struct AppSigningSection: View {
             if let availability {
                 Section {
                     Button("Force Sign", action: requestSigning)
-                        .disabled(availability.busy || request != nil)
-                    if request != nil {
-                        Group {
-                            if let fraction {
-                                ProgressView("Signing…", value: fraction)
-                            } else {
-                                ProgressView("Signing…")
-                            }
-                        }
-                        .accessibilityIdentifier("app-signing-progress")
-                    }
+                        .disabled(availability.busy || isSigning)
                 } footer: {
                     Text("Try to sign again if this app failed to launch with error like 'Invalid Signature'. If this still doesn't work, renew JIT-Less certificate.")
                 }
@@ -47,7 +36,7 @@ struct AppSigningSection: View {
         } message: {
             Text("This app is not signed, do you want to sign it anyway?")
         }
-        .alert("Force Sign", isPresented: $showsResult) {
+        .alert("Error", isPresented: $showsResult) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(resultMessage)
@@ -83,18 +72,14 @@ struct AppSigningSection: View {
     }
 
     private func sign(confirmedUnsigned: Bool) {
-        let id = UUID()
-        request = id
-        fraction = nil
+        guard !isSigning else { return }
+        isSigning = true
         isSaving = true
         Task {
-            let outcome = await host.forceSign(app, confirmedUnsigned: confirmedUnsigned) { progress in
-                if request == id { fraction = progress }
-            }
-            request = nil
-            fraction = nil
+            let outcome = await host.forceSign(app, confirmedUnsigned: confirmedUnsigned) { _ in }
             availability = host.appSigningState(for: app)
             await reload()
+            isSigning = false
             isSaving = false
             result = outcome
             showsResult = outcome != .signed

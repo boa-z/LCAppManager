@@ -2,7 +2,7 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
-    func testForceSignConfirmsUnsignedAndShowsProgress() throws {
+    func testForceSignConfirmsUnsignedAndReportsFailure() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
         let fixture = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"]))
@@ -31,16 +31,16 @@ final class HostBridgeSmokeTests: XCTestCase {
 
         sign.tap()
         app.alerts.buttons["Cancel"].tap()
-        let progress = app.descendants(matching: .any)["app-signing-progress"].firstMatch
-        XCTAssertFalse(progress.exists)
+        XCTAssertTrue(sign.isEnabled)
         sign.tap()
         app.alerts.buttons["OK"].tap()
-        XCTAssertTrue(progress.waitForExistence(timeout: 3), app.debugDescription)
-        let result = app.alerts.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
+        let error = app.alerts["Error"]
+        let result = error.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
             .firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 6), app.debugDescription)
-        app.alerts.buttons["OK"].tap()
+        error.buttons["OK"].tap()
         XCTAssertTrue(app.navigationBars["Signing Fixture"].exists)
+        XCTAssertTrue(sign.isEnabled)
     }
 
     @MainActor

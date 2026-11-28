@@ -329,14 +329,20 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         let sign = host.buttons["Force Sign"]
         reveal(sign, in: host)
+        let statistics = host.staticTexts["Statistics"]
+        reveal(statistics, in: host)
+        XCTAssertLessThan(sign.frame.minY, statistics.frame.minY)
         sign.tap()
-        host.alerts.buttons["Cancel"].tap()
+        let confirmation = host.alerts["Force Sign"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
         sign.tap()
-        host.alerts.buttons["OK"].tap()
-        let skipped = host.alerts.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
+        confirmation.buttons["OK"].tap()
+        let error = host.alerts["Error"]
+        let skipped = error.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
             .firstMatch
         XCTAssertTrue(skipped.waitForExistence(timeout: 10), host.debugDescription)
-        host.alerts.buttons["OK"].tap()
+        error.buttons["OK"].tap()
         XCTAssertTrue(host.navigationBars[fixture].exists)
     }
 
@@ -387,11 +393,21 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
         let settings = host.navigationBars[fixture]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertTrue(host.staticTexts["Bundle Folder"].exists)
+        let bundleFolder = host.staticTexts["Bundle Folder"]
+        let remarkField = host.textFields["app-remark"]
+        let tweakFolder = host.staticTexts["Tweak Folder"]
+        XCTAssertTrue(bundleFolder.exists)
+        XCTAssertTrue(remarkField.exists)
+        XCTAssertTrue(tweakFolder.exists)
+        XCTAssertLessThan(bundleFolder.frame.minY, remarkField.frame.minY)
+        XCTAssertLessThan(remarkField.frame.minY, tweakFolder.frame.minY)
         XCTAssertFalse(host.buttons["Launch Settings"].exists)
         XCTAssertFalse(host.switches["app-hide"].exists)
+        let helperProcesses = host.switches["Helper Process Support"]
         let jit = host.switches["Launch with JIT"]
         reveal(jit, in: host)
+        XCTAssertTrue(helperProcesses.exists)
+        XCTAssertLessThan(helperProcesses.frame.minY, jit.frame.minY)
         let initialJITState = try XCTUnwrap(jit.value as? String)
         tapSwitch(jit)
         XCTAssertNotEqual(jit.value as? String, initialJITState)
@@ -400,10 +416,12 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
         let lock = host.switches["app-lock"]
         reveal(lock, in: host)
+        XCTAssertLessThan(jit.frame.minY, lock.frame.minY)
         XCTAssertEqual(lock.value as? String, "0")
         tapSwitch(lock)
         let hide = host.switches["app-hide"]
         reveal(hide, in: host)
+        XCTAssertLessThan(lock.frame.minY, hide.frame.minY)
         XCTAssertEqual(lock.value as? String, "1")
         XCTAssertTrue(settings.exists)
         XCTAssertTrue(host.staticTexts["To completely hide apps, enable Strict Hiding mode in settings."].exists)
