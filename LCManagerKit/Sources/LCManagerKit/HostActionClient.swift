@@ -593,6 +593,32 @@ public struct HostActionClient: Sendable {
         return try? VisibleAppCatalog.decode(data, mode: .lockedPreviews)
     }
 
+    @MainActor
+    public func jitSettings() -> HostJITSettings? {
+        jitSettings(["operation": "read"])
+    }
+
+    @MainActor
+    public func setJITBackend(_ backend: HostJITSettings.Backend) -> HostJITSettings? {
+        jitSettings(["operation": "set", "field": "backend", "value": backend.rawValue])
+    }
+
+    @MainActor
+    public func setJITAddress(_ address: String) -> HostJITSettings? {
+        jitSettings(["operation": "set", "field": "address", "value": address])
+    }
+
+    @MainActor
+    public func setJITDeviceUDID(_ udid: String) -> HostJITSettings? {
+        jitSettings(["operation": "set", "field": "deviceUDID", "value": udid])
+    }
+
+    private func jitSettings(_ request: [String: Any]) -> HostJITSettings? {
+        guard let data = invoke(request, using: "lcManagerJITSettingsV1:") as? Data,
+              data.count <= 16384 else { return nil }
+        return try? JSONDecoder().decode(HostJITSettings.self, from: data)
+    }
+
     public func multitaskSettings() -> HostMultitaskSettings? {
         readMultitaskSettings(["operation": "read"])
     }

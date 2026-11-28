@@ -119,7 +119,7 @@ final class AppsUITests: XCTestCase {
         search.typeText("example.atlas")
         XCTAssertTrue(app.staticTexts["Atlas Reader"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Field Notes"].exists)
-        app.staticTexts["Private · 2.4"].tap()
+        app.staticTexts.matching(identifier: "app-Private-Atlas.app").firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Atlas Reader"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Atlas.app")).firstMatch.exists)
     }

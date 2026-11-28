@@ -126,6 +126,8 @@ ZSign resolves its sibling OpenSSL framework relative to its own binary. This ke
 
 **JITLess Diagnose** displays Host signing status and reads entitlements from the retained Host and LiveProcess executables. **Check Certificate** uses the native certificate validation request, including its network revocation lookup. **Test JITLess Mode** uses the Host’s packaged test library, the existing signer and the operating system’s signature check. Store-based certificate import remains a separate workflow.
 
+**Settings → JIT** offers the seven LiveContainer JIT enablers. SideJITServer shows Address and UDID, and JitStreamer-EB shows Address. Edits save immediately through `lcManagerJITSettingsV1:` to the Host’s existing `LCJITEnablerType`, `LCSideJITServerAddress`, and `LCDeviceUDID` preferences. The original launcher and JIT runtime consume the same values. Settings do not contact a JIT server or activate JIT. Validate activation separately on a signed device.
+
 **Clear Notifications** uses the Host bundle identifier with LiveContainer’s existing notification-center targeting mechanism. It submits removal of delivered and pending notifications and resets the badge after the user confirms.
 
 ## Source catalog and installation handoff

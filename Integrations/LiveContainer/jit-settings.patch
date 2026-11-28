@@ -1,0 +1,50 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index cecc88b..3076e98 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -534,6 +534,45 @@ +(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+     return nil;
+ }
+
+++(NSData *)lcManagerJITSettingsV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![data isKindOfClass:NSData.class] || data.length > 16384) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    NSUserDefaults *settings = lcSharedDefaults ?: lcUserDefaults;
++    if (!settings) return nil;
++    NSString *backendKey = @"LCJITEnablerType";
++    NSString *addressKey = @"LCSideJITServerAddress";
++    NSString *deviceIDKey = @"LCDeviceUDID";
++    id operation = request[@"operation"];
++    if ([operation isEqual:@"set"]) {
++        id field = request[@"field"];
++        id value = request[@"value"];
++        if ([field isEqual:@"backend"] && [value isKindOfClass:NSNumber.class] && !LCMIsBoolean(value)) {
++            double backend = [value doubleValue];
++            if (!(backend >= 0 && backend <= 6) || backend != (NSInteger)backend) return nil;
++            [settings setInteger:(NSInteger)backend forKey:backendKey];
++        } else if ([value isKindOfClass:NSString.class]) {
++            if ([field isEqual:@"address"] && [value length] <= 2048) {
++                [settings setObject:value forKey:addressKey];
++            } else if ([field isEqual:@"deviceUDID"] && [value length] <= 256) {
++                [settings setObject:value forKey:deviceIDKey];
++            } else {
++                return nil;
++            }
++        } else {
++            return nil;
++        }
++    } else if (![operation isEqual:@"read"]) {
++        return nil;
++    }
++    return [NSJSONSerialization dataWithJSONObject:@{
++        @"backend": @([settings integerForKey:backendKey]),
++        @"address": [settings stringForKey:addressKey] ?: @"",
++        @"deviceUDID": [settings stringForKey:deviceIDKey] ?: @""
++    } options:0 error:NULL];
++}
++
+ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
+         ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||

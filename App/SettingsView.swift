@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
     @State private var signing: HostSigningStatus?
+    @State private var jitSettings: HostJITSettings?
     @State private var canClearNotifications = false
     @State private var confirmsNotificationsCleanup = false
     @State private var emulator: HostEmulatorPreference?
@@ -52,6 +53,9 @@ struct SettingsView: View {
                     }
                 }
                 signingSection
+                if let settings = Binding($jitSettings) {
+                    JITSettingsSection(settings: settings, failed: $failed)
+                }
                 EmulatorPickerSection(setting: $emulator)
                 if values != nil {
                     if values?[HostPreference.dynamicColors.rawValue] != nil {
@@ -142,6 +146,7 @@ struct SettingsView: View {
                 hasDataManagement = actions.canCleanUnusedData
                 hasStorageManagement = actions.canReadStorage
                 signing = actions.signingStatus()
+                jitSettings = actions.jitSettings()
                 canClearNotifications = actions.canClearHostNotifications()
                 emulator = actions.emulatorPreference()
                 hostInfo = await host.hostInfo()
