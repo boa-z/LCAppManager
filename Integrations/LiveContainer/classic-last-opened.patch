@@ -1,0 +1,12 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1956,5 +1956,8 @@
+     // Go!
+     NSLog(@"[LCBootstrap] jumping to main %p", appMain);
++    if (!isLiveProcess && !isSideStore) {
++        LCMRecordClassicGuestEntry(bundlePath, guestAppInfo, NSDate.now);
++    }
+     int ret;
+     if(!is32bit) {
+         argv[0] = (char *)appExecPath;

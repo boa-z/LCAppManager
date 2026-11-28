@@ -17,6 +17,8 @@ For a manual Simulator run, open **Host diagnostics → Browse Sample Apps**, or
 
 In demo mode, open **Sort by → Custom**. Move one Atlas Reader copy above the other, save and relaunch. Check that their versions remain in the chosen order. Open **Rearrange**, tap **Reset**, then **Cancel** to keep the saved order. Repeat and tap **Done** to save the alphabetical order. On a matching Host, compare **Last Opened** and **Installation Date** to the native App Info dates. Apps with missing dates follow dated entries.
 
+The provider fixture checks that a classic Guest entry publishes the native `lastLaunched` date without changing other fields and refuses stale metadata and bundle symlinks. On iOS 27.2 Simulator, a private classic Guest gained a launch date after its entry point was resolved. A separate Guest with an invalid executable kept its previous metadata.
+
 For a source smoke test, add `https://apps.altstore.io` in **Sources**, open the AltStore catalog, search for `com.rileytestut.Delta`, and expand a version. Check that refresh works, the source remains after relaunch, and removing it requires confirmation. On iOS 16 and later, open the share sheet for an HTTPS download URL and dismiss it. The automated tests exercise modern and legacy catalogs, invalid input, and rejection of an HTTP subscription in the Simulator. The public-feed smoke test is separate from CI.
 
 To run the opt-in public-feed UI test, set `TEST_RUNNER_LCM_PUBLIC_SOURCE_SMOKE=1` before the `xcodebuild … test` command. Use a disposable simulator with no saved sources. The test adds the public feed, relaunches the app, inspects a catalog entry, and removes the subscription.

@@ -33,6 +33,29 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     }
 }
 
+static void TestClassicGuestEntry(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"ClassicEntry"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *bundle = [root URLByAppendingPathComponent:@"Reader.app"];
+    NSURL *metadataURL = [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"];
+    NSDictionary *original = @{@"LCPatchRevision": @7, @"remark": @"Keep", @"LCDataUUID": @"local"};
+    MakeApp(root, @"Reader", original);
+    NSDate *opened = [NSDate dateWithTimeIntervalSince1970:1700000000];
+    Check(LCMRecordClassicGuestEntry(bundle.path, original, opened), @"Could not record classic Guest entry");
+    NSMutableDictionary *expected = [original mutableCopy];
+    expected[@"lastLaunched"] = opened;
+    NSDictionary *catalog = [NSJSONSerialization JSONObjectWithData:LCMAppCatalog(home.path, nil, LCMCatalogVisible)
+                                                           options:0 error:NULL];
+    Check([catalog[@"apps"] count] == 1 && [catalog[@"apps"][0][@"lastLaunched"] isEqual:@1700000000],
+          @"The catalog did not publish the classic launch date");
+    Check(!LCMRecordClassicGuestEntry(bundle.path, original, NSDate.now) &&
+          [[NSDictionary dictionaryWithContentsOfURL:metadataURL] isEqual:expected],
+          @"Recording a classic launch overwrote changed metadata");
+    NSURL *alias = [root URLByAppendingPathComponent:@"Alias.app"];
+    Check(symlink(bundle.fileSystemRepresentation, alias.fileSystemRepresentation) == 0 &&
+          !LCMRecordClassicGuestEntry(alias.path, expected, NSDate.now), @"Launch recording followed a bundle symlink");
+}
+
 static void TestJITScript(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"JITScript"];
     NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
@@ -2113,6 +2136,7 @@ int main(int argc, char *argv[]) {
         TestAppCompatibility(base);
         TestAppSigningTarget(base);
         TestExternalContainerBinding(base);
+        TestClassicGuestEntry(base);
         TestJITScript(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);

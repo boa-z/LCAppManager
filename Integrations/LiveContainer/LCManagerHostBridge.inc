@@ -408,6 +408,18 @@ static BOOL LCMWriteMetadata(int directory, const char *name, NSDictionary *orig
     return saved;
 }
 
+static inline BOOL LCMRecordClassicGuestEntry(NSString *bundlePath, NSDictionary *launchMetadata, NSDate *opened) {
+    if (!LCMIsAppDirectory(bundlePath.lastPathComponent) ||
+        ![launchMetadata[@"LCPatchRevision"] isKindOfClass:NSNumber.class]) return NO;
+    int descriptor = open(bundlePath.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    if (descriptor < 0) return NO;
+    NSMutableDictionary *updated = [launchMetadata mutableCopy];
+    updated[@"lastLaunched"] = opened;
+    BOOL saved = LCMWriteMetadata(descriptor, "LCAppInfo.plist", launchMetadata, updated);
+    close(descriptor);
+    return saved;
+}
+
 static int LCMOpenDataRoot(NSString *hostHome, NSString *hostGroup, NSString *scope, BOOL create) {
     BOOL shared = [scope isEqual:@"shared"];
     NSURL *apps = LCMApplicationsRoot(shared ? hostGroup : hostHome, shared ? @"LiveContainer" : @"Documents");
