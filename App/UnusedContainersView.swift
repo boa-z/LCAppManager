@@ -16,11 +16,11 @@ struct UnusedContainersView: View {
             List(selection: $selected) {
                 if let containers, !containers.isEmpty {
                     ForEach(containers) { container in
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading) {
                             Text(container.name)
-                            Text(container.id)
+                            Text("\(container.id) - \(app.bundleIdentifier)")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.gray)
                         }
                         .tag(container.id)
                     }
@@ -29,7 +29,7 @@ struct UnusedContainersView: View {
                 } else if containers == nil {
                     Text("LiveContainer couldn’t verify available containers.")
                 } else {
-                    Text("No unused containers for this app.")
+                    Text("No unused data folders.")
                 }
             }
             .environment(\.editMode, .constant(.active))
@@ -41,8 +41,10 @@ struct UnusedContainersView: View {
                         .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: bind)
-                        .disabled(saving || loading || selected.isEmpty || selected.count + app.containers.count > 128)
+                    if !selected.isEmpty {
+                        Button("Done", action: bind)
+                            .disabled(saving || loading || selected.count + app.containers.count > 128)
+                    }
                 }
             }
             .task { await load() }

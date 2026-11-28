@@ -439,6 +439,18 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(host.navigationBars[folder].exists)
+        host.buttons["Unbind From App"].tap()
+        XCTAssertTrue(created.waitForNonExistence(timeout: 8))
+        let unused = host.buttons["Select Unused Containers"]
+        reveal(unused, in: host)
+        unused.tap()
+        let subtitle = host.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(folder) - ")).firstMatch
+        XCTAssertTrue(subtitle.waitForExistence(timeout: 8))
+        XCTAssertFalse(host.buttons["Done"].exists)
+        host.staticTexts[folder].firstMatch.tap()
+        host.buttons["Done"].tap()
+        XCTAssertTrue(created.waitForExistence(timeout: 8))
+        created.tap()
         host.buttons["Remove Container"].tap()
         host.alerts["Remove Container"].buttons["Delete"].tap()
         XCTAssertTrue(created.waitForNonExistence(timeout: 8))
@@ -479,6 +491,13 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         host.buttons["设置"].firstMatch.tap()
         XCTAssertTrue(host.navigationBars[fixture].waitForExistence(timeout: 5))
         XCTAssertTrue(host.staticTexts["包文件名"].exists)
+        let unused = host.buttons["选择未使用的容器"]
+        reveal(unused, in: host)
+        unused.tap()
+        XCTAssertTrue(host.navigationBars["选择未使用的容器"].waitForExistence(timeout: 5))
+        XCTAssertFalse(host.buttons["完成"].exists)
+        host.buttons["取消"].tap()
+        XCTAssertTrue(host.navigationBars[fixture].exists)
         let lock = host.switches["app-lock"]
         reveal(lock, in: host)
         XCTAssertEqual(lock.label, "锁定App")
