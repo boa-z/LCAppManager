@@ -454,19 +454,24 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         host.activate()
         let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
-        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        card.press(forDuration: 1)
+        host.buttons["Settings"].firstMatch.tap()
         let settings = host.navigationBars[fixture]
-        XCTAssertTrue(settings.waitForExistence(timeout: 6), host.debugDescription)
+        guard settings.waitForExistence(timeout: 6) else {
+            XCTFail(host.debugDescription)
+            return
+        }
 
         for name in ["Use LiveContainer's Bundle ID", "Spoof SDK Version"] {
             let setting = host.switches[name]
             reveal(setting, in: host)
+            bringSwitchAboveTabBar(setting, in: host)
             let initial = try XCTUnwrap(setting.value as? String)
             let expected = initial == "0" ? "1" : "0"
             tapSwitch(setting)
-            XCTAssertEqual(setting.value as? String, expected)
+            expectSwitchValue(setting, expected)
             tapSwitch(setting)
-            XCTAssertEqual(setting.value as? String, initial)
+            expectSwitchValue(setting, initial)
             XCTAssertTrue(settings.exists)
         }
     }
