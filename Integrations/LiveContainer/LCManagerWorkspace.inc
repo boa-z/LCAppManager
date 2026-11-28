@@ -215,6 +215,9 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     if ([operation isEqual:@"preferences"] || [operation isEqual:@"setPreference"]) {
         return LCMWorkspacePreferences(request, defaults, shared);
     }
+    if ([operation isEqual:@"readEmulator"] || [operation isEqual:@"saveEmulator"]) {
+        return primary ? LCMDefaultEmulatorPreference(request, shared, home, group) : nil;
+    }
     if ([operation isEqual:@"capabilities"]) {
         return LCMWorkspaceJSON(@{@"managesTweaks": @(primary), @"deletesTweaks": @(primary),
                                   @"importsTweaks": @(primary), @"managesProtection": @(primary)});

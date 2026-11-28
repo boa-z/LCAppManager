@@ -10,10 +10,14 @@ struct AppLaunchSettingsView: View {
     @State private var busy = true
     @State private var saveFailed = false
     @State private var tweakFolder: HostAppTweakFolder?
+    @State private var emulator: HostEmulatorPreference?
 
     var body: some View {
         Form {
             if let preferences = Binding($draft) {
+                if app.is32Bit {
+                    EmulatorPickerSection(app: app, canEdit: canEdit && !busy, setting: $emulator)
+                }
                 if tweakFolder != nil {
                     Section {
                         AppTweakFolderRow(app: app, canEdit: canEdit, setting: $tweakFolder)
@@ -143,6 +147,9 @@ struct AppLaunchSettingsView: View {
         }
         saved = preferences
         draft = preferences
+        if app.is32Bit {
+            emulator = HostActionClient().emulatorPreference(for: app)
+        }
         if app.isLocked || app.isHidden {
             tweakFolder = HostActionClient().appTweakFolder(for: app)
         }

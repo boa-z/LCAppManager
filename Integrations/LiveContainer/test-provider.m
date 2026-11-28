@@ -115,6 +115,63 @@ static void TestStorageReport(NSURL *base) {
     }
 }
 
+static void MakeEmulator(NSURL *root, NSString *name, BOOL hidden, BOOL runnable) {
+    MakeApp(root, name, @{@"LCPatchRevision": @7, @"isHidden": @(hidden)});
+    NSURL *bundle = [root URLByAppendingPathComponent:[name stringByAppendingString:@".app"]];
+    NSURL *manifest = [bundle URLByAppendingPathComponent:@"Info.plist"];
+    NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfURL:manifest];
+    info[@"LC32BitTranslationLayer"] = @YES;
+    info[@"CFBundleExecutable"] = @"emulator";
+    Check([info writeToURL:manifest error:NULL], @"Could not write emulator manifest");
+    if (runnable) {
+        Check([[NSData data] writeToURL:[bundle URLByAppendingPathComponent:@"emulator"] atomically:YES],
+              @"Could not create emulator binary fixture");
+    }
+}
+
+static void TestEmulatorPreferences(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"EmulatorHome"];
+    NSURL *group = [base URLByAppendingPathComponent:@"EmulatorGroup"];
+    NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer/Applications"];
+    MakeEmulator(privateRoot, @"Local", NO, YES);
+    MakeEmulator(privateRoot, @"Hidden", YES, YES);
+    MakeEmulator(privateRoot, @"MissingExecutable", NO, NO);
+    MakeEmulator(sharedRoot, @"Shared", NO, YES);
+    MakeEmulator(sharedRoot, @"Shadowed", NO, YES);
+    MakeApp(privateRoot, @"Shadowed", @{@"LCPatchRevision": @7});
+    MakeApp(privateRoot, @"Legacy", @{@"LCPatchRevision": @7, @"is32bit": @YES});
+    NSArray *choices = LCMEmulatorChoices(home.path, group.path);
+    Check([[NSSet setWithArray:[choices valueForKey:@"id"]] isEqual:[NSSet setWithArray:@[@"Local.app", @"Shared.app"]]],
+          @"Emulator choices included a hidden, broken or shadowed copy");
+    NSString *suite = [@"LCM.Emulator." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    [shared setObject:@"Hidden.app" forKey:@"LCSelected32BitEmulator"];
+    NSData *settings = LCMDefaultEmulatorPreference(@{@"operation": @"readEmulator"}, shared, home.path, group.path);
+    NSDictionary *reply = settings ? [NSJSONSerialization JSONObjectWithData:settings options:0 error:NULL] : nil;
+    Check([reply[@"selected"] isEqual:@"unavailable"], @"The default disclosed a hidden emulator");
+    Check(!LCMDefaultEmulatorPreference(@{@"operation": @"saveEmulator", @"selection": @"Hidden.app",
+          @"expectedSelection": @"unavailable"}, shared, home.path, group.path), @"A hidden emulator was accepted");
+    Check(LCMDefaultEmulatorPreference(@{@"operation": @"saveEmulator", @"selection": @"Shared.app",
+          @"expectedSelection": @"unavailable"}, shared, home.path, group.path) &&
+          [[shared objectForKey:@"LCSelected32BitEmulator"] isEqual:@"Shared.app"], @"The native default was not saved");
+    NSMutableDictionary *request = [@{@"operation": @"saveEmulator", @"selection": @"Local.app",
+        @"expectedSelection": @"", @"scope": @"private", @"directory": @"Legacy.app", @"bundleIdentifier": @"test.reader"} mutableCopy];
+    NSData *(^send)(void) = ^NSData *{
+        return LCMLaunchPreferencesRequest([NSJSONSerialization dataWithJSONObject:request options:0 error:NULL],
+                                            home.path, group.path, YES, NO, nil);
+    };
+    NSURL *metadata = [privateRoot URLByAppendingPathComponent:@"Legacy.app/LCAppInfo.plist"];
+    Check(send() && [[NSDictionary dictionaryWithContentsOfURL:metadata][@"selected32BitEmulator"] isEqual:@"Local.app"],
+          @"The native per-app override was not saved");
+    Check(!send(), @"A stale emulator override was accepted");
+    request[@"selection"] = @"";
+    request[@"expectedSelection"] = @"Local.app";
+    Check(send() && ![NSDictionary dictionaryWithContentsOfURL:metadata][@"selected32BitEmulator"],
+          @"Resetting the override did not restore inheritance");
+    [shared removePersistentDomainForName:suite];
+}
+
 static void TestAppListPresentation(NSURL *home, NSURL *group, NSURL *privateRoot, NSURL *sharedRoot) {
     NSMutableArray *expected = [NSMutableArray arrayWithObject:@"Reader.app"];
     for (NSString *directory in [NSFileManager.defaultManager contentsOfDirectoryAtPath:sharedRoot.path error:NULL]) {
@@ -1746,6 +1803,7 @@ int main(int argc, char *argv[]) {
         TestRedirectedURL(home, group);
         TestManagerStartup(base);
         TestStorageReport(base);
+        TestEmulatorPreferences(base);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

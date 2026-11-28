@@ -108,6 +108,10 @@ The Host writes a pending marker before starting the Manager. The Manager clears
 
 **Settings → Storage Management** renders the Host’s allocated storage totals and a size-ordered list of visible apps. Each app opens a detail view with its bundle and local container sizes. The Host measures its own Documents, shared LiveContainer storage when accessible, Library and temporary directory. The read-only bridge returns byte counts and visible catalog entries. Directory traversal skips symlinks. A local container referenced by multiple apps contributes once to the aggregate. Protected apps are omitted from the per-app list and their local storage contributes to Other. External containers appear without a size because this bridge does not resolve their bookmarks.
 
+## 32-bit emulator selection
+
+**Settings → Default 32-bit emulator** and the **32-bit emulator** picker in a 32-bit app’s launch settings write LiveContainer’s existing `LCSelected32BitEmulator` and `selected32BitEmulator` keys. Resetting the per-app override removes the key so bootstrap inherits the Host default. The bridge offers installed, visible translation layers with the native manifest marker and a regular executable. Private paths take precedence over shared copies. The bootstrap can look up a shared translation layer for a private Guest using the Host’s App Group path. Execution still depends on LiveContainer’s native 32-bit and JIT support.
+
 ## Source catalog and installation handoff
 
 On the development Host, `lcManagerInPlaceInstallV1:` consumes the same local IPA staging slot after confirmation in LCAppManager. The primary Classic runtime loads the Host framework by its retained bundle path and calls `LCManagerIPAInstallSession`, which reuses `LCIPAInstaller` without starting the launcher. The installer resolves signing state, the signer path, the signing Bundle ID and localized errors from the retained Host context. A new application is published under private `Documents/Applications` after patching, any signing the Host requires, and initial metadata persistence succeed. LCAppManager receives progress and a terminal result, then reloads the filtered catalog.

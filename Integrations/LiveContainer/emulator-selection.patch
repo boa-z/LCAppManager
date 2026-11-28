@@ -1,0 +1,25 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1373,7 +1373,8 @@ void overwriteExecPath(const char *newExecPath) {
+             return @"JIT is required to run 32-bit apps.";
+         }
+         
+-        NSString *selected32BitLayer = guestAppInfo[@"selected32BitEmulator"] ?: [lcSharedDefaults stringForKey:@"LCSelected32BitEmulator"];
++        NSString *selected32BitLayer = LCMEmulatorSelection(guestAppInfo[@"selected32BitEmulator"] ?:
++            [lcSharedDefaults objectForKey:@"LCSelected32BitEmulator"]);
+         if(selected32BitLayer.length == 0) {
+             appError = @"No 32-bit emulator selected";
+             NSLog(@"[LCBootstrap] %@", appError);
+@@ -1382,7 +1383,10 @@ void overwriteExecPath(const char *newExecPath) {
+         }
+         NSBundle *selected32bitLayerBundle = [NSBundle bundleWithPath:[NSString stringWithFormat:@"%@/Applications/%@", docPath, selected32BitLayer]];
+         if(!selected32bitLayerBundle) {
+-            selected32bitLayerBundle = [NSBundle bundleWithPath:[NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selected32BitLayer]];
++            NSURL *sharedApps = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveContainer/Applications" isDirectory:YES];
++            if (sharedApps) {
++                selected32bitLayerBundle = [NSBundle bundleWithURL:[sharedApps URLByAppendingPathComponent:selected32BitLayer]];
++            }
+         }
+         if(!selected32bitLayerBundle) {
+             appError = @"The specified 32-bit emulator app is not found";

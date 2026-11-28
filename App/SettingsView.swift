@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
+    @State private var emulator: HostEmulatorPreference?
     @State private var launcher: (enabled: Bool, canEnable: Bool)?
     @State private var confirmsOriginalLauncher = false
     @State private var showsDiagnostics = false
@@ -43,6 +44,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                EmulatorPickerSection(setting: $emulator)
                 if values != nil {
                     if values?[HostPreference.dynamicColors.rawValue] != nil {
                         Section {
@@ -120,6 +122,7 @@ struct SettingsView: View {
                 hasMultitaskSettings = actions.multitaskSettings() != nil
                 hasDataManagement = actions.canCleanUnusedData
                 hasStorageManagement = actions.canReadStorage
+                emulator = actions.emulatorPreference()
                 hostInfo = await host.hostInfo()
             }
         }

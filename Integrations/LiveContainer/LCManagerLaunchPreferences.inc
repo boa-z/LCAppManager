@@ -163,6 +163,85 @@ static NSDictionary *LCMAppTweakFolder(NSDictionary *request, NSDictionary *orig
     return result;
 }
 
+static NSArray *LCMEmulatorChoices(NSString *home, NSString *group) {
+    NSURL *privateRoot = LCMApplicationsRoot(home, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(group, @"LiveContainer");
+    if ([privateRoot.path isEqual:sharedRoot.path]) sharedRoot = nil;
+    NSMutableArray *entries = [NSMutableArray array];
+    if (!LCMAppendApps(privateRoot, @"private", entries, LCMCatalogVisible, nil) ||
+        !LCMAppendApps(sharedRoot, @"shared", entries, LCMCatalogVisible, nil)) return nil;
+    NSMutableArray *choices = [NSMutableArray array];
+    for (NSDictionary *entry in entries) {
+        NSString *directory = entry[@"directory"];
+        if ([entry[@"scope"] isEqual:@"shared"] && privateRoot) {
+            NSURL *privateCopy = [privateRoot URLByAppendingPathComponent:directory];
+            struct stat attributes;
+            if (lstat(privateCopy.fileSystemRepresentation, &attributes) == 0 || errno != ENOENT) continue;
+        }
+        int descriptor = LCMOpenRequestedApp(entry, home, group);
+        if (descriptor < 0) continue;
+        NSDictionary *manifest = nil;
+        NSDictionary *current = LCMAppEntry(descriptor, directory, entry[@"scope"], &manifest);
+        NSString *executable = LCMContainerFolder(manifest[@"CFBundleExecutable"]);
+        id marker = manifest[@"LC32BitTranslationLayer"];
+        struct stat binary;
+        BOOL valid = [current isEqual:entry] && [marker isKindOfClass:NSNumber.class] && [marker boolValue] &&
+            ![entry[@"is32bit"] boolValue] && executable &&
+            fstatat(descriptor, executable.fileSystemRepresentation, &binary, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISREG(binary.st_mode);
+        close(descriptor);
+        if (valid) [choices addObject:@{@"id": directory, @"name": entry[@"name"]}];
+    }
+    return choices.count <= 128 ? choices : nil;
+}
+
+static NSString *LCMEmulatorSelection(id value) {
+    NSString *directory = LCMContainerFolder(value);
+    return LCMIsAppDirectory(directory) ? directory : @"";
+}
+
+static NSString *LCMVisibleEmulatorSelection(NSString *current, NSArray *choices) {
+    return !current.length || [[choices valueForKey:@"id"] containsObject:current] ? current : @"unavailable";
+}
+
+static BOOL LCMValidEmulatorChange(NSDictionary *request, NSArray *choices, NSString *current) {
+    id selection = request[@"selection"];
+    return [current isEqual:request[@"expectedSelection"]] && [selection isKindOfClass:NSString.class] &&
+        (![selection length] || [[choices valueForKey:@"id"] containsObject:selection]);
+}
+
+static NSData *LCMDefaultEmulatorPreference(NSDictionary *request, NSUserDefaults *shared, NSString *home, NSString *group) {
+    if (!shared) return nil;
+    @synchronized (NSUserDefaults.class) {
+        NSArray *choices = LCMEmulatorChoices(home, group);
+        if (!choices) return nil;
+        NSString *key = @"LCSelected32BitEmulator";
+        NSString *current = LCMVisibleEmulatorSelection(LCMEmulatorSelection([shared objectForKey:key]), choices);
+        if ([request[@"operation"] isEqual:@"saveEmulator"]) {
+            if (!LCMValidEmulatorChange(request, choices, current)) return nil;
+            current = request[@"selection"];
+            [shared setObject:current forKey:key];
+        }
+        return [NSJSONSerialization dataWithJSONObject:@{@"selected": current, @"choices": choices} options:0 error:NULL];
+    }
+}
+
+static NSDictionary *LCMAppEmulatorPreference(NSDictionary *request, NSDictionary *original, int descriptor,
+                                            NSString *home, NSString *group, BOOL save) {
+    NSArray *choices = LCMEmulatorChoices(home, group);
+    if (!choices) return nil;
+    NSString *key = @"selected32BitEmulator";
+    NSString *current = LCMVisibleEmulatorSelection(LCMEmulatorSelection(original[key]), choices);
+    if (save) {
+        if (!LCMValidEmulatorChange(request, choices, current)) return nil;
+        current = request[@"selection"];
+        NSMutableDictionary *updated = [original mutableCopy];
+        updated[key] = current.length ? current : nil;
+        if (!LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) return nil;
+    }
+    return @{@"selected": current, @"choices": choices};
+}
+
 static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
                                            BOOL protectedSession, LCMClassicModeProbe probe) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
@@ -174,9 +253,10 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
     }
     id operation = request[@"operation"];
     BOOL tweakFolder = [operation isEqual:@"readTweakFolder"] || [operation isEqual:@"saveTweakFolder"];
-    BOOL save = [operation isEqual:@"save"] || [operation isEqual:@"saveTweakFolder"];
+    BOOL emulator = [operation isEqual:@"readEmulator"] || [operation isEqual:@"saveEmulator"];
+    BOOL save = [operation isEqual:@"save"] || [operation isEqual:@"saveTweakFolder"] || [operation isEqual:@"saveEmulator"];
     if ((save && !primary && [request[@"scope"] isEqual:@"shared"]) ||
-        (!save && !tweakFolder && ![operation isEqual:@"read"])) {
+        (!save && !tweakFolder && !emulator && ![operation isEqual:@"read"])) {
         return nil;
     }
     @synchronized (NSUserDefaults.class) {
@@ -195,6 +275,10 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
             NSString *currentLanguage = LCMAppLanguage(original[@"LCSelectedLanguage"]) ?: @"";
             if (tweakFolder) {
                 result = LCMAppTweakFolder(request, original, descriptor, home, save);
+            } else if (emulator) {
+                if ([entry[@"is32bit"] boolValue]) {
+                    result = LCMAppEmulatorPreference(request, original, descriptor, home, group, save);
+                }
             } else if (!save) {
                 NSMutableDictionary *values = LCMLaunchPreferences(original, YES, probe != nil);
                 if (LCMIsBoolean(request[@"includeLanguages"]) && [request[@"includeLanguages"] boolValue]) {

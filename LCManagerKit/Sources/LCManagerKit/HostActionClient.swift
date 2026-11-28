@@ -499,6 +499,30 @@ public struct HostActionClient: Sendable {
                   as: [String: Bool].self)
     }
 
+    @MainActor
+    public func emulatorPreference(for app: LCManagedApp? = nil, selection: String? = nil,
+                                   expected: String? = nil) -> HostEmulatorPreference? {
+        guard (selection == nil) == (expected == nil), app?.is32Bit != false else { return nil }
+        var fields: [String: Any] = app.map { launchFields(for: $0, container: nil) } ?? [:]
+        fields["operation"] = selection == nil ? "readEmulator" : "saveEmulator"
+        fields["selection"] = selection
+        fields["expectedSelection"] = expected
+        let selector: String
+        if let app {
+            if app.isHidden || app.isLocked {
+                fields["expectedHidden"] = app.isHidden
+                fields["expectedLocked"] = app.isLocked
+                selector = "lcManagerProtectedLaunchPreferencesV1:"
+            } else {
+                selector = "lcManagerLaunchPreferencesV1:"
+            }
+        } else {
+            selector = "lcManagerWorkspaceV1:"
+        }
+        guard let data = invoke(fields, using: selector) as? Data else { return nil }
+        return HostEmulatorPreference.decode(data)
+    }
+
     public func hiddenAppPlaceholderCount() -> Int? {
         guard let presentation = workspace(["operation": "hiddenAppPresentation"], as: [String: Int].self) else {
             return nil
