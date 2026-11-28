@@ -49,6 +49,15 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Storage Fixture"].exists)
         XCTAssertTrue(files.fileExists(atPath: original.path))
         XCTAssertFalse(files.fileExists(atPath: shared.path))
+
+        toShared.tap()
+        app.alerts.buttons["Move"].tap()
+        XCTAssertTrue(toPrivate.waitForExistence(timeout: 6), app.debugDescription)
+        toggleSetting("app-lock", in: app)
+        XCTAssertTrue(app.switches["app-hide"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Storage Fixture"].exists)
+        toggleSetting("app-hide", in: app)
+        XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 6), app.debugDescription)
     }
 
     @MainActor
