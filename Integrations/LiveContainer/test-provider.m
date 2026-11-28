@@ -7,6 +7,7 @@
 #include "LCManagerProtection.inc"
 #include "LCManagerDataFolders.inc"
 #include "LCManagerKeychain.inc"
+#include "LCManagerStartup.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -26,6 +27,42 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static void TestManagerStartup(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Startup"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSString *directory = @"Local Manager.app";
+    NSString *container = @"manager-data";
+    MakeApp(root, @"Local Manager", @{@"LCPatchRevision": @7, @"LCDataUUID": container});
+    NSURL *manifest = [root URLByAppendingPathComponent:@"Local Manager.app/Info.plist"];
+    NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfURL:manifest];
+    info[@"CFBundleIdentifier"] = @"com.boa-z.LCAppManager";
+    Check([info writeToURL:manifest error:NULL], @"Could not prepare startup app fixture");
+    NSURL *data = [home URLByAppendingPathComponent:@"Documents/Data/Application/manager-data"];
+    Check([NSFileManager.defaultManager createDirectoryAtURL:data withIntermediateDirectories:YES attributes:nil error:NULL],
+          @"Could not prepare startup container fixture");
+    NSDictionary *selection = @{@"directory": directory, @"container": container};
+    NSString *suite = [@"LCM.Startup." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *host = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    Check(!LCMTakeStartupTarget(host, home.path, nil), @"An unset preference selected a launcher");
+    [host setObject:selection forKey:LCMStartupSelectionKey];
+    Check([LCMTakeStartupTarget(host, home.path, nil) isEqual:selection], @"Valid startup target was refused");
+    [host setObject:@{@"issuedAt": NSDate.date} forKey:LCMPendingRequestKey];
+    Check(!LCMTakeStartupTarget(host, home.path, nil) && [host objectForKey:LCMStartupSelectionKey],
+          @"Pending stock review did not bypass the default once");
+    [host removeObjectForKey:LCMPendingRequestKey];
+    [host setBool:YES forKey:LCMStartupPendingKey];
+    Check(!LCMTakeStartupTarget(host, home.path, nil) && ![host objectForKey:LCMStartupSelectionKey] &&
+          ![host boolForKey:LCMStartupPendingKey] && [host stringForKey:@"error"], @"Startup did not recover from an unready attempt");
+    [host removeObjectForKey:@"error"];
+    NSURL *metadata = [root URLByAppendingPathComponent:@"Local Manager.app/LCAppInfo.plist"];
+    Check([@{@"LCPatchRevision": @7, @"LCDataUUID": container, @"isLocked": @YES} writeToURL:metadata error:NULL],
+          @"Could not lock startup fixture");
+    [host setObject:selection forKey:LCMStartupSelectionKey];
+    Check(!LCMTakeStartupTarget(host, home.path, nil) && ![host objectForKey:LCMStartupSelectionKey],
+          @"Protected startup target was not rejected");
+    [host removePersistentDomainForName:suite];
 }
 
 static void TestAppListPresentation(NSURL *home, NSURL *group, NSURL *privateRoot, NSURL *sharedRoot) {
@@ -1657,6 +1694,7 @@ int main(int argc, char *argv[]) {
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);
         TestRedirectedURL(home, group);
+        TestManagerStartup(base);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

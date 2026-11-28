@@ -96,6 +96,9 @@ struct AppsView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .background { closeProtection() }
+            if phase == .active, snapshot?.host.connection == .connected {
+                HostActionClient().markLauncherReady()
+            }
         }
         .onChange(of: isSelected) { selected in
             if selected { openRedirectedURL() } else { closeProtection() }
@@ -926,14 +929,33 @@ struct AppsView: View {
     private func openRedirectedURL() {
         guard isSelected, !launchInProgress, let url = redirectedURL else { return }
         redirectedURL = nil
+        let actions = HostActionClient()
+        if actions.dispatchLauncherURL(url) { return }
+        if actions.canInstallLocalArchive, let archive = incomingArchiveURL(url) {
+            guard !isStagingInstall, installFraction == nil, !localInstallReady, !showsInstallChoices, !needsHostReview else { return }
+            if archive.isFileURL {
+                guard ["ipa", "tipa"].contains(archive.pathExtension.lowercased()) else { return }
+                stageArchive(archive, downloaded: false)
+            } else {
+                sourceInstallURL = archive
+            }
+            return
+        }
         launchInProgress = true
         Task {
-            if let result = await HostActionClient().launchRedirectedGuest(url,
-                                                                          supportsNativeWindows: openNativeGuestWindow != nil) {
+            if let result = await actions.launchRedirectedGuest(url, supportsNativeWindows: openNativeGuestWindow != nil) {
                 acceptLaunch(result)
             }
             openRedirectedURLAfterLaunch()
         }
+    }
+
+    private func incomingArchiveURL(_ url: URL) -> URL? {
+        if url.isFileURL { return url }
+        guard url.scheme?.lowercased() == "livecontainer", url.host?.lowercased() == "install",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let address = items.first(where: { $0.name == "url" })?.value, address.utf8.count <= 8192 else { return nil }
+        return URL(string: address)
     }
 
     @MainActor
@@ -978,6 +1000,9 @@ struct AppsView: View {
         let updated = await repository.refreshAppList()
         if !Task.isCancelled {
             snapshot = updated
+            if updated.host.connection == .connected, scenePhase == .active {
+                HostActionClient().markLauncherReady()
+            }
             if updated.host.connection != .connected {
                 closeProtection()
             } else if let session = protectionSessionID, protectedApps != nil {

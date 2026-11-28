@@ -94,7 +94,15 @@ xcodebuild -project build/LiveContainer-bridge/LiveContainer.xcodeproj \
 bash Integrations/LiveContainer/package.sh build/LiveContainer-bridge.xcarchive build
 ```
 
-The packaging command follows the regular LiveContainer IPA layout and produces an unsigned `LiveContainer-Bridge.ipa` for re-signing. It packages the Host separately from `LCAppManager.ipa`. The provider fixture and Swift consumer tests cover the file filtering and response contract separately. End-to-end invocation from a Guest on an isolated device remains a separate verification step.
+The packaging command follows the regular LiveContainer IPA layout and produces an unsigned `LiveContainer-Bridge.ipa` for re-signing. It packages the Host separately from `LCAppManager.ipa`. The provider fixture and Swift consumer tests cover the file filtering and response contract separately.
+
+To build the local development checkout directly, open its `LiveContainer.xcodeproj`, select the `LiveContainer` scheme and build for an arm64 iOS destination. Keep `Dependencies/OpenSSL.xcframework` and the `litehook` submodule available. `LCBootstrap.m` is compiled by the `LiveContainerShared` target. Its bridge `.inc` files are textual includes in that translation unit and need no separate target membership. Use `CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=` for a command-line compile check.
+
+## Default launcher
+
+After importing LCAppManager into the primary development Host and opening it with a bound local container, enable **Open LCAppManager by Default** in Settings. A normal Host launch selects that private Manager copy and container through native bootstrap. Explicit Guest launches, SideStore, the original UI request, pending native install review and saved Host errors retain priority. The Manager renders its own SwiftUI views and uses the Host bridge for app management.
+
+The Host writes a pending marker before starting the Manager. The Manager clears it once the catalog connects and its scene is active. A subsequent ordinary launch with that marker still set disables the default, restores the original launcher and shows the saved Host error or a recovery message. **Open Original LiveContainer** uses the native `bundle-name=ui` route for one launch. Turning off the toggle clears the default for future launches.
 
 ## Source catalog and installation handoff
 

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var hostInfo: HostInfo?
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
+    @State private var launcher: (enabled: Bool, canEnable: Bool)?
+    @State private var confirmsOriginalLauncher = false
     @State private var showsDiagnostics = false
     @State private var failed = false
     private let actions = HostActionClient()
@@ -16,6 +18,23 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                if let launcher {
+                    Section {
+                        if launcher.canEnable || launcher.enabled {
+                            Toggle("Open LCAppManager by Default", isOn: Binding(
+                                get: { self.launcher?.enabled ?? false },
+                                set: { enabled in
+                                    failed = !actions.setDefaultLauncher(enabled)
+                                    self.launcher = actions.launcherSettings()
+                                }
+                            ))
+                            .accessibilityIdentifier("host-default-launcher")
+                        }
+                        Button("Open Original LiveContainer") { confirmsOriginalLauncher = true }
+                    } footer: {
+                        Text("Open the original interface once, or turn off the default to restore it on future launches.")
+                    }
+                }
                 if hasMultitaskSettings {
                     Section {
                         NavigationLink("Multitask") {
@@ -81,12 +100,17 @@ struct SettingsView: View {
             .alert("Couldn’t Update Setting", isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             }
+            .confirmationDialog("Open Original LiveContainer?", isPresented: $confirmsOriginalLauncher, titleVisibility: .visible) {
+                Button("Open Original LiveContainer") { failed = !actions.openOriginalLauncher() }
+                Button("Cancel", role: .cancel) {}
+            }
             .sheet(isPresented: $showsDiagnostics) {
                 if let hostInfo {
                     HostStatusView(host: hostInfo, switchMode: switchMode)
                 }
             }
             .task {
+                launcher = actions.launcherSettings()
                 hasMultitaskSettings = actions.multitaskSettings() != nil
                 hasDataManagement = actions.canCleanUnusedData
                 hostInfo = await host.hostInfo()

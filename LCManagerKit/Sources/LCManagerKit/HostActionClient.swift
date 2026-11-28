@@ -622,6 +622,35 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
+    public func launcherSettings() -> (enabled: Bool, canEnable: Bool)? {
+        guard let reply = invoke("read" as NSString, using: "lcManagerLauncherV1:") as? [String: Bool],
+              let enabled = reply["enabled"], let canEnable = reply["canEnable"] else { return nil }
+        return (enabled, canEnable)
+    }
+
+    @MainActor
+    public func setDefaultLauncher(_ enabled: Bool) -> Bool {
+        let reply = invoke((enabled ? "enable" : "disable") as NSString, using: "lcManagerLauncherV1:") as? [String: Bool]
+        return reply?["enabled"] == enabled
+    }
+
+    @MainActor
+    public func markLauncherReady() {
+        _ = invoke("ready" as NSString, using: "lcManagerLauncherV1:")
+    }
+
+    @MainActor
+    public func openOriginalLauncher() -> Bool {
+        let reply = invoke("openStock" as NSString, using: "lcManagerLauncherV1:") as? [String: Bool]
+        return reply?["accepted"] == true
+    }
+
+    @MainActor
+    public func dispatchLauncherURL(_ url: URL) -> Bool {
+        (invoke(url as NSURL, using: "lcManagerDispatchLauncherURLV1:") as? NSNumber)?.boolValue == true
+    }
+
+    @MainActor
     public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool) async -> GuestLaunchResult? {
         let fields = ["url": url.absoluteString]
         guard var resolved = invoke(fields, using: "lcManagerResolveRedirectedURLV1:") as? [String: Any] else { return nil }

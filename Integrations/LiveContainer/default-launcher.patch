@@ -1,0 +1,141 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index b7ba1ed..76ed189 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -28,6 +28,7 @@
+ #include "LCManagerProtection.inc"
+ #include "LCManagerDataFolders.inc"
+ #include "LCManagerKeychain.inc"
++#include "LCManagerStartup.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+@@ -397,6 +398,47 @@ +(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+     return nil;
+ }
+ 
+++(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
++    if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
++        ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![operation isKindOfClass:NSString.class]) return nil;
++    if ([operation isEqual:@"handlesURL"]) return @{};
++    if ([operation isEqual:@"openStock"] && !lcmActiveInstallID) {
++        NSURLComponents *route = [NSURLComponents new];
++        route.scheme = lcAppUrlScheme;
++        route.host = @"livecontainer-launch";
++        route.queryItems = @[[NSURLQueryItem queryItemWithName:@"bundle-name" value:@"ui"]];
++        [lcUserDefaults removeObjectForKey:@"LCOpenSideStore"];
++        return @{@"accepted": @([LCSharedUtils launchToGuestAppWithURL:route.URL])};
++    }
++    NSString *directory = NSBundle.mainBundle.bundleURL.lastPathComponent;
++    NSDictionary *current = directory && lcmCurrentContainer
++        ? @{@"directory": directory, @"container": lcmCurrentContainer} : nil;
++    NSDictionary *selection = [lcUserDefaults dictionaryForKey:LCMStartupSelectionKey];
++    if ([operation isEqual:@"ready"]) {
++        if (!isSharedBundle && [selection isEqual:current] && [lcUserDefaults boolForKey:LCMStartupPendingKey]) {
++            [lcUserDefaults removeObjectForKey:LCMStartupPendingKey];
++            [lcUserDefaults synchronize];
++        }
++        return @{};
++    }
++    if ([operation isEqual:@"disable"]) {
++        LCMClearStartup(lcUserDefaults);
++        return @{@"enabled": @NO};
++    }
++    NSDictionary *candidate = isSharedBundle ? nil : LCMStartupTarget(current, lcmHostHome, lcAppGroupPath);
++    if ([operation isEqual:@"enable"] && candidate) {
++        [lcUserDefaults setObject:candidate forKey:LCMStartupSelectionKey];
++        [lcUserDefaults removeObjectForKey:LCMStartupPendingKey];
++        return @{@"enabled": @YES};
++    }
++    if ([operation isEqual:@"read"]) {
++        return @{@"enabled": @(selection != nil), @"canEnable": @(candidate != nil)};
++    }
++    return nil;
++}
++
+ +(NSDictionary *)lcManagerResolveRedirectedURLV1:(NSData *)data {
+     if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
+         ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+@@ -1515,7 +1557,8 @@ int LiveContainerMain(int argc, char *argv[]) {
+     // in case some weird apps remove the tmp folder
+     [NSFileManager.defaultManager createDirectoryAtPath:@(getenv("TMPDIR")) withIntermediateDirectories:YES attributes:nil error:nil];
+     
+-    if([selectedApp isEqualToString:@"ui"]) {
++    BOOL explicitlyRequestedLauncher = [selectedApp isEqualToString:@"ui"];
++    if(explicitlyRequestedLauncher) {
+         selectedApp = nil;
+         [lcUserDefaults removeObjectForKey:@"selected"];
+         [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+@@ -1534,6 +1577,17 @@ int LiveContainerMain(int argc, char *argv[]) {
+             [lcUserDefaults setBool:NO forKey:@"LCOpenSideStore"];
+         }
+     }
++
++    if (!selectedApp && !explicitlyRequestedLauncher && !isSideStore && !isLiveProcess &&
++        [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) {
++        NSDictionary *target = LCMTakeStartupTarget(lcUserDefaults, lcmHostHome, lcAppGroupPath);
++        if (target && ![LCSharedUtils getContainerUsingLCSchemeWithFolderName:target[@"container"]]) {
++            selectedApp = target[@"directory"];
++            selectedContainer = target[@"container"];
++            [lcUserDefaults setBool:YES forKey:LCMStartupPendingKey];
++            [lcUserDefaults synchronize];
++        }
++    }
+     
+     if(selectedApp && !isSideStore && !selectedContainer) {
+         selectedContainer = [LCSharedUtils findDefaultContainerWithBundleId:selectedApp];
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+index a93881a..a22dacd 100644
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -406,6 +406,17 @@ typedef NS_ENUM(NSInteger, LCControlAppURLHandling) {
+     return [[NSString alloc] initWithData:decodedData encoding:NSUTF8StringEncoding];
+ }
+ 
++@interface NSUserDefaults (LCManagerLauncher)
+++ (NSDictionary *)lcManagerLauncherV1:(NSString *)operation;
++@end
++
++static BOOL LCManagerHandlesLauncherURL(NSURL *url) {
++    return [url.scheme.lowercaseString isEqual:@"livecontainer"] &&
++        [@[@"livecontainer-launch", @"open-web-page", @"install"] containsObject:url.host.lowercaseString ?: @""] &&
++        [NSUserDefaults respondsToSelector:@selector(lcManagerLauncherV1:)] &&
++        [NSUserDefaults lcManagerLauncherV1:@"handlesURL"] != nil;
++}
++
+ static void resolveLaunchExtensionFileBookmark(void) {
+     NSData* bookmarkData = [NSUserDefaults.lcSharedDefaults dataForKey:@"LCLaunchExtensionFileBookmark"];
+     if(!bookmarkData) {
+@@ -524,6 +535,7 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
+     }
+ 
+     if([urlHost isEqualToString:@"install"]) {
++        if (LCManagerHandlesLauncherURL(url)) return LCControlAppURLHandlingPassThrough;
+         LCShowAlert(@"lc.guestTweak.restartToInstall".loc);
+         return LCControlAppURLHandlingStop;
+     }
+@@ -536,6 +548,13 @@ + (NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request;
+ @end
+ 
+ @implementation NSUserDefaults (LCManagerGuestSwitch)
+++ (NSNumber *)lcManagerDispatchLauncherURLV1:(NSURL *)url {
++    if (!NSThread.isMainThread || ![url isKindOfClass:NSURL.class] || !LCManagerHandlesLauncherURL(url) ||
++        [url.host.lowercaseString isEqual:@"install"] || url.absoluteString.length > 16384) return @NO;
++    NSString *replacement = nil;
++    return @(LCHandleControlAppURL(url, &replacement) == LCControlAppURLHandlingStop);
++}
++
+ + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request {
+     if (!NSThread.isMainThread || ![self respondsToSelector:@selector(lcManagerGuestSwitchURLV1:)]) {
+         return @NO;
+@@ -582,6 +601,8 @@ - (void)hook__connectUISceneFromFBSScene:(id)scene transitionContext:(UIApplicat
+                 // Convert the base64 encoded url into String
+                 NSData *decodedData = [[NSData alloc] initWithBase64EncodedString:realUrlEncoded options:0];
+                 decodedUrlStr = [[NSString alloc] initWithData:decodedData encoding:NSUTF8StringEncoding];
++            } else if (LCManagerHandlesLauncherURL([NSURL URLWithString:urlStr])) {
++                decodedUrlStr = urlStr;
+             } else if([urlStr hasPrefix:NSUserDefaults.lcAppUrlScheme]) {
+                 context.payload = nil;
+                 context.actions = nil;
