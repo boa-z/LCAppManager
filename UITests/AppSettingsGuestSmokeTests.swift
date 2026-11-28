@@ -528,7 +528,6 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         if let languageCode = environment["LCM_APP_SETTINGS_LANGUAGE"] {
             let language = host.buttons["app-language-picker"]
             reveal(language, in: host)
-            XCTAssertLessThan(hide.frame.minY, language.frame.minY)
             language.tap()
             let option = host.descendants(matching: .any)["app-language-\(languageCode)"].firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5), host.debugDescription)

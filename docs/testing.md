@@ -114,7 +114,7 @@ On a disposable Simulator with Strict Hiding off, run `AppSettingsGuestSmokeTest
 
 Run `testAppSettingsUseSimplifiedChineseLabels` with those three variables and `TEST_RUNNER_LCM_APP_SETTINGS_ZH_HANS=1` to check the Simplified Chinese context menu, Bundle Folder, unused-container picker, and Lock App labels from inside the Host. Use an unlocked fixture to verify that Hide App is initially absent. The English Lock and Hide test also unbinds its new container and rebinds it from the picker before removing it.
 
-With a fixture that starts in Auto and contains a real `fr.lproj` directory, set `TEST_RUNNER_LCM_APP_SETTINGS_LANGUAGE=fr` for the English Lock and Hide test. It checks that Language follows the protection controls and that picking French and restoring Auto both update the App Settings row while the app stays locked.
+With a fixture that starts in Auto and contains a real `fr.lproj` directory, set `TEST_RUNNER_LCM_APP_SETTINGS_LANGUAGE=fr` for the English Lock and Hide test. Picking French and restoring Auto must update the App Settings row while the app stays locked.
 
 The bridge fixture `HostBridgeSmokeTests/testProtectionManagementRestoresPublicCatalog` checks the authorized hidden card’s direct Run button and long-press **Settings** entry. It exercises edits in App Settings, then unhides and unlocks the copy through those switches.
 
