@@ -1,0 +1,36 @@
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index f62873d..37fe881 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -283,10 +283,14 @@ extension LCUtils {
+         var route = URLComponents()
+         route.scheme = destination
+         route.host = "livecontainer-launch"
+-        route.queryItems = [
++        var items = [
+             URLQueryItem(name: "bundle-name", value: directory),
+             URLQueryItem(name: "container-folder-name", value: container)
+         ]
++        if let openURL {
++            items.append(URLQueryItem(name: "open-url", value: Data(openURL.utf8).base64EncodedString()))
++        }
++        route.queryItems = items
+         guard let url = route.url else { return false }
+         let stagedAt = Date()
+         if let previous = settings.object(forKey: "LCLaunchExtensionLaunchDate") as? Date,
+diff --git a/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift b/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
+index 82bcebd..56c80f6 100644
+--- a/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
++++ b/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift
+@@ -1105,8 +1105,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
+                     }
+                 }
+                 if let bundleId, bundleId != "ui"{
+-                    if urlStr == nil, let containerName {
+-                        urlStr = LCUtils.takeSharedGuestHandoffURL(directory: bundleId, container: containerName)
++                    if let containerName {
++                        let stagedURL = LCUtils.takeSharedGuestHandoffURL(directory: bundleId, container: containerName)
++                        urlStr = urlStr ?? stagedURL
+                     }
+                     Task { await launchAppWithBundleId(bundleId: bundleId, container: containerName, urlStr: urlStr, forceJIT: forceJIT) }
+                 }

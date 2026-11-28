@@ -2,6 +2,37 @@ import XCTest
 
 final class OpenLinkGuestSmokeTests: XCTestCase {
     @MainActor
+    func testClassicSharedLinksReachTheSameSecondaryGuest() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_OPEN_LINK_SHARED_SECONDARY"] != nil)
+        let host = try openManager(environment)
+        let secondary = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_OPEN_LINK_SHARED_SECONDARY"]))
+        let activeName = try XCTUnwrap(environment["LCM_OPEN_LINK_SHARED_ACTIVE"])
+        let firstLink = try XCTUnwrap(environment["LCM_OPEN_LINK_GUEST_URL"])
+        let nextLink = try XCTUnwrap(environment["LCM_OPEN_LINK_SHARED_NEXT_URL"])
+        let runActive = host.buttons["Run \(activeName)"]
+        let minimize = host.images["Rectangle Stack With A Minus Badge"].firstMatch
+        XCTAssertTrue(runActive.waitForExistence(timeout: 10), host.debugDescription)
+        runActive.tap()
+        XCTAssertTrue(minimize.waitForExistence(timeout: 10), host.debugDescription)
+        minimize.tap()
+
+        submit(firstLink, in: host)
+        XCTAssertTrue(secondary.wait(for: .runningForeground, timeout: 12), host.debugDescription)
+        expectReceipt(firstLink, in: secondary)
+        let process = secondary.staticTexts["received-fixture-process"]
+        XCTAssertTrue(process.exists)
+        let originalProcess = process.label
+
+        host.activate()
+        submit(nextLink, in: host)
+        XCTAssertTrue(secondary.wait(for: .runningForeground, timeout: 12), host.debugDescription)
+        expectReceipt(nextLink, in: secondary)
+        XCTAssertEqual(process.label, originalProcess)
+        XCTAssertEqual(secondary.staticTexts["received-fixture-count"].label, "2")
+    }
+
+    @MainActor
     func testManuallyOpensGuestLink() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_OPEN_LINK_GUEST_URL"] != nil)
