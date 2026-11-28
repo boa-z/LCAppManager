@@ -517,6 +517,10 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let lock = host.switches["app-lock"]
         reveal(lock, in: host)
         bringSwitchAboveTabBar(lock, in: host)
+        XCTAssertTrue(lock.isEnabled)
+        if jit.isHittable {
+            XCTAssertLessThan(jit.frame.minY, lock.frame.minY)
+        }
         XCTAssertEqual(lock.value as? String, "0")
         tapSwitch(lock)
         let hide = host.switches["app-hide"]
@@ -647,8 +651,11 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
             host.descendants(matching: .any)["app-multitask"].firstMatch,
             host.buttons["app-language-picker"],
             host.switches["Fix File Picker"],
+            host.switches["Fix Local Notifications"],
+            host.switches["Use LiveContainer's Bundle ID"],
             host.descendants(matching: .any)["app-orientation-lock"].firstMatch,
             host.switches["Hide LiveContainer from dyld API"],
+            host.switches["Don’t Inject TweakLoader"],
             host.switches["Spoof SDK Version"],
             host.switches["(Legacy) Fix File Picker"],
             host.buttons["Force Sign"],

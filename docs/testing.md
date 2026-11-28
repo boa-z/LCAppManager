@@ -128,7 +128,7 @@ Run `testAppSettingsUseSimplifiedChineseLabels` with those three variables and `
 
 With a fixture that starts in Auto and contains a real `fr.lproj` directory, set `TEST_RUNNER_LCM_APP_SETTINGS_LANGUAGE=fr` for the English Lock and Hide test. Picking French and restoring Auto must update the App Settings row while the app stays locked.
 
-On an iPhone Simulator with the matching bridge and a fixture with a valid executable, set `TEST_RUNNER_LCM_APP_SETTINGS_CHECK_SECTIONS=1` to verify the order from Lock and Hide through Multitask, Language, Fixes, Orientation Lock, runtime options, Force Sign, and Statistics. The Simulator Host does not provide the Compatibility Mode probe. Check that row separately on iPhone.
+On an iPhone Simulator with the matching bridge and a fixture with a valid executable, set `TEST_RUNNER_LCM_APP_SETTINGS_CHECK_SECTIONS=1` to verify the order from Lock and Hide through Multitask, Language, Fixes, Orientation Lock, runtime options, Force Sign, and Statistics. The Fixes check includes **Use LiveContainer's Bundle ID**. This option and **Spoof SDK Version** use a separate Bridge response from the launch preferences. **Lock App** stays visible as a read-only switch when protection changes are unavailable. **Hide App** appears only for a locked app. Check Compatibility Mode separately on iPhone because the Simulator Host omits its runtime probe.
 
 The bridge fixture `HostBridgeSmokeTests/testProtectionManagementRestoresPublicCatalog` checks the authorized hidden card’s direct Run button and long-press **Settings** entry. It exercises edits in App Settings, then unhides and unlocks the copy through those switches.
 

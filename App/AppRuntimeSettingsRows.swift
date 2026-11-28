@@ -56,25 +56,29 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     languageSection(language)
                         .disabled(!canEdit)
                 }
-                if preferences.fixes != nil {
-                    Section {
+            }
+            if preferences?.fixes != nil || compatibility[.useHostBundleID] != nil {
+                Section {
+                    if let preferences, preferences.fixes != nil {
                         Toggle("Fix File Picker", isOn: fix(\.fixFilePickerNew, in: preferences))
                         Toggle("Fix Local Notifications", isOn: fix(\.fixLocalNotification, in: preferences))
                         if #available(iOS 26, *) {
                             Toggle("Fix Background Processing Tasks", isOn: fix(\.fixBackgroundTaskIdentifiers, in: preferences))
                         }
-                        if let enabled = compatibility[.useHostBundleID] {
-                            Toggle("Use LiveContainer's Bundle ID", isOn: compatibilitySetting(.useHostBundleID, enabled: enabled))
-                        }
-                    } header: {
-                        Text("Fixes")
-                    } footer: {
-                        if compatibility[.useHostBundleID] != nil {
-                            Text("Fixes these issues by using LiveContainer’s bundle identifier when overwriting main bundle.")
-                        }
                     }
-                    .disabled(!canEdit)
+                    if let enabled = compatibility[.useHostBundleID] {
+                        Toggle("Use LiveContainer's Bundle ID", isOn: compatibilitySetting(.useHostBundleID, enabled: enabled))
+                    }
+                } header: {
+                    Text("Fixes")
+                } footer: {
+                    if compatibility[.useHostBundleID] != nil {
+                        Text("Fixes these issues by using LiveContainer’s bundle identifier when overwriting main bundle.")
+                    }
                 }
+                .disabled(!canEdit)
+            }
+            if let preferences {
                 if UIDevice.current.userInterfaceIdiom == .phone {
                     Section {
                         Picker("Orientation Lock", selection: setting(\.orientation, in: preferences)) {
@@ -107,22 +111,22 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                     .disabled(!canEdit)
                 }
-                if let enabled = compatibility[.spoofSDKVersion] {
-                    Section {
-                        Toggle("Spoof SDK Version", isOn: compatibilitySetting(.spoofSDKVersion, enabled: enabled))
-                    } footer: {
-                        Text("Spoofing SDK version forces system libraries to operate in the SDK version the app is built with.")
-                    }
-                    .disabled(!canEdit)
+            }
+            if let enabled = compatibility[.spoofSDKVersion] {
+                Section {
+                    Toggle("Spoof SDK Version", isOn: compatibilitySetting(.spoofSDKVersion, enabled: enabled))
+                } footer: {
+                    Text("Spoofing SDK version forces system libraries to operate in the SDK version the app is built with.")
                 }
-                if preferences.fixes != nil {
-                    Section {
-                        Toggle("(Legacy) Fix File Picker", isOn: fix(\.doSymlinkInbox, in: preferences))
-                    } footer: {
-                        Text("Fixes the issue of File Picker not responding when hitting 'open' by forcing this app to copy selected files to its inbox. You may view imported files in the 'Inbox' folder in app's data folder.")
-                    }
-                    .disabled(!canEdit)
+                .disabled(!canEdit)
+            }
+            if let preferences, preferences.fixes != nil {
+                Section {
+                    Toggle("(Legacy) Fix File Picker", isOn: fix(\.doSymlinkInbox, in: preferences))
+                } footer: {
+                    Text("Fixes the issue of File Picker not responding when hitting 'open' by forcing this app to copy selected files to its inbox. You may view imported files in the 'Inbox' folder in app's data folder.")
                 }
+                .disabled(!canEdit)
             }
         }
         .task(id: app) { load() }

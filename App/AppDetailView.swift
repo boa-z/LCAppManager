@@ -224,29 +224,27 @@ struct AppDetailView: View {
         }
     }
 
-    @ViewBuilder
     private var protectionSection: some View {
-        if canProtect {
-            Section {
-                Toggle("Lock App", isOn: Binding(get: { app.isLocked }, set: { locked in
-                    updateProtection(locked ? .lock : .unlock, app)
+        Section {
+            Toggle("Lock App", isOn: Binding(get: { app.isLocked }, set: { locked in
+                updateProtection(locked ? .lock : .unlock, app)
+            }))
+            .accessibilityIdentifier("app-lock")
+            if app.isLocked {
+                Toggle("Hide App", isOn: Binding(get: { app.isHidden }, set: { hidden in
+                    updateProtection(hidden ? .hide : .unhide, app)
                 }))
-                .accessibilityIdentifier("app-lock")
-                if app.isLocked {
-                    Toggle("Hide App", isOn: Binding(get: { app.isHidden }, set: { hidden in
-                        updateProtection(hidden ? .hide : .unhide, app)
-                    }))
-                    .accessibilityIdentifier("app-hide")
-                    .transition(.opacity.combined(with: .slide))
-                }
-            } footer: {
-                if app.isLocked {
-                    Text("To completely hide apps, enable Strict Hiding mode in settings.")
-                        .transition(.opacity.combined(with: .slide))
-                }
+                .accessibilityIdentifier("app-hide")
+                .transition(.opacity.combined(with: .slide))
             }
-            .animation(.default, value: app.isLocked)
+        } footer: {
+            if app.isLocked {
+                Text("To completely hide apps, enable Strict Hiding mode in settings.")
+                    .transition(.opacity.combined(with: .slide))
+            }
         }
+        .disabled(!canProtect)
+        .animation(.default, value: app.isLocked)
     }
 
     private var statisticsSection: some View {
