@@ -1,0 +1,97 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 07aac8e..7a311cb 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -24,4 +24,5 @@
+ #include "LCManagerHomeScreen.inc"
+ #include "LCManagerLaunchPreferences.inc"
++#include "LCManagerAppCompatibility.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
+@@ -66,4 +67,8 @@ + (NSDictionary *)webClipConfigForLaunchURL:(NSString *)url icon:(NSData *)icon
+ @end
+
++@protocol LCMAppCompatibilitySource <NSObject>
+++ (uint32_t)spoofSDKVersionForExecutable:(NSURL *)executable is32Bit:(BOOL)is32Bit;
++@end
++
+ @protocol LCMIPAInstallSession
+ + (BOOL)startWithArchive:(NSURL *)archive applications:(NSURL *)applications sharedApplications:(NSURL *)shared
+@@ -423,4 +428,25 @@ +(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+ }
+
+++(NSDictionary *)lcManagerAppCompatibilityV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![data isKindOfClass:NSData.class] || data.length > 8192) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    BOOL protectedApp = LCMIsBoolean(request[@"expectedLocked"]) && [request[@"expectedLocked"] boolValue];
++    if (protectedApp && (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground ||
++        (!LCMHasProtectionSession() && !LCMMatchesNewlyLockedSettings(request)))) return nil;
++    Class<LCMAppCompatibilitySource> model = (Class<LCMAppCompatibilitySource>)LCMHostAppInfoClass();
++    LCMSDKVersionProbe probe = nil;
++    if ([model respondsToSelector:@selector(spoofSDKVersionForExecutable:is32Bit:)]) {
++        probe = ^NSNumber *(NSURL *executable, BOOL is32Bit) {
++            return @([model spoofSDKVersionForExecutable:executable is32Bit:is32Bit]);
++        };
++    }
++    @synchronized (lcUserDefaults) {
++        return lcmActiveInstallID ? nil : LCMAppCompatibilityRequest(request, lcmHostHome, lcAppGroupPath,
++            [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"], protectedApp, lcMainBundle.bundleIdentifier, probe);
++    }
++}
++
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.h b/LiveContainerSwiftUI/Models/LCAppInfo.h
+index 28e4dec..465409e 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.h
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.h
+@@ -46,4 +46,5 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
+ @property bool dontSign;
+ @property bool spoofSDKVersion;
+++ (uint32_t)spoofSDKVersionForExecutable:(NSURL *)executable is32Bit:(BOOL)is32Bit;
+ @property (nonatomic, strong) NSString* jitLaunchScriptJs;
+ @property (nonatomic, strong) NSString* selected32BitEmulator;
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.m b/LiveContainerSwiftUI/Models/LCAppInfo.m
+index c224f56..2427e0f 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.m
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.m
+@@ -839,24 +839,23 @@ - (bool)spoofSDKVersion {
+
+ - (void)setSpoofSDKVersion:(bool)doSpoof {
+-    if(!doSpoof) {
+-        _info[@"spoofSDKVersion"] = 0;
+-    } else {
++    uint32_t sdkVersion = 0;
++    if (doSpoof) {
+         NSString *execPath = [NSString stringWithFormat:@"%@/%@", _bundlePath, _infoPlist[@"CFBundleExecutable"]];
+-        __block uint32_t sdkVersion = 0;
+-        LCParseMachO(execPath.UTF8String, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
+-            sdkVersion = dyld_get_sdk_version((const struct mach_header *)header);
+-        });
+-        // Hardcode spoofed SDK to iOS 11 if lower, as lower causes `Error in compatibility flow` crashes
+-        // for 32-bit apps, eg LiveExec32 has special hooks to fix issues, might cherry pick here later if needed
+-        uint32_t minSDK = self.is32bit ? 0x20000 : 0xb0000;
+-        if ((self.is32bit || sdkVersion) && sdkVersion < minSDK) {
+-            sdkVersion = minSDK;
+-        }
++        sdkVersion = [LCAppInfo spoofSDKVersionForExecutable:[NSURL fileURLWithPath:execPath] is32Bit:self.is32bit];
+         NSLog(@"[LC] sdkversion = %8x", sdkVersion);
+-        _info[@"spoofSDKVersion"] = [NSNumber numberWithUnsignedInt:sdkVersion];
+     }
++    _info[@"spoofSDKVersion"] = @(sdkVersion);
+     [self save];
+ }
+
+++ (uint32_t)spoofSDKVersionForExecutable:(NSURL *)executable is32Bit:(BOOL)is32Bit {
++    __block uint32_t sdkVersion = 0;
++    LCParseMachO(executable.fileSystemRepresentation, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
++        sdkVersion = dyld_get_sdk_version((const struct mach_header *)header);
++    });
++    uint32_t minimumSDK = is32Bit ? 0x20000 : 0xb0000;
++    return (is32Bit || sdkVersion) && sdkVersion < minimumSDK ? minimumSDK : sdkVersion;
++}
++
+ - (NSDate*)lastLaunched {
+     return _info[@"lastLaunched"];

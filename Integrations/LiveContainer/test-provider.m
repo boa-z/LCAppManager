@@ -1,6 +1,7 @@
 #include "LCManagerHostBridge.inc"
 #include "LCManagerHomeScreen.inc"
 #include "LCManagerLaunchPreferences.inc"
+#include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
 #include "LCManagerDataMigration.inc"
@@ -28,6 +29,62 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static void TestAppCompatibility(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Compatibility/Home"];
+    NSURL *group = [base URLByAppendingPathComponent:@"Compatibility/Group"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *bundle = [root URLByAppendingPathComponent:@"Compatibility.app"];
+    NSURL *manifest = [bundle URLByAppendingPathComponent:@"Info.plist"];
+    NSURL *settings = [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"];
+    MakeApp(root, @"Compatibility", @{@"LCPatchRevision": @7, @"remark": @"Keep"});
+    NSMutableDictionary *info = [[NSDictionary dictionaryWithContentsOfURL:manifest] mutableCopy];
+    info[@"CFBundleExecutable"] = @"Executable";
+    Check([info writeToURL:manifest error:NULL], @"Could not prepare compatibility manifest");
+    NSURL *binary = [bundle URLByAppendingPathComponent:@"Executable"];
+    Check([[NSData data] writeToURL:binary atomically:YES], @"Could not prepare compatibility executable");
+    LCMSDKVersionProbe probe = ^NSNumber *(NSURL *url, BOOL is32Bit) {
+        Check([url.lastPathComponent isEqual:@"Executable"] && !is32Bit, @"Incorrect SDK target");
+        return @0x1a0000;
+    };
+    NSMutableDictionary *request = [@{@"operation": @"read", @"scope": @"private", @"directory": @"Compatibility.app",
+                                      @"bundleIdentifier": @"test.reader"} mutableCopy];
+    NSDictionary *(^send)(BOOL) = ^NSDictionary *(BOOL protectedSession) {
+        return LCMAppCompatibilityRequest(request, home.path, group.path, YES,
+                                          protectedSession, @"test.host", probe);
+    };
+    Check([send(NO) isEqual:@{@"useHostBundleID": @NO, @"spoofSDKVersion": @NO}], @"Incorrect compatibility defaults");
+    request[@"operation"] = @"save";
+    request[@"key"] = @"useHostBundleID";
+    request[@"expected"] = @NO;
+    request[@"value"] = @YES;
+    Check([send(NO)[@"useHostBundleID"] isEqual:@YES] && !send(NO), @"Bundle ID edit failed or accepted a stale snapshot");
+    Check([[NSDictionary dictionaryWithContentsOfURL:manifest][@"CFBundleIdentifier"] isEqual:@"test.host"] &&
+          [[NSDictionary dictionaryWithContentsOfURL:settings][@"LCOrignalBundleIdentifier"] isEqual:@"test.reader"],
+          @"Bundle ID edit did not preserve original identity");
+    request[@"expected"] = @YES;
+    request[@"value"] = @NO;
+    Check([send(NO)[@"useHostBundleID"] isEqual:@NO] && [info isEqual:[NSDictionary dictionaryWithContentsOfURL:manifest]] &&
+          ![NSDictionary dictionaryWithContentsOfURL:settings][@"LCOrignalBundleIdentifier"], @"Bundle ID did not restore");
+
+    request[@"key"] = @"spoofSDKVersion";
+    request[@"expected"] = @NO;
+    request[@"value"] = @YES;
+    Check([send(NO)[@"spoofSDKVersion"] isEqual:@YES] &&
+          [[NSDictionary dictionaryWithContentsOfURL:settings][@"spoofSDKVersion"] isEqual:@0x1a0000],
+          @"SDK version was not saved as its native value");
+    NSMutableDictionary *protected = [[NSDictionary dictionaryWithContentsOfURL:settings] mutableCopy];
+    protected[@"isLocked"] = @YES;
+    Check([protected writeToURL:settings error:NULL], @"Could not lock compatibility fixture");
+    request[@"expected"] = @YES;
+    request[@"value"] = @NO;
+    request[@"expectedLocked"] = @YES;
+    request[@"expectedHidden"] = @NO;
+    Check(!send(NO) && [send(YES)[@"spoofSDKVersion"] isEqual:@NO], @"SDK setting violated lock authorization");
+    NSDictionary *final = [NSDictionary dictionaryWithContentsOfURL:settings];
+    Check([final[@"spoofSDKVersion"] isEqual:@0] && [final[@"remark"] isEqual:@"Keep"],
+          @"SDK reset changed unrelated metadata");
 }
 
 static void TestAppStorageMove(NSURL *base) {
@@ -1857,6 +1914,7 @@ int main(int argc, char *argv[]) {
         TestDanglingFolderMigration(base);
         TestAppGroupTransfer(base);
         TestAppStorageMove(base);
+        TestAppCompatibility(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

@@ -461,6 +461,41 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
+    public enum AppCompatibilitySetting: String, Sendable {
+        case useHostBundleID, spoofSDKVersion
+    }
+
+    @MainActor
+    public func appCompatibility(for app: LCManagedApp) -> [AppCompatibilitySetting: Bool] {
+        compatibilitySettings(for: app, fields: ["operation": "read"]) ?? [:]
+    }
+
+    @MainActor
+    public func saveAppCompatibility(_ setting: AppCompatibilitySetting, enabled: Bool,
+                                     expected: Bool, for app: LCManagedApp) -> [AppCompatibilitySetting: Bool]? {
+        compatibilitySettings(for: app, fields: [
+            "operation": "save", "key": setting.rawValue, "value": enabled, "expected": expected
+        ])
+    }
+
+    private func compatibilitySettings(for app: LCManagedApp,
+                                       fields: [String: Any]) -> [AppCompatibilitySetting: Bool]? {
+        var request: [String: Any] = launchFields(for: app, container: nil)
+        request.merge(fields) { _, new in new }
+        if app.isLocked || app.isHidden {
+            request["expectedLocked"] = app.isLocked
+            request["expectedHidden"] = app.isHidden
+        }
+        guard let reply = invoke(request, using: "lcManagerAppCompatibilityV1:") as? [String: Bool] else {
+            return nil
+        }
+        var settings: [AppCompatibilitySetting: Bool] = [:]
+        for (key, enabled) in reply {
+            if let setting = AppCompatibilitySetting(rawValue: key) { settings[setting] = enabled }
+        }
+        return settings
+    }
+
     public func launchPreferences(for app: LCManagedApp, includeLanguages: Bool = true) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"

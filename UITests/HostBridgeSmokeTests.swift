@@ -2,6 +2,53 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testAppCompatibilitySettingsPersistAndRestore() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"]))
+            .appendingPathComponent("CompatibilityUI-\(UUID().uuidString)")
+        let bundle = fixture.appendingPathComponent("Home/Documents/Applications/Compatibility Fixture.app")
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let manifest = bundle.appendingPathComponent("Info.plist")
+        let metadata = bundle.appendingPathComponent("LCAppInfo.plist")
+        let info = ["CFBundleName": "Compatibility Fixture", "CFBundleIdentifier": "test.compatibility",
+                    "CFBundleVersion": "2", "CFBundleExecutable": "Fixture"]
+        for (url, values) in [(manifest, info as [String: Any]), (metadata, ["LCPatchRevision": 7])] {
+            try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0).write(to: url)
+        }
+        try Data().write(to: bundle.appendingPathComponent("Fixture"))
+        let plist: (URL) throws -> [String: Any] = { url in
+            try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any])
+        }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture.path
+        app.launchEnvironment["LCM_COMPATIBILITY_FIXTURE"] = fixture.path
+        app.launch()
+        let card = app.staticTexts["Compatibility Fixture"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+
+        let useHostID = "Use LiveContainer's Bundle ID"
+        let sdk = "Spoof SDK Version"
+        toggleSetting(useHostID, in: app)
+        XCTAssertEqual(try plist(manifest)["CFBundleIdentifier"] as? String, "test.host")
+        toggleSetting(sdk, in: app)
+        XCTAssertEqual(try plist(metadata)["spoofSDKVersion"] as? Int, 0x1a0000)
+
+        app.navigationBars.buttons["My Apps"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), app.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        toggleSetting(sdk, in: app)
+        XCTAssertEqual(try plist(metadata)["spoofSDKVersion"] as? Int, 0)
+        toggleSetting(useHostID, in: app)
+        XCTAssertEqual(try plist(manifest)["CFBundleIdentifier"] as? String, "test.compatibility")
+        XCTAssertNil(try plist(metadata)["LCOrignalBundleIdentifier"])
+    }
+
+    @MainActor
     func testStorageConversionStaysInAppSettings() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

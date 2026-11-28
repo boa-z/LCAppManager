@@ -2,6 +2,32 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testCompatibilitySettingsUseNativeHost() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_APP_SETTINGS_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
+        host.activate()
+        let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let settings = host.navigationBars[fixture]
+        XCTAssertTrue(settings.waitForExistence(timeout: 6), host.debugDescription)
+
+        for name in ["Use LiveContainer's Bundle ID", "Spoof SDK Version"] {
+            let setting = host.switches[name]
+            reveal(setting, in: host)
+            let initial = try XCTUnwrap(setting.value as? String)
+            let expected = initial == "0" ? "1" : "0"
+            tapSwitch(setting)
+            XCTAssertEqual(setting.value as? String, expected)
+            tapSwitch(setting)
+            XCTAssertEqual(setting.value as? String, initial)
+            XCTAssertTrue(settings.exists)
+        }
+    }
+
+    @MainActor
     func testLockAndHideLiveInAppSettings() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_APP_SETTINGS_HOST"] != nil)
@@ -53,6 +79,11 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
     @MainActor
     private func tapSwitch(_ element: XCUIElement) {
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let control = element.switches.firstMatch
+        if control.isHittable {
+            control.tap()
+        } else {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5)).tap()
+        }
     }
 }

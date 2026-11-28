@@ -1,5 +1,6 @@
 #include "LCManagerHostBridge.inc"
 #include "LCManagerLaunchPreferences.inc"
+#include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
 #include "LCManagerDataMigration.inc"
@@ -304,6 +305,26 @@ static BOOL fixtureProtectionSession;
     NSString *root = [NSString stringWithUTF8String:path];
     return LCMLaunchPreferencesRequest(request, [root stringByAppendingPathComponent:@"Home"],
                                        [root stringByAppendingPathComponent:@"Group"], YES, YES, nil);
+}
+
++ (NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
+    const char *fixture = getenv("LCM_COMPATIBILITY_FIXTURE");
+    if (!fixture) return nil;
+    NSString *root = [NSString stringWithUTF8String:fixture];
+    return LCMLaunchPreferencesRequest(request, [root stringByAppendingPathComponent:@"Home"],
+                                       [root stringByAppendingPathComponent:@"Group"], YES, NO, nil);
+}
+
++ (NSDictionary *)lcManagerAppCompatibilityV1:(NSData *)request {
+    const char *fixture = getenv("LCM_COMPATIBILITY_FIXTURE");
+    if (!fixture) return nil;
+    id fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    if (![fields isKindOfClass:NSDictionary.class]) return nil;
+    NSString *root = [NSString stringWithUTF8String:fixture];
+    BOOL protectedApp = fixtureProtectionSession && [fields[@"expectedLocked"] isEqual:@YES];
+    return LCMAppCompatibilityRequest(fields, [root stringByAppendingPathComponent:@"Home"],
+        [root stringByAppendingPathComponent:@"Group"], YES, protectedApp, @"test.host",
+        ^NSNumber *(__unused NSURL *url, __unused BOOL is32Bit) { return @0x1a0000; });
 }
 
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {

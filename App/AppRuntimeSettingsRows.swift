@@ -9,6 +9,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
     @ViewBuilder let protection: () -> Protection
     @State private var preferences: HostLaunchPreferences?
     @State private var emulator: HostEmulatorPreference?
+    @State private var compatibility: [HostActionClient.AppCompatibilitySetting: Bool] = [:]
 
     var body: some View {
         Group {
@@ -53,8 +54,15 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         if #available(iOS 26, *) {
                             Toggle("Fix Background Processing Tasks", isOn: fix(\.fixBackgroundTaskIdentifiers, in: preferences))
                         }
+                        if let enabled = compatibility[.useHostBundleID] {
+                            Toggle("Use LiveContainer's Bundle ID", isOn: compatibilitySetting(.useHostBundleID, enabled: enabled))
+                        }
                     } header: {
                         Text("Fixes")
+                    } footer: {
+                        if compatibility[.useHostBundleID] != nil {
+                            Text("Uses LiveContainer’s bundle identifier when overriding the main bundle to fix compatibility issues.")
+                        }
                     }
                     .disabled(!canEdit)
                 }
@@ -84,6 +92,14 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
                     } footer: {
                         Text("Guides the system to display the app at the appropriate resolution. On iPad, apps without native iPad support open in iPhone mode.")
+                    }
+                    .disabled(!canEdit)
+                }
+                if let enabled = compatibility[.spoofSDKVersion] {
+                    Section {
+                        Toggle("Spoof SDK Version", isOn: compatibilitySetting(.spoofSDKVersion, enabled: enabled))
+                    } footer: {
+                        Text("Makes system libraries use the SDK version the app was built with.")
                     }
                     .disabled(!canEdit)
                 }
@@ -167,6 +183,20 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
         preferences = app.isLocked || app.isHidden
             ? host.protectedLaunchPreferences(for: app) : host.launchPreferences(for: app)
         emulator = app.is32Bit ? host.emulatorPreference(for: app) : nil
+        compatibility = host.appCompatibility(for: app)
+    }
+
+    private func compatibilitySetting(_ setting: HostActionClient.AppCompatibilitySetting, enabled: Bool) -> Binding<Bool> {
+        Binding(get: { compatibility[setting] ?? enabled }, set: { value in
+            guard canEdit, let expected = compatibility[setting], value != expected else { return }
+            let host = HostActionClient()
+            if let updated = host.saveAppCompatibility(setting, enabled: value, expected: expected, for: app) {
+                compatibility = updated
+            } else {
+                compatibility = host.appCompatibility(for: app)
+                failed = true
+            }
+        })
     }
 
     private func save(_ edit: (inout HostLaunchPreferences) -> Void) {
