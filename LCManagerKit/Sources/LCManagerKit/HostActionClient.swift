@@ -936,6 +936,13 @@ public struct HostActionClient: Sendable {
     public struct DeveloperToolCapabilities: Sendable {
         public let canShowFLEX: Bool
         public let canResetSideStore: Bool
+        public let canExportCertificate: Bool
+    }
+
+    public struct DeveloperCertificateExport: Sendable {
+        public let profile: DeveloperExportResult
+        public let certificate: DeveloperExportResult
+        public let password: DeveloperExportResult
     }
 
     public enum DeveloperSideStoreResetResult: String, Sendable {
@@ -944,7 +951,9 @@ public struct HostActionClient: Sendable {
 
     public func developerToolCapabilities() -> DeveloperToolCapabilities? {
         guard let reply = developerTool("capabilities"), let flex = reply["canShowFLEX"] as? Bool else { return nil }
-        return DeveloperToolCapabilities(canShowFLEX: flex, canResetSideStore: reply["canResetSideStore"] as? Bool == true)
+        return DeveloperToolCapabilities(canShowFLEX: flex,
+                                         canResetSideStore: reply["canResetSideStore"] as? Bool == true,
+                                         canExportCertificate: reply["canExportCertificate"] as? Bool == true)
     }
 
     public func canShowDeveloperFLEX() -> Bool? {
@@ -959,6 +968,16 @@ public struct HostActionClient: Sendable {
     public func exportDeveloperFile(_ file: DeveloperExport) -> DeveloperExportResult {
         guard let state = developerTool(file.rawValue)?["state"] as? String else { return .unavailable }
         return DeveloperExportResult(rawValue: state) ?? .failed
+    }
+
+    public func exportDeveloperCertificate() -> DeveloperCertificateExport {
+        let reply = invoke(["operation": "exportCertificate", "confirmed": true],
+                           using: "lcManagerDeveloperToolsV1:") as? [String: String]
+        func result(_ key: String) -> DeveloperExportResult {
+            reply?[key].flatMap(DeveloperExportResult.init(rawValue:)) ?? .unavailable
+        }
+        return DeveloperCertificateExport(profile: result("profile"), certificate: result("certificate"),
+                                          password: result("password"))
     }
 
     @MainActor

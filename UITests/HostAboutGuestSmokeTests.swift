@@ -89,6 +89,37 @@ final class HostAboutGuestSmokeTests: XCTestCase {
         if let fixturePath = environment["LCM_ABOUT_SIDESTORE_RESET_FIXTURE"] {
             checkSideStoreReset(in: host, fixturePath: fixturePath)
         }
+        if let documents = environment["LCM_ABOUT_CERTIFICATE_EXPORT_FIXTURE"] {
+            try checkCertificateExport(in: host, documentsPath: documents)
+        }
+    }
+
+    @MainActor
+    private func checkCertificateExport(in host: XCUIApplication, documentsPath: String) throws {
+        let documents = URL(fileURLWithPath: documentsPath, isDirectory: true)
+        let expected = [
+            "embedded.mobileprovision": "synthetic-profile",
+            "cert.p12": "synthetic-not-a-certificate",
+            "pass.txt": "fixture-password"
+        ]
+        let export = host.buttons["Export Cert"]
+        for _ in 0..<5 where !export.isHittable { host.swipeDown() }
+        XCTAssertTrue(export.isHittable, host.debugDescription)
+        export.tap()
+        let confirmation = host.alerts["Export Cert"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        for name in expected.keys {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: documents.appendingPathComponent(name).path))
+        }
+        export.tap()
+        confirmation.buttons["Export"].tap()
+        let result = host.alerts["Certificate Export"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8), host.debugDescription)
+        for (name, value) in expected {
+            let file = documents.appendingPathComponent(name)
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), value)
+        }
     }
 
     @MainActor

@@ -2138,6 +2138,38 @@ static void TestDeveloperSideStoreReset(NSURL *base) {
           @"Developer reset failed to clear only SideStore data");
 }
 
+static void TestDeveloperCertificateExport(NSURL *base, NSURL *home) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSData *sample = [@"synthetic-not-a-certificate" dataUsingEncoding:NSUTF8StringEncoding];
+    NSURL *profile = [base URLByAppendingPathComponent:@"embedded.mobileprovision"];
+    NSURL *documents = [home URLByAppendingPathComponent:@"Documents" isDirectory:YES];
+    NSURL *destination = [documents URLByAppendingPathComponent:profile.lastPathComponent];
+    NSURL *certificate = [documents URLByAppendingPathComponent:@"cert.p12"];
+    NSURL *password = [documents URLByAppendingPathComponent:@"pass.txt"];
+    Check([sample writeToURL:profile atomically:YES] &&
+          [[@"old-certificate" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:certificate atomically:YES],
+          @"Could not prepare synthetic signing files");
+    NSDictionary *result = LCMExportDeveloperCertificate(profile, sample, @"fixture-password", home.path);
+    Check([result isEqualToDictionary:@{@"profile": @"exported", @"certificate": @"exported", @"password": @"exported"}] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:destination]] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:certificate]] &&
+          [[[NSString alloc] initWithContentsOfURL:password encoding:NSUTF8StringEncoding error:NULL] isEqual:@"fixture-password"],
+          @"Developer certificate export did not write its three fixed files");
+    struct stat attributes;
+    Check(lstat(password.fileSystemRepresentation, &attributes) == 0 && (attributes.st_mode & 0777) == 0600,
+          @"Developer password export should have private file permissions");
+    Check([files removeItemAtURL:certificate error:NULL] &&
+          [files createSymbolicLinkAtURL:certificate withDestinationURL:profile error:NULL],
+          @"Could not prepare a signing export symlink fixture");
+    result = LCMExportDeveloperCertificate(profile, sample, nil, home.path);
+    Check([result isEqualToDictionary:@{@"profile": @"exists", @"certificate": @"exists", @"password": @"unavailable"}] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:profile]],
+          @"Developer certificate export mishandled a conflict or missing password");
+    for (NSString *name in [files contentsOfDirectoryAtPath:documents.path error:NULL]) {
+        Check(![name hasPrefix:@".LCMExport-"], @"Certificate export left an intermediate directory");
+    }
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         Check(argc == 2, @"Pass a disposable fixture directory");
@@ -2392,6 +2424,7 @@ int main(int argc, char *argv[]) {
         TestWorkspace(defaults, home);
         TestDeveloperExports(base, home);
         TestDeveloperSideStoreReset(base);
+        TestDeveloperCertificateExport(base, home);
         TestBulkCleanup(base);
         TestDataManagementFolders(base);
         TestKeychainCleanup();

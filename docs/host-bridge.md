@@ -10,6 +10,8 @@ Five taps on the version row read Developer Settings through `lcManagerWorkspace
 
 **Nuke SideStore** uses `lcManagerDeveloperToolsV1:`. The Host resolves its selected SideStore App Group and deletes only the fixed `Database` and `Apps` directories after confirmation in the Guest. An unavailable group or a symlink at either target disables or rejects the action. The neighboring `LiveContainer` directory is preserved. A failed deletion reports that the reset may be incomplete.
 
+**Export Cert** uses the same selector and requires confirmation. The Host reads its own bundle provisioning profile and the same signing defaults as the stock launcher. It exports `embedded.mobileprovision`, `cert.p12`, and `pass.txt` to Host Documents and returns one status per file. The original provisioning copy is preserved if it already exists. The certificate and UTF-8 password can replace existing regular files through an atomic rename. Only the statuses cross the bridge.
+
 `lcManagerDeveloperToolsV1:` exports the runtime’s retained Host bundle or the system’s `/usr/lib/dyld` to Host Documents using the stock filename. The bridge copies into a staging directory and publishes the copy without replacing existing files. It also invokes the already-loaded FLEX manager on the main thread while the app is active. A Host without FLEX leaves that button disabled.
 
 | Source | Relevant behavior |

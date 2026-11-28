@@ -18,7 +18,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  @implementation NSUserDefaults(LiveContainer)
  + (instancetype)lcUserDefaults {
      return lcUserDefaults;
-@@ -709,3 +715,40 @@
+@@ -709,3 +715,49 @@
 ++(NSDictionary *)lcManagerDeveloperToolsV1:(NSData *)data {
 +    if (!LCMCanUseHostSettings() || ![data isKindOfClass:NSData.class] || data.length > 256) {
 +        return nil;
@@ -34,6 +34,15 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    if ([operation isEqual:@"exportDyld"]) {
 +        return @{@"state": LCMExportDeveloperFile([NSURL fileURLWithPath:@"/usr/lib/dyld"], lcmHostHome, NO)};
 +    }
++    if ([operation isEqual:@"exportCertificate"]) {
++        if (!LCMIsBoolean(request[@"confirmed"]) || ![request[@"confirmed"] boolValue]) return nil;
++        @synchronized (LCSharedUtils.class) {
++            NSUserDefaults *settings = lcSharedDefaults ?: lcUserDefaults ?: NSUserDefaults.standardUserDefaults;
++            NSURL *profile = [lcMainBundle URLForResource:@"embedded" withExtension:@"mobileprovision"];
++            return LCMExportDeveloperCertificate(profile, [settings dataForKey:@"LCCertificateData"],
++                                                 [LCSharedUtils certificatePassword], lcmHostHome);
++        }
++    }
 +    Class<LCMFLEXManager> flex = (Class<LCMFLEXManager>)NSClassFromString(@"FLEXManager");
 +    BOOL canShow = [flex respondsToSelector:@selector(sharedManager)];
 +    if ([operation isEqual:@"capabilities"] || [operation isEqual:@"resetSideStore"]) {
@@ -43,7 +52,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +        if ([operation isEqual:@"resetSideStore"]) {
 +            return @{@"state": LCMResetDeveloperSideStore(group)};
 +        }
-+        return @{@"canShowFLEX": @(canShow), @"canResetSideStore": @(group != nil)};
++        return @{@"canShowFLEX": @(canShow), @"canResetSideStore": @(group != nil), @"canExportCertificate": @YES};
 +    }
 +    if ([operation isEqual:@"showFLEX"] && canShow && NSThread.isMainThread &&
 +        UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
