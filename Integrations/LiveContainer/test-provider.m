@@ -101,7 +101,7 @@ static void TestExternalContainerBinding(NSURL *base) {
     Check(!LCMWriteExternalBinding(app, folder, saved, records, empty, @"Other", @"test.other", bookmark) &&
           !LCMWriteExternalBinding(app, folder, saved, records, [NSIndexSet indexSetWithIndex:group],
                                    @"Other", @"test.reader", bookmark), @"Incompatible external metadata was accepted");
-    Check(!LCMBindExternalContainer(@{@"scope": @"private", @"value": external.path}, home.path, nil, YES,
+    Check(!LCMBindExternalContainer(@{@"scope": @"private", @"value": external.path}, home.path, nil, YES, NO,
                                     ^BOOL(NSString *name) { return name.length == 0; },
                                     ^NSData *(NSURL *url) { return url.isFileURL ? bookmark : nil; }),
           @"External binding accepted a raw path");
@@ -694,10 +694,9 @@ static void TestDataFolder(NSURL *privateRoot, NSURL *home) {
     MakeApp(privateRoot, @"Hidden Folder", @{@"LCPatchRevision": @6, @"isHidden": @YES, @"LCDataUUID": folder});
     NSURL *(^resolve)(NSString *, NSString *, NSString *, NSString *) =
         ^NSURL *(NSString *app, NSString *scope, NSString *identifier, NSString *container) {
-        NSData *request = [NSJSONSerialization dataWithJSONObject:@{
+        return LCMDataFolderRequest(@{
             @"directory": app, @"scope": scope, @"bundleIdentifier": identifier, @"container": container
-        } options:0 error:NULL];
-        return LCMDataFolderRequest(request, home.path);
+        }, home.path, NO);
     };
     NSURL *folderURL = resolve(@"Open Folder.app", @"private", @"test.reader", folder);
     Check([folderURL.path isEqual:bound.URLByResolvingSymlinksInPath.path] &&
@@ -709,6 +708,13 @@ static void TestDataFolder(NSURL *privateRoot, NSURL *home) {
           !resolve(@"Open Folder.app", @"private", @"test.reader", @"../") &&
           !resolve(@"Hidden Folder.app", @"private", @"test.reader", folder),
           @"Data folder lookup escaped the visible private binding or lost the folder name");
+    NSMutableDictionary *protectedRequest = [@{@"directory": @"Hidden Folder.app", @"scope": @"private",
+        @"bundleIdentifier": @"test.reader", @"container": folder, @"expectedHidden": @YES, @"expectedLocked": @NO} mutableCopy];
+    Check([LCMDataFolderRequest(protectedRequest, home.path, YES).path isEqual:bound.URLByResolvingSymlinksInPath.path],
+          @"Authorized hidden app could not resolve a bound folder");
+    protectedRequest[@"expectedLocked"] = @YES;
+    Check(!LCMDataFolderRequest(protectedRequest, home.path, YES),
+          @"Data folder resolver accepted stale protection flags");
 }
 
 static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NSURL *group) {

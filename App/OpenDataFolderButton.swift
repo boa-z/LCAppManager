@@ -9,8 +9,7 @@ struct OpenDataFolderButton: View {
     var showsIcon = true
 
     var body: some View {
-        if !app.isLocked, !app.isHidden, app.id.scope == .private, container.isExternal != true,
-           HostActionClient().canOpenDataFolder {
+        if app.id.scope == .private, container.isExternal != true, HostActionClient().canOpenDataFolder(for: app) {
             Button {
                 Task {
                     guard let url = HostActionClient().dataFolderURL(for: app, container: container) else {

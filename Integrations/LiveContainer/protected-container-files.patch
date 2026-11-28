@@ -1,0 +1,75 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -391,11 +391,16 @@
++static BOOL LCMCanUseProtectedContainerSettings(NSDictionary *request) {
++    return NSThread.isMainThread && [request isKindOfClass:NSDictionary.class] &&
++        !isLiveProcess && !lcmAppSigning && !lcmActiveInstallID &&
++        [lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] &&
++        UIApplication.sharedApplication.applicationState != UIApplicationStateBackground &&
++        (LCMHasProtectionSession() || LCMMatchesNewlyLockedSettings(request));
++}
++
+ +(NSData *)lcManagerProtectedAppSettingsV1:(NSData *)data {
+     NSDictionary *request = LCMDecodeAppSettingsRequest(data);
+     if (!request) return nil;
+     NSData *(^execute)(void) = ^NSData *{
+-        if (isLiveProcess || lcmAppSigning || lcmActiveInstallID ||
+-            ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+-            UIApplication.sharedApplication.applicationState == UIApplicationStateBackground ||
+-            (!LCMHasProtectionSession() && !LCMMatchesNewlyLockedSettings(request))) return nil;
++        if (!LCMCanUseProtectedContainerSettings(request)) return nil;
+         return LCMApplyAppSettingsRequest(request, lcmHostHome, lcAppGroupPath,
+             [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], YES, ^BOOL(NSString *folder) {
+                 return [folder isEqual:lcmCurrentContainer] ||
+@@ -411,11 +416,8 @@
+ }
+
+-+(NSNumber *)lcManagerBindExternalContainerV1:(NSDictionary *)request {
+-    if (isLiveProcess || lcmAppSigning || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+-        return nil;
+-    }
++static NSNumber *LCMBindManagerExternalContainer(NSDictionary *request, BOOL protectedApp) {
+     return @(LCMBindExternalContainer(request, lcmHostHome, lcAppGroupPath,
+-                                      [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"],
++                                      [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], protectedApp,
+                                       ^BOOL(NSString *folder) {
+         return [folder isEqual:lcmCurrentContainer] ||
+                [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
+@@ -424,6 +426,21 @@
+     }));
+ }
+
+++(NSNumber *)lcManagerBindExternalContainerV1:(NSDictionary *)request {
++    if (isLiveProcess || lcmAppSigning || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) return nil;
++    return LCMBindManagerExternalContainer(request, NO);
++}
++
+++(NSNumber *)lcManagerBindProtectedExternalContainerV1:(NSDictionary *)request {
++    NSNumber *(^execute)(void) = ^NSNumber *{
++        return LCMCanUseProtectedContainerSettings(request) ? LCMBindManagerExternalContainer(request, YES) : nil;
++    };
++    if (NSThread.isMainThread) return execute();
++    __block NSNumber *response;
++    dispatch_sync(dispatch_get_main_queue(), ^{ response = execute(); });
++    return response;
++}
++
+ static LCMClassicModeProbe LCMGetClassicModeProbe(void) {
+ #if !TARGET_OS_SIMULATOR
+     if (@available(iOS 16.0, *)) {
+@@ -976,7 +993,13 @@
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+     }
+-    return [LCSharedUtils filesURLForDirectory:LCMDataFolderRequest(request, lcmHostHome)];
++    return [LCSharedUtils filesURLForDirectory:LCMDataFolderRequest(LCMDecodeAppSettingsRequest(request), lcmHostHome, NO)];
++}
++
+++(NSURL *)lcManagerProtectedDataFolderURLV1:(NSData *)data {
++    NSDictionary *request = LCMDecodeAppSettingsRequest(data);
++    if (!LCMCanUseProtectedContainerSettings(request)) return nil;
++    return [LCSharedUtils filesURLForDirectory:LCMDataFolderRequest(request, lcmHostHome, YES)];
+ }
+
+ +(NSDictionary *)lcManagerUninstallV1:(NSData *)request {

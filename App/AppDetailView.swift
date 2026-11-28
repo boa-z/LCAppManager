@@ -204,7 +204,7 @@ struct AppDetailView: View {
                     newContainerName = newContainerID.uuidString
                     showsNewContainer = true
                 }
-                if !app.isLocked && !app.isHidden && host.canBindExternalContainer {
+                if host.canBindExternalContainer(for: app) {
                     Button("Select External Data Folder") { showsExternalFolderPicker = true }
                 }
                 if app.id.scope == .private && host.canRebindPrivateContainers {

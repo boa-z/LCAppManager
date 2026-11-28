@@ -559,11 +559,7 @@ static NSMutableArray *LCMBoundContainerRecords(NSDictionary *metadata, NSDictio
     return [records mutableCopy];
 }
 
-static inline NSURL *LCMDataFolderRequest(NSData *data, NSString *hostHome) {
-    if (![data isKindOfClass:NSData.class] || data.length > 8192) {
-        return nil;
-    }
-    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+static inline NSURL *LCMDataFolderRequest(NSDictionary *request, NSString *hostHome, BOOL protectedApp) {
     if (![request isKindOfClass:NSDictionary.class] || ![request[@"scope"] isEqual:@"private"]) {
         return nil;
     }
@@ -577,10 +573,11 @@ static inline NSURL *LCMDataFolderRequest(NSData *data, NSString *hostHome) {
             return nil;
         }
         NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
-        NSDictionary *entry = LCMAppEntry(app, request[@"directory"], @"private", NULL);
+        NSDictionary *entry = LCMAppEntryWithProtection(app, request[@"directory"], @"private", NULL, protectedApp);
         NSArray *records = LCMBoundContainerRecords(metadata, entry);
         BOOL allowed = NO;
         if ([entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] &&
+            (!protectedApp || LCMMatchesProtectedLaunch(entry, request)) &&
             [metadata isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
             for (NSDictionary *record in records) {
                 if ([record[@"folderName"] isEqual:folder] && !record[@"bookmarkData"]) {
@@ -847,6 +844,7 @@ static BOOL LCMExternalFolderOverlapsManagedStorage(int folder, NSString *hostHo
 }
 
 static inline BOOL LCMBindExternalContainer(NSDictionary *request, NSString *hostHome, NSString *hostGroup, BOOL primary,
+                                            BOOL protectedApp,
                                             BOOL (^containerInUse)(NSString *), NSData *(^createBookmark)(NSURL *)) {
     if (![request isKindOfClass:NSDictionary.class] || !containerInUse || !createBookmark ||
         (!primary && [request[@"scope"] isEqual:@"shared"])) return NO;
@@ -864,10 +862,11 @@ static inline BOOL LCMBindExternalContainer(NSDictionary *request, NSString *hos
             if (app < 0) return NO;
             @try {
                 NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
-                NSDictionary *entry = LCMAppEntry(app, request[@"directory"], request[@"scope"], NULL);
+                NSDictionary *entry = LCMAppEntryWithProtection(app, request[@"directory"], request[@"scope"], NULL, protectedApp);
                 NSMutableArray *records = LCMBoundContainerRecords(original, entry);
                 NSArray *identities = [records valueForKey:@"folderName"];
                 if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+                    (protectedApp && !LCMMatchesProtectedLaunch(entry, request)) ||
                     ![identities isEqual:request[@"expectedContainers"]] ||
                     records.count >= (NSUInteger)LCMKeychainGroupCount || containerInUse(identity) ||
                     !LCMNoOtherContainerReference(request, hostHome, hostGroup, identity)) return NO;

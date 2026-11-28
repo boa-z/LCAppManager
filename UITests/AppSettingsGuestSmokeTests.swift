@@ -68,6 +68,14 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
 
+        let usesProtectedSettings = environment["LCM_EXTERNAL_FOLDER_PROTECTED"] == "1"
+        if usesProtectedSettings {
+            let lock = host.switches["app-lock"]
+            reveal(lock, in: host)
+            tapSwitch(lock)
+            XCTAssertTrue(host.switches["app-hide"].waitForExistence(timeout: 5))
+            host.swipeDown()
+        }
         let picker = host.buttons["Select External Data Folder"]
         reveal(picker, in: host)
         picker.tap()
@@ -121,7 +129,39 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
         let binding = host.staticTexts[folderName].firstMatch
         XCTAssertTrue(binding.waitForExistence(timeout: 8), host.debugDescription)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
+        let metadata = folder.appendingPathComponent("LCContainerInfo.plist")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: metadata.path))
+        if usesProtectedSettings {
+            let saved = try Data(contentsOf: metadata)
+            binding.tap()
+            host.buttons["Unbind From App"].tap()
+            XCTAssertTrue(binding.waitForNonExistence(timeout: 8))
+            XCTAssertEqual(try Data(contentsOf: metadata), saved)
+        }
+    }
+
+    @MainActor
+    func testOpenProtectedDataFolderUsesFiles() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_PROTECTED_FILES_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_PROTECTED_FILES_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_PROTECTED_FILES_APP"])
+        let container = try XCTUnwrap(environment["LCM_PROTECTED_FILES_CONTAINER"])
+        let marker = try XCTUnwrap(environment["LCM_PROTECTED_FILES_MARKER"])
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.doubleTap()
+        let lock = host.switches["app-lock"]
+        reveal(lock, in: host)
+        tapSwitch(lock)
+        XCTAssertTrue(host.switches["app-hide"].waitForExistence(timeout: 5))
+        host.swipeDown()
+        host.staticTexts[container].firstMatch.tap()
+        host.buttons["Open Data Folder"].tap()
+        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        XCTAssertTrue(files.cells.matching(NSPredicate(format: "label BEGINSWITH %@", marker))
+            .firstMatch.waitForExistence(timeout: 10), files.debugDescription)
     }
 
     @MainActor
