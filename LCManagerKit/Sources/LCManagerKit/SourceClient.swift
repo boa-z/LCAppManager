@@ -28,6 +28,11 @@ public struct SourceClient: Sendable {
     }
 
     public func fetchDocument(_ url: URL) async throws -> (catalog: SourceCatalog, data: Data) {
+        let document = try await fetchResolvedDocument(url)
+        return (document.catalog, document.data)
+    }
+
+    public func fetchResolvedDocument(_ url: URL) async throws -> (catalog: SourceCatalog, data: Data, responseURL: URL) {
         let url = try Self.url(from: url.absoluteString)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -40,8 +45,8 @@ public struct SourceClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse,
-              let responseURL = response.url,
-              (try? Self.url(from: responseURL.absoluteString)) != nil else {
+              let location = response.url,
+              let responseURL = try? Self.url(from: location.absoluteString) else {
             throw SourceError.invalidResponse
         }
         guard (200..<300).contains(response.statusCode) else {
@@ -58,7 +63,7 @@ public struct SourceClient: Sendable {
             data.append(byte)
         }
         try Task.checkCancellation()
-        return (try SourceCatalog.decode(data), data)
+        return (try SourceCatalog.decode(data, relativeTo: responseURL), data, responseURL)
     }
 
     private final class HTTPSRedirects: NSObject, URLSessionTaskDelegate {

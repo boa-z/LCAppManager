@@ -55,9 +55,9 @@ final class SourceBrowserModel: ObservableObject {
             states[url]?.catalog = cached
         }
         do {
-            let (catalog, data) = try await SourceClient().fetchDocument(url)
+            let (catalog, data, responseURL) = try await SourceClient().fetchResolvedDocument(url)
             guard !Task.isCancelled, states[url]?.request == request else { return }
-            cache.store(data, for: url)
+            cache.store(data, for: url, responseURL: responseURL)
             states[url]?.catalog = catalog
             onLoad(url, catalog.name)
         } catch {

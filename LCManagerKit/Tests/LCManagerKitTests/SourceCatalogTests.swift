@@ -62,6 +62,43 @@ struct SourceCatalogTests {
         #expect(legacy.httpsDownloadURL?.lastPathComponent == "notes.ipa")
     }
 
+    @Test
+    func resolvesRelativeLinksAgainstTheFinalResponseURLAfterCacheReload() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let subscription = try SourceClient.url(from: "https://example.com/redirect")
+        let response = try SourceClient.url(from: "https://cdn.example.net/feeds/ios/catalog.json?build=5")
+        let data = Data("""
+        {
+          "name":"Relative Source",
+          "iconURL":"../image.png",
+          "apps":[
+            {"name":"Reader","bundleIdentifier":"example.reader","iconURL":"//assets.example.net/icon.png",
+             "versions":[
+              {"version":"2.0","downloadURL":"../releases/reader%2Fstable.ipa?build=20"},
+              {"version":"1.0","downloadURL":"http://example.com/reader.ipa"},
+              {"version":"0.9","downloadURL":"//user:pass@example.com/reader.ipa"}
+             ]},
+            {"name":"Notes","bundleIdentifier":"example.notes","versions":[],"version":"1.4",
+             "downloadURL":"/downloads/notes.ipa"}
+          ]
+        }
+        """.utf8)
+        let cache = SourceCatalogCache(directory: directory)
+        cache.store(data, for: subscription)
+        #expect(cache.catalog(for: subscription)?.apps.first?.versions.first?.httpsDownloadURL == nil)
+        cache.store(data, for: subscription, responseURL: response)
+        let reopened = try #require(SourceCatalogCache(directory: directory).catalog(for: subscription))
+        #expect(reopened.iconURL?.absoluteString == "https://cdn.example.net/feeds/image.png")
+        let reader = try #require(reopened.apps.first)
+        #expect(reader.iconURL?.absoluteString == "https://assets.example.net/icon.png")
+        #expect(reader.versions.first?.httpsDownloadURL?.absoluteString ==
+                "https://cdn.example.net/feeds/releases/reader%2Fstable.ipa?build=20")
+        #expect(reader.versions.dropFirst().allSatisfy { $0.httpsDownloadURL == nil })
+        let legacy = try #require(reopened.apps.last?.versions.first)
+        #expect(legacy.httpsDownloadURL?.absoluteString == "https://cdn.example.net/downloads/notes.ipa")
+    }
+
     @Test(arguments: [
         "{}",
         #"{"name":"Example","apps":[{"name":"First","bundleIdentifier":"same"},{"name":"Second","bundleIdentifier":"same"}]}"#,

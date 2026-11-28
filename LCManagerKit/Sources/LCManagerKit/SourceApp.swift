@@ -19,16 +19,21 @@ public struct SourceApp: Decodable, Identifiable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let catalogURL = decoder.userInfo[.sourceCatalogURL] as? URL
         name = try fields.decode(String.self, forKey: .name)
         bundleIdentifier = try fields.decode(String.self, forKey: .bundleIdentifier)
         developerName = try fields.decodeIfPresent(String.self, forKey: .developerName)
         subtitle = try? fields.decode(String.self, forKey: .subtitle)
-        iconURL = (try? fields.decode(String.self, forKey: .iconURL)).flatMap { try? SourceClient.url(from: $0) }
+        iconURL = SourceCatalog.resourceURL(try? fields.decode(String.self, forKey: .iconURL), relativeTo: catalogURL)
         tintColor = try? fields.decode(String.self, forKey: .tintColor)
         isBeta = (try? fields.decode(Bool.self, forKey: .beta)) ?? false
         localizedDescription = try fields.decodeIfPresent(String.self, forKey: .localizedDescription)
-        if let releases = try fields.decodeIfPresent([SourceVersion].self, forKey: .versions) {
-            versions = releases
+        if let releases = try fields.decodeIfPresent([SourceVersion].self, forKey: .versions), !releases.isEmpty {
+            versions = releases.map { release in
+                var release = release
+                release.catalogURL = catalogURL
+                return release
+            }
         } else if let version = try fields.decodeIfPresent(String.self, forKey: .version) {
             versions = [try SourceVersion(
                 version: version,
@@ -38,7 +43,8 @@ public struct SourceApp: Decodable, Identifiable, Sendable {
                 size: fields.decodeIfPresent(Int64.self, forKey: .size),
                 downloadURL: fields.decodeIfPresent(String.self, forKey: .downloadURL),
                 minOSVersion: nil,
-                maxOSVersion: nil
+                maxOSVersion: nil,
+                catalogURL: catalogURL
             )]
         } else {
             versions = []

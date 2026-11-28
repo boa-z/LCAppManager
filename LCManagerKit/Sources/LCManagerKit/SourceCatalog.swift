@@ -19,14 +19,19 @@ public struct SourceCatalog: Decodable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         name = try fields.decode(String.self, forKey: .name)
         subtitle = try? fields.decode(String.self, forKey: .subtitle)
-        iconURL = (try? fields.decode(String.self, forKey: .iconURL)).flatMap { try? SourceClient.url(from: $0) }
+        iconURL = Self.resourceURL(try? fields.decode(String.self, forKey: .iconURL),
+                                   relativeTo: decoder.userInfo[.sourceCatalogURL] as? URL)
         tintColor = try? fields.decode(String.self, forKey: .tintColor)
         apps = try fields.decode([SourceApp].self, forKey: .apps)
     }
 
-    public static func decode(_ data: Data) throws -> Self {
+    public static func decode(_ data: Data, relativeTo baseURL: URL? = nil) throws -> Self {
         do {
-            let catalog = try JSONDecoder().decode(Self.self, from: data)
+            let decoder = JSONDecoder()
+            if let baseURL {
+                decoder.userInfo[.sourceCatalogURL] = try SourceClient.url(from: baseURL.absoluteString)
+            }
+            let catalog = try decoder.decode(Self.self, from: data)
             let identifiers = catalog.apps.map(\.bundleIdentifier)
             guard !catalog.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   Set(identifiers).count == identifiers.count,
@@ -39,6 +44,12 @@ public struct SourceCatalog: Decodable, Sendable {
         }
     }
 
+    static func resourceURL(_ input: String?, relativeTo baseURL: URL?) -> URL? {
+        guard let input = input?.trimmingCharacters(in: .whitespacesAndNewlines), !input.isEmpty,
+              let resolved = URL(string: input, relativeTo: baseURL)?.absoluteURL else { return nil }
+        return try? SourceClient.url(from: resolved.absoluteString)
+    }
+
     public func apps(matching query: String) -> [SourceApp] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return apps }
@@ -49,4 +60,8 @@ public struct SourceCatalog: Decodable, Sendable {
                 || $0.subtitle?.localizedStandardContains(query) == true
         }
     }
+}
+
+extension CodingUserInfoKey {
+    static let sourceCatalogURL = CodingUserInfoKey(rawValue: "sourceCatalogURL")!
 }

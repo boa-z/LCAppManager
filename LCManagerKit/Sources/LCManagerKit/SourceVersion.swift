@@ -9,10 +9,14 @@ public struct SourceVersion: Decodable, Sendable {
     public let downloadURL: String?
     public let minOSVersion: String?
     public let maxOSVersion: String?
+    var catalogURL: URL?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, buildVersion, date, localizedDescription, size, downloadURL, minOSVersion, maxOSVersion
+    }
 
     public var httpsDownloadURL: URL? {
-        guard let downloadURL else { return nil }
-        return try? SourceClient.url(from: downloadURL)
+        SourceCatalog.resourceURL(downloadURL, relativeTo: catalogURL)
     }
 
     var isValid: Bool {

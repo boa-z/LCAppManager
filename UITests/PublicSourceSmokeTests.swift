@@ -119,6 +119,45 @@ final class PublicSourceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRedirectedSourceKeepsRelativeInstallLinkAfterRelaunch() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_RELATIVE_SOURCE_URL"] != nil)
+        let sourceURL = try XCTUnwrap(environment["LCM_RELATIVE_SOURCE_URL"])
+        let expectedDownload = try XCTUnwrap(environment["LCM_RELATIVE_SOURCE_DOWNLOAD"])
+        let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_HOST"]))
+        app.launchArguments = ["-selected", try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_GUEST"]),
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let source = app.buttons["source-\(sourceURL)"]
+        let tab = app.descendants(matching: .any).matching(identifier: "Sources").firstMatch
+
+        app.launch()
+        tab.tap()
+        addSource(sourceURL, to: app)
+        openFixtureDownload(in: app, source: source, expected: expectedDownload)
+        app.terminate()
+        app.launch()
+        tab.tap()
+        XCTAssertTrue(app.staticTexts["Unable to refresh this source."].waitForExistence(timeout: 15),
+                      app.debugDescription)
+        openFixtureDownload(in: app, source: source, expected: expectedDownload)
+        tab.tap()
+        removeSource(source, from: app)
+    }
+
+    @MainActor
+    private func openFixtureDownload(in app: XCUIApplication, source: XCUIElement, expected: String) {
+        XCTAssertTrue(source.waitForExistence(timeout: 10), app.debugDescription)
+        source.tap()
+        let install = app.buttons["Install Relative Fixture"]
+        XCTAssertTrue(install.waitForExistence(timeout: 10), app.debugDescription)
+        install.tap()
+        XCTAssertTrue(app.navigationBars["Install from URL"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["ipa-url"].value as? String, expected)
+        XCTAssertTrue(app.buttons["Download"].isEnabled)
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
     private func addSource(_ url: String, to app: XCUIApplication) {
         app.buttons["Add Source"].tap()
         let field = app.textFields["source-url"]

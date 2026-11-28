@@ -10,7 +10,7 @@ On a compatible primary Host, **Tweaks** browses folders and lets you create, re
 
 ## Software sources
 
-Open **Sources → Add Source** and enter an HTTPS AltStore source URL. The sheet lists current subscriptions and supports swipe removal. On the Sources tab, expand a catalog or search across subscriptions, inspect version details, and share release URLs on iOS 16 and later. The Manager restores cached catalogs while it refreshes. Catalog browsing works in standalone mode.
+Open **Sources → Add Source** and enter an HTTPS AltStore source URL. The sheet lists current subscriptions and supports swipe removal. On the Sources tab, expand a catalog or search across subscriptions, inspect version details, and share release URLs on iOS 16 and later. Relative icons and download paths resolve against the catalog’s final HTTPS address after redirects. The Manager preserves that address in its cache. Catalog browsing works in standalone mode.
 
 Use **Add Source → Transfer Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your subscriptions. Review the new URLs before confirming the import. The Manager fetches catalogs after the subscriptions are saved. Exports include the original source URLs and their query parameters.
 
