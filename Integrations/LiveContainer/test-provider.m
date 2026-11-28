@@ -2040,6 +2040,11 @@ int main(int argc, char *argv[]) {
             [cleared addObject:identity];
             return YES;
         };
+        NSData *capabilitiesData = LCMApplyAppSettingsRequest(@{@"operation": @"capabilities"},
+            home.path, group.path, YES, NO, containerIdle, clearContainer);
+        NSDictionary *capabilities = [NSJSONSerialization JSONObjectWithData:capabilitiesData options:0 error:NULL];
+        Check(LCMIsBoolean(capabilities[@"clearContainerKeychain"]) && [capabilities[@"clearContainerKeychain"] boolValue],
+              @"Keychain cleanup capability must be advertised as a JSON boolean");
         protectedContainer[@"operation"] = @"clearContainerKeychain";
         Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, clearContainer),
               @"Stale bindings could clear a keychain");

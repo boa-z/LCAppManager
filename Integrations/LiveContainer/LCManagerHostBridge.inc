@@ -1224,7 +1224,7 @@ static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostH
                                                         @"protectedRemark": @YES,
                                                         @"containerLifecycle": @YES, @"rebindContainers": @YES,
                                                         @"deleteLocalContainer": @YES, @"containerPreferences": @YES,
-                                                        @"clearContainerKeychain": @(clearKeychain != nil),
+                                                        @"clearContainerKeychain": clearKeychain ? @YES : @NO,
                                                         @"clearLocalContainerData": @YES}
                                               options:0 error:NULL];
     }
