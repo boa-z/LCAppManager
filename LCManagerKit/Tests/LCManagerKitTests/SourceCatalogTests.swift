@@ -8,8 +8,11 @@ struct SourceCatalogTests {
         let data = Data("""
         {
           "name": "Example Source",
+          "subtitle": "Example releases",
+          "iconURL": "https://example.com/source.png",
           "apps": [
-            {"name":"Reader","bundleIdentifier":"example.reader","developerName":"The Studio","versions":[
+            {"name":"Reader","bundleIdentifier":"example.reader","developerName":"The Studio",
+             "subtitle":"Read on the go","iconURL":"https://example.com/icon.png","beta":true,"versions":[
               {"version":"2.0","buildVersion":"20","downloadURL":"https://example.com/latest.ipa",
                "size":1000,"minOSVersion":"15.0","localizedDescription":"New release"},
               {"version":"1.0","downloadURL":"file:///private/reader.ipa"}
@@ -22,6 +25,11 @@ struct SourceCatalogTests {
         let catalog = try SourceCatalog.decode(data)
         let reader = try #require(catalog.apps(matching: " STUDIO ").first)
         #expect(catalog.name == "Example Source")
+        #expect(catalog.subtitle == "Example releases")
+        #expect(catalog.iconURL?.lastPathComponent == "source.png")
+        #expect(catalog.apps(matching: "on the go").first?.id == reader.id)
+        #expect(reader.iconURL?.lastPathComponent == "icon.png")
+        #expect(reader.isBeta)
         #expect(reader.versions.map(\.version) == ["2.0", "1.0"])
         #expect(reader.versions.first?.httpsDownloadURL?.host == "example.com")
         #expect(reader.versions.last?.httpsDownloadURL == nil)

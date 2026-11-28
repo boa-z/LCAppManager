@@ -2,7 +2,23 @@ import Foundation
 
 public struct SourceCatalog: Decodable, Sendable {
     public let name: String
+    public let subtitle: String?
+    public let iconURL: URL?
+    public let tintColor: String?
     public let apps: [SourceApp]
+
+    private enum CodingKeys: String, CodingKey {
+        case name, subtitle, iconURL, tintColor, apps
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        name = try fields.decode(String.self, forKey: .name)
+        subtitle = try? fields.decode(String.self, forKey: .subtitle)
+        iconURL = (try? fields.decode(String.self, forKey: .iconURL)).flatMap { try? SourceClient.url(from: $0) }
+        tintColor = try? fields.decode(String.self, forKey: .tintColor)
+        apps = try fields.decode([SourceApp].self, forKey: .apps)
+    }
 
     public static func decode(_ data: Data) throws -> Self {
         do {
@@ -26,6 +42,7 @@ public struct SourceCatalog: Decodable, Sendable {
             $0.name.localizedStandardContains(query)
                 || $0.bundleIdentifier.localizedStandardContains(query)
                 || $0.developerName?.localizedStandardContains(query) == true
+                || $0.subtitle?.localizedStandardContains(query) == true
         }
     }
 }

@@ -2,7 +2,7 @@ import LCManagerKit
 import SwiftUI
 
 struct AddSourceView: View {
-    let save: (SourceSubscription) throws -> Void
+    let save: (SourceSubscription, SourceCatalog) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var pendingURL: URL?
@@ -47,7 +47,7 @@ struct AddSourceView: View {
             do {
                 let catalog = try await SourceClient().fetch(url)
                 try Task.checkCancellation()
-                try save(SourceSubscription(url: url, name: catalog.name))
+                try save(SourceSubscription(url: url, name: catalog.name), catalog)
                 dismiss()
             } catch let error as SourceError {
                 errorMessage = error.localizedDescription

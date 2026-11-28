@@ -63,16 +63,16 @@ final class AppsUITests: XCTestCase {
         app.buttons["Edit"].tap()
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts[host].exists)
+        XCTAssertFalse(app.buttons["source-\(url)"].exists)
 
         review("\(url)\n\(url)")
         XCTAssertTrue(app.staticTexts["Duplicate URLs: 1"].exists)
         app.buttons["Add Sources"].tap()
-        XCTAssertTrue(app.staticTexts[host].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["source-\(url)"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         sourcesTab.tap()
-        let subscription = app.staticTexts[host]
+        let subscription = app.buttons["source-\(url)"]
         XCTAssertTrue(subscription.waitForExistence(timeout: 5))
         subscription.press(forDuration: 1)
         let remove = app.buttons["Remove Source"].firstMatch

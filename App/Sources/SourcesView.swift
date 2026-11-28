@@ -5,12 +5,21 @@ struct SourcesView: View {
     let repository: AppRepository
     let install: (URL) -> Void
     @AppStorage("LCAppManager.sourceSubscriptions.v1") private var stored = Data("[]".utf8)
+    @StateObject private var browser = SourceBrowserModel()
+    @State private var query = ""
+    @State private var expandedSources: Set<URL> = []
     @State private var showsAddSource = false
     @State private var showsImport = false
     @State private var showsExporter = false
     @State private var exportDocument: SourceListDocument?
     @State private var removal: SourceSubscription?
     @State private var showsSaveError = false
+
+    private var subscriptions: [SourceSubscription]? {
+        try? JSONDecoder().decode([SourceSubscription].self, from: stored)
+    }
+
+    private var urls: [URL] { (subscriptions ?? []).map(\.url) }
 
     var body: some View {
         if #available(iOS 16, *) {
@@ -22,36 +31,40 @@ struct SourcesView: View {
     }
 
     private var screen: some View {
-        let subscriptions = try? JSONDecoder().decode([SourceSubscription].self, from: stored)
-        return List {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Group {
             if let subscriptions {
                 if subscriptions.isEmpty {
-                    Text("Add an AltStore-compatible source to browse its apps.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(subscriptions) { source in
-                    NavigationLink {
-                        SourceCatalogView(source: source, repository: repository, install: install) { name in
-                            updateName(name, for: source.url)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(source.displayName).font(.headline)
-                            Text((source.url.host ?? "") + source.url.path)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+                    VStack(spacing: 12) {
+                        Image(systemName: "link.badge.plus").font(.system(size: 48))
+                            .accessibilityHidden(true)
+                        Text("Add an AltStore-compatible source to browse its apps.")
+                            .multilineTextAlignment(.center)
                     }
-                    .swipeActions(allowsFullSwipe: false) {
-                        Button(role: .destructive) { removal = source } label: {
-                            Label("Remove", systemImage: "trash")
+                    .foregroundStyle(.secondary)
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let matches = Dictionary(subscriptions.map { source in
+                        (source.url, browser.states[source.url]?.catalog?.apps(matching: search) ?? [])
+                    }, uniquingKeysWith: { first, _ in first })
+                    ScrollView {
+                        LazyVStack(spacing: 16) {
+                            ForEach(subscriptions) { source in
+                                SourceCatalogView(source: source, state: browser.states[source.url], apps: matches[source.url] ?? [],
+                                                  isFiltering: !search.isEmpty, isExpanded: expandedSources.contains(source.url),
+                                                  repository: repository, install: install,
+                                                  toggleExpansion: { toggleExpansion(for: source.url) },
+                                                  refresh: { Task { await browser.refresh(source.url, onLoad: updateName) } },
+                                                  remove: { removal = source })
+                            }
+                            if !search.isEmpty, matches.values.allSatisfy(\.isEmpty), urls.allSatisfy(isSettled) {
+                                Text("No matching apps.").foregroundStyle(.secondary).padding()
+                            }
                         }
+                        .padding()
                     }
-                    .contextMenu {
-                        Button(role: .destructive) { removal = source } label: {
-                            Label("Remove Source", systemImage: "trash")
-                        }
-                    }
+                    .refreshable { await browser.refreshAll(urls, onLoad: updateName) }
                 }
             } else {
                 Text("Saved sources could not be read.")
@@ -59,7 +72,25 @@ struct SourcesView: View {
             }
         }
         .navigationTitle("Sources")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "App, developer, or bundle identifier")
+        .task { await loadSubscriptions() }
+        .onChange(of: urls) { _ in
+            Task { await loadSubscriptions() }
+        }
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if browser.isRefreshingAll {
+                    ProgressView()
+                } else {
+                    Button {
+                        Task { await browser.refreshAll(urls, onLoad: updateName) }
+                    } label: {
+                        Label("Refresh All Sources", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(urls.isEmpty)
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Menu {
                     Button { showsImport = true } label: {
@@ -119,10 +150,29 @@ struct SourcesView: View {
         .alert("Could Not Save Sources", isPresented: $showsSaveError) {}
     }
 
-    private func add(_ source: SourceSubscription) throws {
+    private func loadSubscriptions() async {
+        let current = urls
+        browser.setSubscriptions(current)
+        expandedSources.formIntersection(Set(current))
+        await browser.loadMissing(current, onLoad: updateName)
+    }
+
+    private func isSettled(_ url: URL) -> Bool {
+        guard let state = browser.states[url], !state.isLoading else { return false }
+        return state.catalog != nil || state.error != nil
+    }
+
+    private func toggleExpansion(for url: URL) {
+        withAnimation(.easeInOut) {
+            if !expandedSources.insert(url).inserted { expandedSources.remove(url) }
+        }
+    }
+
+    private func add(_ source: SourceSubscription, catalog: SourceCatalog) throws {
         guard try merge([source]) else {
             throw SourceError.duplicateURL
         }
+        browser.remember(catalog, for: source.url)
     }
 
     private func merge(_ sources: [SourceSubscription]) throws -> Bool {
@@ -136,7 +186,7 @@ struct SourcesView: View {
         return true
     }
 
-    private func updateName(_ name: String, for url: URL) {
+    private func updateName(_ url: URL, _ name: String) {
         do {
             var current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
             guard let index = current.firstIndex(where: { $0.url == url }), current[index].name != name else { return }

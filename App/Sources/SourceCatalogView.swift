@@ -3,77 +3,90 @@ import SwiftUI
 
 struct SourceCatalogView: View {
     let source: SourceSubscription
+    let state: SourceBrowserModel.State?
+    let apps: [SourceApp]
+    let isFiltering: Bool
+    let isExpanded: Bool
     let repository: AppRepository
     let install: (URL) -> Void
-    let updateName: (String) -> Void
-    @State private var catalog: SourceCatalog?
-    @State private var query = ""
-    @State private var isRefreshing = false
-    @State private var errorMessage: String?
+    let toggleExpansion: () -> Void
+    let refresh: () -> Void
+    let remove: () -> Void
+
+    private var title: String { state?.catalog?.name ?? source.displayName }
 
     var body: some View {
-        List {
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(.secondary)
-            }
-            if let catalog {
-                let apps = catalog.apps(matching: query)
-                if apps.isEmpty {
-                    Text(catalog.apps.isEmpty ? "This source has no apps." : "No matching apps.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(apps) { app in
-                    NavigationLink {
-                        SourceAppDetailView(app: app, repository: repository, install: install)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name).font(.headline)
-                            Text(app.developerName ?? app.bundleIdentifier)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: toggleExpansion) {
+                    HStack(spacing: 10) {
+                        Image(systemName: isExpanded || isFiltering ? "chevron.down" : "chevron.right")
+                            .foregroundStyle(.secondary)
+                        SourceArtwork(url: state?.catalog?.iconURL ?? state?.catalog?.apps.lazy.compactMap(\.iconURL).first,
+                                      size: 36, cornerRadius: 8)
+                        Text(title).font(.title2.bold())
                     }
                 }
-            } else if errorMessage == nil {
-                ProgressView("Loading catalog…")
-            }
-        }
-        .navigationTitle(catalog?.name ?? source.displayName)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "App, developer, or bundle identifier")
-        .refreshable { await refresh() }
-        .task {
-            if catalog == nil { await refresh() }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    Label("Refresh Source", systemImage: "arrow.clockwise")
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("source-\(source.url.absoluteString)")
+                .accessibilityValue(isExpanded || isFiltering ? Text("Expanded") : Text("Collapsed"))
+                .contextMenu { actions }
+                Spacer()
+                if state?.isLoading == true {
+                    ProgressView()
+                } else {
+                    Menu {
+                        actions
+                    } label: {
+                        Label("Source Actions", systemImage: "ellipsis.circle")
+                            .labelStyle(.iconOnly)
+                            .imageScale(.large)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .disabled(isRefreshing)
+            }
+            if let subtitle = state?.catalog?.subtitle, !subtitle.isEmpty {
+                Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let error = state?.error {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                    Button("Refresh Source", action: refresh).font(.footnote)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            }
+            if (isExpanded || isFiltering), state?.catalog != nil {
+                LazyVStack(spacing: 12) {
+                    ForEach(apps.prefix(50)) { app in
+                        SourceAppCard(app: app, sourceTint: state?.catalog?.tintColor, repository: repository, install: install)
+                    }
+                    if apps.isEmpty && !isFiltering {
+                        Text("This source has no apps.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if apps.count > 50 {
+                        Text("Showing the first 50 apps. Search to find more.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            } else if state?.catalog == nil, state?.error == nil {
+                Text(source.url.host ?? source.url.absoluteString)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityHidden(source.displayName == source.url.host)
             }
         }
     }
 
-    @MainActor
-    private func refresh() async {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        do {
-            let updated = try await SourceClient().fetch(source.url)
-            try Task.checkCancellation()
-            catalog = updated
-            updateName(updated.name)
-            errorMessage = nil
-        } catch let error as SourceError {
-            errorMessage = error.localizedDescription
-        } catch {
-            if !Task.isCancelled {
-                errorMessage = String(localized: "Could not refresh this source. Try again.")
-            }
+    @ViewBuilder
+    private var actions: some View {
+        Button(action: refresh) {
+            Label("Refresh Source", systemImage: "arrow.clockwise")
+        }
+        .disabled(state?.isLoading == true)
+        Button(role: .destructive, action: remove) {
+            Label("Remove Source", systemImage: "trash")
         }
     }
 }
