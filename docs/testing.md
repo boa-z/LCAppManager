@@ -4,6 +4,8 @@ Run `HostAboutGuestSmokeTests/testAboutShowsRunningHostVersion` on a disposable 
 
 Add `TEST_RUNNER_LCM_ABOUT_DEVELOPER_SETTINGS=1` on a compatible disposable Host to check the five-tap gesture, edit and restore the Keep Selected App when Quit preference, and reset the shared symbol-offset cache. The native provider fixture covers all six Host preference keys and verifies which preferences the reset changes. Actual debugger waiting, tweak injection and LiveProcess watchdog behavior need separate runtime checks.
 
+For the developer exports, also set `TEST_RUNNER_LCM_ABOUT_BUNDLE_EXPORT` to the expected new `.app` under the disposable Host’s Documents directory. The test verifies the copied Host bundle ID, refusal to overwrite, and the disabled FLEX action on a Host without FLEX. Set `TEST_RUNNER_LCM_ABOUT_DYLD_EXPORT` to the expected new `Documents/dyld` path on a Simulator with a regular `/usr/lib/dyld` source. The provider fixture checks both copy types and verifies that staging disappears.
+
 ## Package and Simulator
 
 ```sh

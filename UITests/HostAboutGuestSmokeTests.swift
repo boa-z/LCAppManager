@@ -5,7 +5,8 @@ final class HostAboutGuestSmokeTests: XCTestCase {
     func testAboutShowsRunningHostVersion() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_ABOUT_HOST"] != nil)
-        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_ABOUT_HOST"]))
+        let hostID = try XCTUnwrap(environment["LCM_ABOUT_HOST"])
+        let host = XCUIApplication(bundleIdentifier: hostID)
         let guest = try XCTUnwrap(environment["LCM_ABOUT_GUEST"])
         let version = try XCTUnwrap(environment["LCM_ABOUT_VERSION"])
         host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -50,6 +51,38 @@ final class HostAboutGuestSmokeTests: XCTestCase {
             XCTAssertTrue(reset.exists, host.debugDescription)
             reset.tap()
             XCTAssertFalse(host.alerts["Couldn’t Update Setting"].exists)
+        }
+
+        if let destination = environment["LCM_ABOUT_BUNDLE_EXPORT"] {
+            let bundle = URL(fileURLWithPath: destination, isDirectory: true)
+            let export = host.buttons["Export Main Bundle"]
+            XCTAssertFalse(FileManager.default.fileExists(atPath: bundle.path))
+            for _ in 0..<5 where !export.isHittable { host.swipeUp() }
+            XCTAssertTrue(export.isHittable, host.debugDescription)
+            XCTAssertFalse(host.buttons["Show FLEX Overlay"].isEnabled)
+            export.tap()
+            let success = host.alerts["Export Complete"]
+            XCTAssertTrue(success.waitForExistence(timeout: 10), host.debugDescription)
+            let info = try NSDictionary(contentsOf: bundle.appendingPathComponent("Info.plist"), error: ())
+            XCTAssertEqual(info["CFBundleIdentifier"] as? String, hostID)
+            success.buttons["OK"].tap()
+            export.tap()
+            let duplicate = host.alerts["Export Unavailable"]
+            XCTAssertTrue(duplicate.staticTexts["A file with this name already exists in LiveContainer’s Documents folder."]
+                .waitForExistence(timeout: 5))
+            duplicate.buttons["OK"].tap()
+        }
+        if let destination = environment["LCM_ABOUT_DYLD_EXPORT"] {
+            let export = host.buttons["Export Dyld"]
+            for _ in 0..<5 where !export.isHittable { host.swipeUp() }
+            XCTAssertTrue(export.isHittable, host.debugDescription)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination))
+            export.tap()
+            let success = host.alerts["Export Complete"]
+            XCTAssertTrue(success.waitForExistence(timeout: 10), host.debugDescription)
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: destination))
+            XCTAssertGreaterThan(bytes.count, 32)
+            success.buttons["OK"].tap()
         }
     }
 }

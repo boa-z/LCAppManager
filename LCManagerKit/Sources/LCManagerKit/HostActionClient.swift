@@ -925,6 +925,32 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "resetSymbolOffsets"], as: [String: Bool].self)
     }
 
+    public enum DeveloperExport: String, Sendable {
+        case exportDyld, exportMainBundle
+    }
+
+    public enum DeveloperExportResult: String, Sendable {
+        case exported, exists, unavailable, failed
+    }
+
+    public func canShowDeveloperFLEX() -> Bool? {
+        developerTool("capabilities")?["canShowFLEX"] as? Bool
+    }
+
+    public func exportDeveloperFile(_ file: DeveloperExport) -> DeveloperExportResult {
+        guard let state = developerTool(file.rawValue)?["state"] as? String else { return .unavailable }
+        return DeveloperExportResult(rawValue: state) ?? .failed
+    }
+
+    @MainActor
+    public func showDeveloperFLEX() -> Bool {
+        developerTool("showFLEX")?["state"] as? String == "shown"
+    }
+
+    private func developerTool(_ operation: String) -> [String: Any]? {
+        invoke(["operation": operation], using: "lcManagerDeveloperToolsV1:") as? [String: Any]
+    }
+
     public func setPreference(_ preference: HostPreference, enabled: Bool) -> [String: Bool]? {
         workspace(["operation": "setPreference", "preference": preference.rawValue, "value": enabled],
                   as: [String: Bool].self)

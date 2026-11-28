@@ -1,0 +1,55 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -29,6 +29,7 @@
+ #include "LCManagerAppCompatibility.inc"
+ #include "LCManagerUninstall.inc"
+ #include "LCManagerWorkspace.inc"
++#include "LCManagerDeveloperTools.inc"
+ #include "LCManagerAppSigning.inc"
+ #include "LCManagerDataMigration.inc"
+ #include "LCManagerProtection.inc"
+@@ -279,3 +280,8 @@
++@protocol LCMFLEXManager <NSObject>
+++ (id<LCMFLEXManager>)sharedManager;
++- (void)showExplorer;
++@end
++
+ @implementation NSUserDefaults(LiveContainer)
+ + (instancetype)lcUserDefaults {
+     return lcUserDefaults;
+@@ -709,3 +715,34 @@
+++(NSDictionary *)lcManagerDeveloperToolsV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || ![data isKindOfClass:NSData.class] || data.length > 256) {
++        return nil;
++    }
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) {
++        return nil;
++    }
++    id operation = request[@"operation"];
++    if ([operation isEqual:@"exportMainBundle"]) {
++        return @{@"state": LCMExportDeveloperFile(lcMainBundle.bundleURL, lcmHostHome, YES)};
++    }
++    if ([operation isEqual:@"exportDyld"]) {
++        return @{@"state": LCMExportDeveloperFile([NSURL fileURLWithPath:@"/usr/lib/dyld"], lcmHostHome, NO)};
++    }
++    Class<LCMFLEXManager> flex = (Class<LCMFLEXManager>)NSClassFromString(@"FLEXManager");
++    BOOL canShow = [flex respondsToSelector:@selector(sharedManager)];
++    if ([operation isEqual:@"capabilities"]) {
++        return @{@"canShowFLEX": @(canShow)};
++    }
++    if ([operation isEqual:@"showFLEX"] && canShow && NSThread.isMainThread &&
++        UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
++        id<LCMFLEXManager> manager = [flex sharedManager];
++        if ([manager respondsToSelector:@selector(showExplorer)]) {
++            [manager showExplorer];
++            return @{@"state": @"shown"};
++        }
++    }
++    return nil;
++}
++
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;

@@ -5,6 +5,7 @@
 #include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerDeveloperTools.inc"
 #include "LCManagerAppSigning.inc"
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
@@ -2081,6 +2082,29 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
           [files fileExistsAtPath:loader.path], @"Folder deletion followed a nested symlink or left contents behind");
 }
 
+static void TestDeveloperExports(NSURL *base, NSURL *home) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *source = [base URLByAppendingPathComponent:@"Developer Fixture.app" isDirectory:YES];
+    Check([files createDirectoryAtURL:source withIntermediateDirectories:NO attributes:nil error:NULL],
+          @"Could not create export source");
+    NSData *sample = [@"original" dataUsingEncoding:NSUTF8StringEncoding];
+    NSURL *file = [source URLByAppendingPathComponent:@"dyld"];
+    Check([sample writeToURL:file atomically:YES], @"Could not write export fixture");
+    NSURL *documents = [home URLByAppendingPathComponent:@"Documents" isDirectory:YES];
+    NSURL *bundleCopy = [documents URLByAppendingPathComponent:source.lastPathComponent isDirectory:YES];
+    NSURL *fileCopy = [documents URLByAppendingPathComponent:file.lastPathComponent];
+    Check([LCMExportDeveloperFile(source, home.path, YES) isEqual:@"exported"] &&
+          [LCMExportDeveloperFile(file, home.path, NO) isEqual:@"exported"] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:[bundleCopy URLByAppendingPathComponent:@"dyld"]]] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:fileCopy]], @"Developer export produced unexpected output");
+    Check([LCMExportDeveloperFile(file, home.path, NO) isEqual:@"exists"] &&
+          [LCMExportDeveloperFile(file, home.path, YES) isEqual:@"unavailable"] &&
+          [sample isEqual:[NSData dataWithContentsOfURL:fileCopy]], @"Developer export replaced the destination");
+    for (NSString *name in [files contentsOfDirectoryAtPath:documents.path error:NULL]) {
+        Check(![name hasPrefix:@".LCMExport-"], @"Developer export left a staging directory");
+    }
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         Check(argc == 2, @"Pass a disposable fixture directory");
@@ -2333,6 +2357,7 @@ int main(int argc, char *argv[]) {
         TestUninstall(privateRoot, sharedRoot, home, group);
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
+        TestDeveloperExports(base, home);
         TestBulkCleanup(base);
         TestDataManagementFolders(base);
         TestKeychainCleanup();

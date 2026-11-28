@@ -8,6 +8,8 @@ The About section reads `CFBundleShortVersionString` and `LCVersionInfo` through
 
 Five taps on the version row read Developer Settings through `lcManagerWorkspaceV1:`. The bridge writes the same six Host defaults keys as the stock settings form. Reset Symbol Offsets removes `symbolOffsetCache` from shared defaults when that domain is available. The stock JIT termination callback that uses Keep Selected App when Quit is part of the original launcher, so Guest-only termination behavior needs separate verification.
 
+`lcManagerDeveloperToolsV1:` exports the runtime’s retained Host bundle or the system’s `/usr/lib/dyld` to Host Documents using the stock filename. The bridge copies into a staging directory and publishes the copy without replacing existing files. It also invokes the already-loaded FLEX manager on the main thread while the app is active. A Host without FLEX leaves that button disabled.
+
 | Source | Relevant behavior |
 | --- | --- |
 | [`LiveContainer/LCBootstrap.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/LCBootstrap.m), [`utils.h`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/utils.h) | Bootstrap retains the host bundle and defaults, sets `LC_HOME_PATH`, and supplies `lcUserDefaults`, `lcSharedDefaults`, and `lcAppGroupPath`. Guest bootstrap changes `HOME`, `CFFIXED_USER_HOME`, and the main bundle. Extension bootstrap takes paths from its request, with access depending on scoped bookmarks. |
