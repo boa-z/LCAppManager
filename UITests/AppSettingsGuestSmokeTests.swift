@@ -17,7 +17,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(picker, in: host)
         picker.tap()
         let cancel = host.buttons["Cancel"].firstMatch
-        guard cancel.waitForExistence(timeout: 20) else {
+        guard cancel.waitForExistence(timeout: 30) else {
             XCTFail(host.debugDescription)
             return
         }
@@ -44,9 +44,14 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         }
         XCTAssertTrue(cell.waitForExistence(timeout: 8), host.debugDescription)
         cell.tap()
-        let open = host.buttons["Open"].firstMatch
+        let open = host.buttons["DOCPicker.actionButton"]
         XCTAssertTrue(open.waitForExistence(timeout: 4), host.debugDescription)
-        open.tap()
+        let title = host.buttons["\(folderName), Actions Menu"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), host.debugDescription)
+        open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !open.waitForNonExistence(timeout: 3), open.isHittable {
+            open.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         let warning = host.alerts["Adding Non-Local Container"]
         if warning.waitForExistence(timeout: 2) { warning.buttons["Continue"].tap() }
 

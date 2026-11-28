@@ -19,3 +19,12 @@ index 14a97b5..e18a7da 100644
 +}
 +
  static LCMClassicModeProbe LCMGetClassicModeProbe(void) {
+diff --git a/TweakLoader/DocumentPicker.m b/TweakLoader/DocumentPicker.m
+index 79c1d99..076e8d6 100644
+--- a/TweakLoader/DocumentPicker.m
++++ b/TweakLoader/DocumentPicker.m
+@@ -29,0 +30,4 @@
++    if (!asCopy && contentTypes.count == 1 && [contentTypes.firstObject isEqual:UTTypeFolder] &&
++        [NSUserDefaults.lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return [self hook_initForOpeningContentTypes:contentTypes asCopy:NO];
++    }
