@@ -525,8 +525,24 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertEqual(lock.value as? String, "1")
         XCTAssertTrue(settings.exists)
         XCTAssertTrue(host.staticTexts["To completely hide apps, enable Strict Hiding mode in settings."].exists)
-        host.swipeDown()
+        if let languageCode = environment["LCM_APP_SETTINGS_LANGUAGE"] {
+            let language = host.buttons["app-language-picker"]
+            reveal(language, in: host)
+            XCTAssertLessThan(hide.frame.minY, language.frame.minY)
+            language.tap()
+            let option = host.descendants(matching: .any)["app-language-\(languageCode)"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5), host.debugDescription)
+            option.tap()
+            host.navigationBars.buttons[fixture].tap()
+            let name = Locale(identifier: "en_US").localizedString(forIdentifier: languageCode) ?? languageCode
+            XCTAssertTrue(language.label.contains(name), language.debugDescription)
+            language.tap()
+            host.staticTexts["Auto"].tap()
+            host.navigationBars.buttons[fixture].tap()
+            XCTAssertTrue(language.label.contains("Auto"), language.debugDescription)
+        }
         let remark = host.textFields.matching(identifier: "app-remark").firstMatch
+        for _ in 0..<5 where !remark.isHittable { host.swipeDown() }
         XCTAssertTrue(remark.isHittable, host.debugDescription)
         let originalRemark = (remark.value as? String).flatMap { $0 == remark.placeholderValue ? nil : $0 } ?? ""
         remark.tap()

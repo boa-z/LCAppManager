@@ -654,10 +654,12 @@ public struct HostActionClient: Sendable {
         return settings
     }
 
-    public func launchPreferences(for app: LCManagedApp, includeLanguages: Bool = true) -> HostLaunchPreferences? {
+    public func launchPreferences(for app: LCManagedApp, includeLanguages: Bool = true,
+                                  includeSelectedLanguage: Bool = false) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"
         fields["includeLanguages"] = includeLanguages
+        if includeSelectedLanguage { fields["includeSelectedLanguage"] = true }
         return readLaunchPreferences(fields)
     }
 
@@ -675,11 +677,15 @@ public struct HostActionClient: Sendable {
     public func protectedLaunchPreferences(for app: LCManagedApp,
                                            preferences: HostLaunchPreferences? = nil,
                                            expected: HostLaunchPreferences? = nil,
-                                           includeLanguages: Bool = true) -> HostLaunchPreferences? {
+                                           includeLanguages: Bool = true,
+                                           includeSelectedLanguage: Bool = false) -> HostLaunchPreferences? {
         guard app.isHidden || app.isLocked, (preferences == nil) == (expected == nil) else { return nil }
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = preferences == nil ? "read" : "save"
-        if preferences == nil { fields["includeLanguages"] = includeLanguages }
+        if preferences == nil {
+            fields["includeLanguages"] = includeLanguages
+            if includeSelectedLanguage { fields["includeSelectedLanguage"] = true }
+        }
         fields["preferences"] = preferences?.bridgeValues
         fields["expected"] = expected?.bridgeValues
         fields["expectedHidden"] = app.isHidden

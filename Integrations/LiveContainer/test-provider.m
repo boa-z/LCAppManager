@@ -608,6 +608,9 @@ static void TestLaunchPreferences(NSURL *home, NSURL *group) {
     Check([request(languageSave, YES)[@"selectedLanguage"] isEqual:@"zh-Hant"] && !request(languageSave, YES) &&
           [[NSDictionary dictionaryWithContentsOfURL:plist][@"LCSelectedLanguage"] isEqual:@"zh-Hant"],
           @"Language was not written using the native key or a stale edit was accepted");
+    NSDictionary *summary = request(@{@"includeSelectedLanguage": @YES}, YES);
+    Check([summary[@"selectedLanguage"] isEqual:@"zh-Hant"] && !summary[@"availableLanguages"],
+          @"Settings summary must report the selected language without enumerating options");
     Check([request(@{@"operation": @"save", @"preferences": beforeLanguage, @"expected": afterLanguage}, YES)
           isEqual:languages] && ![NSDictionary dictionaryWithContentsOfURL:plist][@"LCSelectedLanguage"],
           @"Automatic did not remove the native override");

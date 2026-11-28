@@ -294,6 +294,9 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                         values[@"selectedLanguage"] = currentLanguage;
                     }
                 }
+                if (LCMIsBoolean(request[@"includeSelectedLanguage"]) && [request[@"includeSelectedLanguage"] boolValue]) {
+                    values[@"selectedLanguage"] = currentLanguage;
+                }
                 result = values;
             } else if ([request[@"preferences"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *next = request[@"preferences"];

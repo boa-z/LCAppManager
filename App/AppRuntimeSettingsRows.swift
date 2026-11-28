@@ -30,10 +30,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                 } footer: {
                     if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("LiveContainer will try to acquire JIT permission before launching the app.")
-                            Text("An JavaScript file passed to StikDebug when JIT launching the app.")
-                        }
+                        Text("LiveContainer will try to acquire JIT permission before launching the app.\nAn JavaScript file passed to StikDebug when JIT launching the app.")
                     } else {
                         Text("LiveContainer will try to acquire JIT permission before launching the app.")
                     }
@@ -54,10 +51,8 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                     .disabled(!canEdit)
                 }
-                if let language = preferences.selectedLanguage, let languages = preferences.availableLanguages {
-                    languageSection(language, options: languages, preferences: preferences)
-                        .disabled(!canEdit)
-                }
+                languageSection(preferences.selectedLanguage ?? "")
+                    .disabled(!canEdit)
                 if preferences.fixes != nil {
                     Section {
                         Toggle("Fix File Picker", isOn: fix(\.fixFilePickerNew, in: preferences))
@@ -129,27 +124,11 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
         .task(id: app) { load() }
     }
 
-    private func languageSection(_ current: String, options: [String], preferences: HostLaunchPreferences) -> some View {
-        let languages = options.contains(current) || current.isEmpty ? options : options + [current]
-        let selection = setting(\.selectedLanguage, in: preferences, fallback: "")
-        return Section {
+    private func languageSection(_ current: String) -> some View {
+        Section {
             NavigationLink {
-                Form {
-                    Picker("Language", selection: selection) {
-                        Text("Auto").tag("")
-                        ForEach(languages, id: \.self) { language in
-                            VStack(alignment: .leading) {
-                                Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
-                                Text("\(Locale.current.localizedString(forIdentifier: language) ?? "") - \(language)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.gray)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("app-language-\(language)")
-                            .tag(language)
-                        }
-                    }
-                    .pickerStyle(.inline)
+                AppLanguageView(app: app) { updated in
+                    preferences = updated
                 }
             } label: {
                 HStack {
@@ -193,8 +172,15 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
 
     private func load() {
         let host = HostActionClient()
-        preferences = app.isLocked || app.isHidden
-            ? host.protectedLaunchPreferences(for: app) : host.launchPreferences(for: app)
+        let isProtected = app.isLocked || app.isHidden
+        let summary = isProtected
+            ? host.protectedLaunchPreferences(for: app, includeLanguages: false, includeSelectedLanguage: true)
+            : host.launchPreferences(for: app, includeLanguages: false, includeSelectedLanguage: true)
+        if let summary, summary.selectedLanguage == nil {
+            preferences = (isProtected ? host.protectedLaunchPreferences(for: app) : host.launchPreferences(for: app)) ?? summary
+        } else {
+            preferences = summary
+        }
         emulator = app.is32Bit ? host.emulatorPreference(for: app) : nil
         compatibility = host.appCompatibility(for: app)
         if #available(iOS 26, *), !app.is32Bit {
@@ -216,7 +202,9 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
     }
 
     private func save(_ edit: (inout HostLaunchPreferences) -> Void) {
-        guard canEdit, let current = preferences else { return }
+        guard canEdit, var current = preferences else { return }
+        let selectedLanguage = current.selectedLanguage
+        current.selectedLanguage = nil
         var updated = current
         edit(&updated)
         guard updated != current else { return }
@@ -224,7 +212,8 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
         let result = app.isLocked || app.isHidden
             ? host.protectedLaunchPreferences(for: app, preferences: updated, expected: current)
             : host.saveLaunchPreferences(updated, expected: current, for: app)
-        if let result {
+        if var result {
+            result.selectedLanguage = selectedLanguage
             preferences = result
         } else {
             load()
