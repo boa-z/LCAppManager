@@ -38,8 +38,8 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    BOOL canShow = [flex respondsToSelector:@selector(sharedManager)];
 +    if ([operation isEqual:@"capabilities"] || [operation isEqual:@"resetSideStore"]) {
 +        NSString *groupID = [LCSharedUtils appGroupID];
-+        NSURL *group = LCMDeveloperSideStoreGroup(groupID, [LCSharedUtils teamIdentifier]) ?
-+            [LCSharedUtils appGroupPath] : nil;
++        NSURL *group = [lcAppGroupPath isAbsolutePath] && LCMDeveloperSideStoreGroup(groupID, [LCSharedUtils teamIdentifier]) ?
++            [NSURL fileURLWithPath:lcAppGroupPath isDirectory:YES] : nil;
 +        if ([operation isEqual:@"resetSideStore"]) {
 +            return @{@"state": LCMResetDeveloperSideStore(group)};
 +        }
