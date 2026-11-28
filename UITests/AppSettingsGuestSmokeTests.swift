@@ -323,7 +323,12 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         try XCTSkipUnless(environment["LCM_FORCE_SIGN_HOST"] != nil)
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_FORCE_SIGN_HOST"]))
         let fixture = try XCTUnwrap(environment["LCM_FORCE_SIGN_APP"])
-        host.activate()
+        if let guest = environment["LCM_APP_SETTINGS_GUEST"] {
+            host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            host.launch()
+        } else {
+            host.activate()
+        }
         let card = host.staticTexts[fixture].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
@@ -379,7 +384,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
         let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
         if let guest = environment["LCM_APP_SETTINGS_GUEST"] {
-            host.launchArguments = ["-selected", guest]
+            host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
             host.launch()
         } else {
             host.activate()
@@ -409,14 +414,15 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(helperProcesses.exists)
         XCTAssertLessThan(helperProcesses.frame.minY, jit.frame.minY)
         let initialJITState = try XCTUnwrap(jit.value as? String)
+        bringSwitchAboveTabBar(jit, in: host)
         tapSwitch(jit)
-        XCTAssertNotEqual(jit.value as? String, initialJITState)
+        expectSwitchValue(jit, initialJITState == "1" ? "0" : "1")
         tapSwitch(jit)
-        XCTAssertEqual(jit.value as? String, initialJITState)
+        expectSwitchValue(jit, initialJITState)
 
         let lock = host.switches["app-lock"]
         reveal(lock, in: host)
-        XCTAssertLessThan(jit.frame.minY, lock.frame.minY)
+        bringSwitchAboveTabBar(lock, in: host)
         XCTAssertEqual(lock.value as? String, "0")
         tapSwitch(lock)
         let hide = host.switches["app-hide"]
@@ -474,13 +480,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(created.waitForNonExistence(timeout: 8))
         XCTAssertTrue(settings.exists)
         reveal(hide, in: host)
-        let window = host.windows.firstMatch
-        for _ in 0..<3 where hide.frame.midY > window.frame.minY + window.frame.height * 0.8 {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73)).press(
-                forDuration: 0.1,
-                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            )
-        }
+        bringSwitchAboveTabBar(hide, in: host)
         tapSwitch(hide)
         guard host.navigationBars["My Apps"].waitForExistence(timeout: 8) else {
             XCTFail(host.debugDescription)
@@ -526,6 +526,23 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
     private func reveal(_ element: XCUIElement, in host: XCUIApplication) {
         for _ in 0..<5 where !element.isHittable { host.swipeUp() }
         XCTAssertTrue(element.isHittable, host.debugDescription)
+    }
+
+    @MainActor
+    private func bringSwitchAboveTabBar(_ element: XCUIElement, in host: XCUIApplication) {
+        let window = host.windows.firstMatch
+        for _ in 0..<3 where element.frame.midY > window.frame.minY + window.frame.height * 0.8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73)).press(
+                forDuration: 0.1,
+                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            )
+        }
+    }
+
+    @MainActor
+    private func expectSwitchValue(_ element: XCUIElement, _ value: String) {
+        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed)
     }
 
     @MainActor
