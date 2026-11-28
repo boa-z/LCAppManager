@@ -33,6 +33,9 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var launchInProgress = false
+    @State private var showsClassicJIT = false
+    @State private var classicJITTicket: String?
+    @State private var runClassicWithoutJIT = false
     @State private var currentLaunch: AppLaunch?
     @State private var launchError: String?
     @State private var appDetailsPath: [LCManagedApp] = []
@@ -296,6 +299,14 @@ struct AppsView: View {
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
                 HostStatusView(host: host, switchMode: switchMode)
+            }
+        }
+        .sheet(isPresented: $showsClassicJIT, onDismiss: finishClassicJIT) {
+            if #available(iOS 16, *), let classicJITTicket {
+                ClassicJITSheet(ticket: classicJITTicket) { run in
+                    runClassicWithoutJIT = run
+                    showsClassicJIT = false
+                }
             }
         }
         .sheet(isPresented: $showsInstall, onDismiss: downloadSheetDidDismiss) {
@@ -1145,8 +1156,25 @@ struct AppsView: View {
 
     @MainActor
     private func openRedirectedURLAfterLaunch() {
+        guard classicJITTicket == nil else { return }
         launchInProgress = false
         openRedirectedURL()
+    }
+
+    @MainActor
+    private func finishClassicJIT() {
+        guard let ticket = classicJITTicket else { return }
+        classicJITTicket = nil
+        let run = runClassicWithoutJIT
+        runClassicWithoutJIT = false
+        if !HostActionClient().finishClassicJIT(ticket, run: run) && run {
+            acceptLaunch(.refused("LiveContainer could not start the selected app."))
+        }
+        if run {
+            launchInProgress = false
+        } else {
+            openRedirectedURLAfterLaunch()
+        }
     }
 
     @MainActor
@@ -1154,6 +1182,9 @@ struct AppsView: View {
         switch result {
         case .nativeWindow(let ticket):
             openNativeGuestWindow?(ticket)
+        case .classicJIT(let ticket):
+            classicJITTicket = ticket
+            showsClassicJIT = true
         case .refused(let error):
             launchError = error
             failedSwitch = true

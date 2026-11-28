@@ -22,6 +22,15 @@ struct JITRequestTest {
             }
             precondition(debugger.requestURL(hostIdentifier: host, appName: appName, pid: 0, script: nil) == nil)
             precondition(debugger.requestURL(hostIdentifier: "", appName: appName, pid: 71, script: nil) == nil)
+            guard let classic = debugger.requestURL(hostIdentifier: host, appName: appName, script: script),
+                  let classicComponents = URLComponents(url: classic, resolvingAgainstBaseURL: false) else {
+                fatalError("Expected a valid classic debugger route")
+            }
+            let classicQuery = Dictionary(uniqueKeysWithValues: (classicComponents.queryItems ?? []).map { ($0.name, $0.value) })
+            precondition(classicQuery["pid"] == nil && classicQuery["forcePID"] == nil)
+            precondition(classicQuery[debugger == .stik ? "bundle-id" : "bundleId"] == host)
+            precondition(classicQuery[debugger == .stik ? "script-data" : "script"] == script)
+            precondition(classicComponents.percentEncodedQuery?.contains("+") == false)
         }
     }
 }

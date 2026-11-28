@@ -1,0 +1,428 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index c51e188..de8d3a7 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -84,6 +84,9 @@ + (BOOL)discardReview;
+ 
+ @protocol LCMMultitaskLaunch
+ + (BOOL)isStartingGuest;
+++ (BOOL)startClassicJIT:(NSString *)ticket debuggerGuest:(NSDictionary *(^)(NSString *))debuggerGuest
++                   log:(void (^)(NSString *))log;
+++ (BOOL)finishClassicJIT:(NSString *)ticket run:(BOOL)run;
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
+            multitaskOverride:(NSNumber *)multitaskOverride
+@@ -989,6 +992,31 @@ +(UIViewController *)lcManagerMountNativeWindowV1:(NSString *)ticket status:(voi
+     return [(Class<LCMNativeWindow>)NSClassFromString(@"LCManagerNativeWindow") mountTicket:ticket status:status];
+ }
+ 
+++(NSNumber *)lcManagerStartClassicJITV1:(NSString *)ticket log:(void (^)(NSString *))log {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![ticket isKindOfClass:NSString.class] || ticket.length != 36 || !log) return @NO;
++    Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
++    return @([launcher startClassicJIT:ticket debuggerGuest:^NSDictionary *(NSString *scheme) {
++        if (![scheme isEqual:@"stikjit"] && ![scheme isEqual:@"stosdebug"]) return nil;
++        NSURL *privateRoot = LCMApplicationsRoot(lcmHostHome, @"Documents");
++        NSURL *sharedRoot = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
++        if ([sharedRoot.path isEqual:privateRoot.path]) sharedRoot = nil;
++        NSMutableArray *matches = [NSMutableArray array];
++        if (!LCMAppendApps(privateRoot, @"private", matches, LCMCatalogVisible, scheme) ||
++            !LCMAppendApps(sharedRoot, @"shared", matches, LCMCatalogVisible, scheme)) return nil;
++        return matches.firstObject;
++    } log:log]);
++}
++
+++(NSNumber *)lcManagerFinishClassicJITV1:(NSString *)ticket run:(NSNumber *)run {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![ticket isKindOfClass:NSString.class] || ticket.length != 36 || !LCMIsBoolean(run)) return @NO;
++    Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
++    return @([launcher finishClassicJIT:ticket run:run.boolValue]);
++}
++
+ +(void)lcManagerReleaseNativeWindowV1:(NSString *)ticket {
+     if (!isLiveProcess && NSThread.isMainThread && [lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] &&
+         [ticket isKindOfClass:NSString.class] && ticket.length == 36) {
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index e87cdf1..c60faa6 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -4,9 +4,71 @@ import UIKit
+ @MainActor
+ @objc(LCManagerMultitask)
+ final class LCManagerMultitask: NSObject {
++    private struct ClassicJIT {
++        let ticket = UUID().uuidString
++        let app: LCAppInfo
++        let directory: String
++        let container: String
++        let openURL: String?
++        let defaults: UserDefaults
++        let validate: (String) -> Bool
++
++        var ownsSelection: Bool {
++            defaults.string(forKey: "selected") == directory &&
++                defaults.string(forKey: "selectedContainer") == container &&
++                defaults.string(forKey: "launchAppUrlScheme") == openURL
++        }
++    }
++
+     private static var launchInProgress = false
++    private static var classicJIT: ClassicJIT?
++    private static var classicJITTask: Task<Void, Never>?
++
++    @objc static var isStartingGuest: Bool { launchInProgress || classicJIT != nil }
+ 
+-    @objc static var isStartingGuest: Bool { launchInProgress }
++    @objc(startClassicJIT:debuggerGuest:log:)
++    static func startClassicJIT(ticket: String, debuggerGuest: @escaping (String) -> NSDictionary?,
++                                log: @escaping (String) -> Void) -> Bool {
++        guard let request = classicJIT, request.ticket == ticket, classicJITTask == nil,
++              request.validate(request.container), request.defaults.object(forKey: "selected") == nil,
++              let hostBundle = UserDefaults.lcMainBundle() else { return false }
++        request.defaults.set(request.container, forKey: "selectedContainer")
++        request.defaults.set(request.openURL, forKey: "launchAppUrlScheme")
++        request.defaults.set(request.directory, forKey: "selected")
++        request.defaults.synchronize()
++        classicJITTask = Task { @MainActor in
++            guard !Task.isCancelled else { return }
++            _ = await LCUtils.askForJIT(withScript: request.app.jitLaunchScriptJs, appName: request.app.displayName(),
++                                       classicMode: request.app.defaultClassicMode, hostBundle: hostBundle,
++                                       hostSettings: UserDefaults.lcShared() ?? request.defaults, debuggerGuest: { scheme in
++                guard let app = debuggerGuest(scheme), let directory = app["directory"] as? String else { return nil }
++                return LCUtils.JITDebuggerGuest(directory: directory, container: app["defaultContainerID"] as? String,
++                                               isShared: app["scope"] as? String == "shared")
++            }, onServerMessage: { message in
++                guard classicJIT?.ticket == ticket, !Task.isCancelled else { return }
++                log(message)
++            })
++        }
++        return true
++    }
++
++    @objc(finishClassicJIT:run:)
++    static func finishClassicJIT(ticket: String, run: Bool) -> Bool {
++        guard let request = classicJIT, request.ticket == ticket else { return false }
++        let staged = classicJITTask != nil
++        classicJITTask?.cancel()
++        classicJITTask = nil
++        classicJIT = nil
++        guard staged, request.ownsSelection else { return !run }
++        if run, request.validate(request.container), LCSharedUtils.launchToGuestApp(withClassicMode: request.app.defaultClassicMode) {
++            return true
++        }
++        request.defaults.removeObject(forKey: "selected")
++        request.defaults.removeObject(forKey: "selectedContainer")
++        request.defaults.removeObject(forKey: "launchAppUrlScheme")
++        request.defaults.synchronize()
++        return !run
++    }
+ 
+     @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:progress:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+@@ -29,7 +91,7 @@ final class LCManagerMultitask: NSObject {
+                                validate: @escaping (String) -> Bool,
+                                progress: ((Double) -> Void)?,
+                                completion: @escaping (NSDictionary) -> Void) {
+-        guard !launchInProgress else {
++        guard !isStartingGuest else {
+             completion(["state": "failed", "message": "LiveContainer is already starting an app."])
+             return
+         }
+@@ -40,6 +102,38 @@ final class LCManagerMultitask: NSObject {
+         }
+         app.relativeBundlePath = directory
+         app.isShared = shared
++        let globalTweaks = hostDocuments.appendingPathComponent("Tweaks", isDirectory: true)
++        let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
++            .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
++        func launchClassic() {
++            #if !targetEnvironment(simulator) || LCM_SIMULATE_CLASSIC_JIT
++            if app.isJITNeeded || app.is32bit,
++               let container = requestedContainer ?? app.dataUUID,
++               let defaults = UserDefaults.lc(),
++               LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil {
++                launchInProgress = true
++                Task { @MainActor in
++                    defer { launchInProgress = false }
++                    do {
++                        try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
++                                                                 signingProgress: progress)
++                        guard validate(container), LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
++                            completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
++                            return
++                        }
++                        let request = ClassicJIT(app: app, directory: directory, container: container, openURL: openURL,
++                                                 defaults: defaults, validate: validate)
++                        classicJIT = request
++                        completion(["state": "classicJIT", "ticket": request.ticket])
++                    } catch {
++                        completion(["state": "failed", "message": error.localizedDescription])
++                    }
++                }
++                return
++            }
++            #endif
++            completion(["state": "classic"])
++        }
+         if let container = requestedContainer ?? app.dataUUID,
+            app.containers.contains(where: { $0.folderName == container }) {
+             if #available(iOS 16.1, *), canOpenNative,
+@@ -56,7 +150,7 @@ final class LCManagerMultitask: NSObject {
+         let prefersMultitask = multitaskOverride ?? (app.multitaskSpecified == .yes ||
+             (app.multitaskSpecified == .default && defaultMultitask))
+         guard prefersMultitask, app.defaultClassicMode == 0 else {
+-            completion(["state": "classic"])
++            launchClassic()
+             return
+         }
+         guard let container = requestedContainer ?? app.dataUUID,
+@@ -79,7 +173,7 @@ final class LCManagerMultitask: NSObject {
+                   let selected = JITEnablerType(rawValue: backend)?.standaloneDebugger,
+                   let scheme = selected.schemeURL, UIApplication.shared.canOpenURL(scheme),
+                   UserDefaults.lcMainBundle()?.bundleIdentifier?.isEmpty == false else {
+-                completion(["state": "classic"])
++                launchClassic()
+                 return
+             }
+             debugger = selected
+@@ -88,7 +182,7 @@ final class LCManagerMultitask: NSObject {
+         }
+         #endif
+         if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes, nativeMode, !canOpenNative {
+-            completion(["state": "classic"])
++            launchClassic()
+             return
+         }
+         guard LCUtils.liveProcessBundleIdentifier() != nil else {
+@@ -98,9 +192,6 @@ final class LCManagerMultitask: NSObject {
+         launchInProgress = true
+         Task { @MainActor in
+             defer { launchInProgress = false }
+-            let globalTweaks = hostDocuments.appendingPathComponent("Tweaks", isDirectory: true)
+-            let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
+-                .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
+             do {
+                 try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
+                                                          signingProgress: progress)
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index 8221e22..f50dba6 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -286,15 +286,26 @@ extension LCUtils {
+         }
+     }
+     
+-    public static func askForJIT(withScript script: String? = nil, appName: String? = nil, classicMode: UInt = 0, onServerMessage: ((String) -> Void)? = nil) async -> Bool {
++    struct JITDebuggerGuest {
++        let directory: String
++        let container: String?
++        let isShared: Bool
++    }
++
++    @MainActor
++    static func askForJIT(withScript script: String? = nil, appName: String? = nil, classicMode: UInt = 0,
++                          hostBundle: Bundle = .main, hostSettings: UserDefaults? = nil,
++                          debuggerGuest: ((String) -> JITDebuggerGuest?)? = nil,
++                          onServerMessage: ((String) -> Void)? = nil) async -> Bool {
+         // if LiveContainer is installed by TrollStore
+-        let tsPath = "\(Bundle.main.bundlePath)/../_TrollStore"
++        let tsPath = "\(hostBundle.bundlePath)/../_TrollStore"
+         if (access((tsPath as NSString).utf8String, 0) == 0) {
+             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+             return true
+         }
+         
+-        guard let groupUserDefaults = UserDefaults(suiteName: LCSharedUtils.appGroupID()),
++        guard let hostIdentifier = hostBundle.bundleIdentifier,
++              let groupUserDefaults = hostSettings ?? UserDefaults(suiteName: LCSharedUtils.appGroupID()),
+               let jitEnabler = JITEnablerType(rawValue: groupUserDefaults.integer(forKey: "LCJITEnablerType")) else {
+             return false
+         }
+@@ -310,7 +321,7 @@ extension LCUtils {
+             onServerMessage?("Please make sure the VPN is connected if the server is not in your local network.")
+             
+             do {
+-                let launchJITUrlStr = "\(sideJITServerAddress)/\(deviceUDID)/\(Bundle.main.bundleIdentifier ?? "")"
++                let launchJITUrlStr = "\(sideJITServerAddress)/\(deviceUDID)/\(hostIdentifier)"
+                 guard let launchJITUrl = URL(string: launchJITUrlStr) else { return false }
+                 let session = URLSession.shared
+                 
+@@ -361,7 +372,7 @@ extension LCUtils {
+                 }
+                 
+                 // open safari to use /launch_app api
+-                if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/launch_app/\(Bundle.main.bundleIdentifier!)") {
++                if let mountStatusUrl = URL(string: "\(JITStresmerEBAddress)/launch_app/\(hostIdentifier)") {
+                     onServerMessage?("JIT acquisition will continue in the default browser.")
+                     await UIApplication.shared.open(mountStatusUrl)
+                 }
+@@ -371,106 +382,43 @@ extension LCUtils {
+             } catch {
+                 onServerMessage?("Failed to contact JitStreamer-EB server: \(error)")
+             }
+-        } else if jitEnabler == .StosDebug || jitEnabler == .StosDebugLC {
+-            guard let appName else { onServerMessage?("Unable to get App Name, Please try again."); return false }
+-            var launchURLStr = "stosdebug://enableJIT?bundleId=\(Bundle.main.bundleIdentifier!)&appName=\(appName)"
+-            
+-            if let script = script, !script.isEmpty {
+-                launchURLStr += "&script=\(script)"
+-            }
+-            
+-            if jitEnabler == .StosDebugLC {
+-                let encodedStr = Data(launchURLStr.utf8).base64EncodedString()
+-
+-
+-                var appToLaunch: LCAppModel? = nil
+-                // find an app that can respond to stikjit://
+-                appLoop:
+-                for app in DataManager.shared.model.apps {
+-                    if let schemes = app.appInfo.urlSchemes() {
+-                        for scheme in schemes {
+-                            if let scheme = scheme as? String, scheme == "stosdebug" {
+-                                appToLaunch = app
+-                                break appLoop
+-                            }
+-                        }
+-                    }
+-                }
+-                guard let appToLaunch else {
+-                    onServerMessage?("StosDebug is not installed in LiveContainer.")
+-                    return false
+-                }
+-                
+-                if !appToLaunch.uiIsShared {
+-                    onServerMessage?("StosDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
+-                    return false
+-                }
+-                // check if stosdebug is already running
+-                var freeScheme = LCSharedUtils.getContainerUsingLCScheme(withFolderName: appToLaunch.uiDefaultDataFolder)
+-                
+-                if(freeScheme == nil) {
+-                    // if not, try to find a free lc
+-                    forEachInstalledLC(isFree: true) { scheme, shouldBreak in
+-                        freeScheme = scheme
+-                        shouldBreak = true
+-                    }
+-                }
+-                guard let freeScheme else {
+-                    onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
+-                    return false
+-                }
+-                
+-                let launchURL = URL(string: "\(freeScheme)://open-url?url=\(encodedStr)")!
+-                LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
+-                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
+-                LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+-                onServerMessage?("JIT acquisition will continue in another LiveContainer.")
+-                
++        } else if jitEnabler == .SideStore {
++            onServerMessage?("JIT acquisition will continue in SideStore.")
++            if let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(hostIdentifier)") {
+                 await UIApplication.shared.open(launchURL)
+-            } else {
+-                onServerMessage?("JIT acquisition will continue in StosDebug.")
+-                
+-                await UIApplication.shared.open(URL(string: launchURLStr)!)
+             }
+-            
+-        } else if jitEnabler == .StikJIT || jitEnabler == .StikJITLC {
+-            var launchURLStr = "stikjit://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)"
+-
+-            if let script = script, !script.isEmpty {
+-                launchURLStr += "&script-data=\(script)"
+-            }
+-            let launchURL : URL
+-            if jitEnabler == .StikJITLC {
+-                let encodedStr = Data(launchURLStr.utf8).base64EncodedString()
+-
+-
+-                var appToLaunch: LCAppModel? = nil
+-                // find an app that can respond to stikjit://
+-                appLoop:
+-                for app in DataManager.shared.model.apps {
+-                    if let schemes = app.appInfo.urlSchemes() {
+-                        for scheme in schemes {
+-                            if let scheme = scheme as? String, scheme == "stikjit" {
+-                                appToLaunch = app
+-                                break appLoop
+-                            }
+-                        }
++        } else {
++            let debugger: LCStandaloneJITDebugger = [.StosDebug, .StosDebugLC].contains(jitEnabler) ? .stos : .stik
++            let debuggerName = debugger == .stos ? "StosDebug" : "StikDebug"
++            guard let url = debugger.requestURL(hostIdentifier: hostIdentifier, appName: appName, script: script) else {
++                onServerMessage?("Unable to prepare the JIT debugger request.")
++                return false
++            }
++            if jitEnabler.standaloneDebugger != nil {
++                onServerMessage?("JIT acquisition will continue in \(debuggerName).")
++                await UIApplication.shared.open(url)
++            } else {
++                let guest: JITDebuggerGuest?
++                if let debuggerGuest {
++                    guest = debuggerGuest(debugger.rawValue)
++                } else {
++                    guest = DataManager.shared.model.apps.first {
++                        $0.appInfo.urlSchemes()?.contains(debugger.rawValue) == true
++                    }.map {
++                        JITDebuggerGuest(directory: $0.appInfo.relativeBundlePath, container: $0.uiDefaultDataFolder,
++                                         isShared: $0.uiIsShared)
+                     }
+                 }
+-                guard let appToLaunch else {
+-                    onServerMessage?("StikDebug is not installed in LiveContainer.")
++                guard let guest else {
++                    onServerMessage?("\(debuggerName) is not installed in LiveContainer.")
+                     return false
+                 }
+-                
+-                if !appToLaunch.uiIsShared {
+-                    onServerMessage?("StikDebug is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
++                guard guest.isShared else {
++                    onServerMessage?("\(debuggerName) is installed in LiveContainer, but is not a shared app. Convert it to a shared app to continue.")
+                     return false
+                 }
+-                // check if stikdebug is already running
+-                var freeScheme = LCSharedUtils.getContainerUsingLCScheme(withFolderName: appToLaunch.uiDefaultDataFolder)
+-                
+-                if(freeScheme == nil) {
+-                    // if not, try to find a free lc
++                var freeScheme = guest.container.flatMap { LCSharedUtils.getContainerUsingLCScheme(withFolderName: $0) }
++                if freeScheme == nil {
+                     forEachInstalledLC(isFree: true) { scheme, shouldBreak in
+                         freeScheme = scheme
+                         shouldBreak = true
+@@ -480,22 +428,17 @@ extension LCUtils {
+                     onServerMessage?("No free LiveContainer is available. Please either: \n(1)close one, \n(2)install a new one, \n(3)choose another method to enable JIT.")
+                     return false
+                 }
+-                
+-                launchURL = URL(string: "\(freeScheme)://open-url?url=\(encodedStr)")!
+-                LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
+-                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
+-                LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
++                var route = URLComponents()
++                route.scheme = freeScheme
++                route.host = "open-url"
++                route.queryItems = [URLQueryItem(name: "url", value: Data(url.absoluteString.utf8).base64EncodedString())]
++                guard let launchURL = route.url else { return false }
++                groupUserDefaults.set(freeScheme, forKey: "LCLaunchExtensionScheme")
++                groupUserDefaults.set(guest.directory, forKey: "LCLaunchExtensionBundleID")
++                groupUserDefaults.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+                 onServerMessage?("JIT acquisition will continue in another LiveContainer.")
+-                
+-            } else {
+-                launchURL = URL(string: launchURLStr)!
+-                onServerMessage?("JIT acquisition will continue in StikDebug.")
++                await UIApplication.shared.open(launchURL)
+             }
+-            await UIApplication.shared.open(launchURL)
+-        } else if jitEnabler == .SideStore {
+-            onServerMessage?("JIT acquisition will continue in SideStore.")
+-            let launchURL = URL(string: "sidestore://enable-jit?bundle-id=\(Bundle.main.bundleIdentifier!)")!
+-            await UIApplication.shared.open(launchURL)
+         }
+         return false
+     }

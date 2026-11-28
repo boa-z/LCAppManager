@@ -2,6 +2,34 @@ import XCTest
 
 final class JITGuestSmokeTests: XCTestCase {
     @MainActor
+    func testClassicJITWaitsForDebugger() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_CLASSIC_JIT_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_CLASSIC_JIT_HOST"]))
+        let appName = try XCTUnwrap(environment["LCM_CLASSIC_JIT_APP"])
+        let debugger = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_CLASSIC_JIT_DEBUGGER"]))
+        host.launch()
+        let run = host.buttons["Run \(appName)"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10), host.debugDescription)
+        run.tap()
+        XCTAssertTrue(debugger.wait(for: .runningForeground, timeout: 10), host.debugDescription)
+        host.activate()
+
+        let waiting = host.navigationBars["Waiting for JIT"]
+        XCTAssertTrue(waiting.waitForExistence(timeout: 8), host.debugDescription)
+        let dispatchLog = host.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "JIT acquisition will continue in"))
+        XCTAssertTrue(dispatchLog.firstMatch.exists, host.debugDescription)
+        let runWithoutJIT = host.buttons["Run without JIT"]
+        XCTAssertTrue(runWithoutJIT.isEnabled)
+        if environment["LCM_CLASSIC_JIT_RUN_WITHOUT"] == "1" {
+            runWithoutJIT.tap()
+        } else {
+            host.buttons["Cancel"].firstMatch.tap()
+            XCTAssertTrue(waiting.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    @MainActor
     func testJITEnablerControlsFieldsAndPersistsHostValues() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_JIT_HOST"] != nil)

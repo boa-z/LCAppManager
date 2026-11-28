@@ -1021,6 +1021,7 @@ public struct HostActionClient: Sendable {
     public enum GuestLaunchResult: Sendable {
         case opened
         case nativeWindow(String)
+        case classicJIT(String)
         case refused(String?)
     }
 
@@ -1138,6 +1139,9 @@ public struct HostActionClient: Sendable {
             switch response["state"] {
             case "opened": return .opened
             case "classic": break
+            case "classicJIT":
+                guard let ticket = response["ticket"], UUID(uuidString: ticket) != nil else { return .refused(nil) }
+                return .classicJIT(ticket)
             case "native":
                 if supportsNativeWindows, let ticket = response["ticket"], UUID(uuidString: ticket) != nil {
                     return .nativeWindow(ticket)
@@ -1154,6 +1158,27 @@ public struct HostActionClient: Sendable {
     }
 
     #if os(iOS)
+    @MainActor
+    public func startClassicJIT(_ ticket: String, log: @escaping (String) -> Void) -> Bool {
+        guard let (method, selector) = bridgeMethod(named: "lcManagerStartClassicJITV1:log:",
+                                                    argumentTypes: ["@", "@?"]) else { return false }
+        typealias Log = @convention(block) (NSString) -> Void
+        typealias Start = @convention(c) (AnyClass, Selector, NSString, @escaping Log) -> Unmanaged<NSNumber>?
+        let start = unsafeBitCast(method_getImplementation(method), to: Start.self)
+        return start(UserDefaults.self, selector, ticket as NSString) { log($0 as String) }?
+            .takeUnretainedValue().boolValue == true
+    }
+
+    @MainActor
+    public func finishClassicJIT(_ ticket: String, run: Bool) -> Bool {
+        guard let (method, selector) = bridgeMethod(named: "lcManagerFinishClassicJITV1:run:",
+                                                    argumentTypes: ["@", "@"]) else { return false }
+        typealias Finish = @convention(c) (AnyClass, Selector, NSString, NSNumber) -> Unmanaged<NSNumber>?
+        let finish = unsafeBitCast(method_getImplementation(method), to: Finish.self)
+        return finish(UserDefaults.self, selector, ticket as NSString, NSNumber(value: run))?
+            .takeUnretainedValue().boolValue == true
+    }
+
     @MainActor
     public func mountNativeWindow(_ ticket: String, status: @escaping (String) -> Void) -> UIViewController? {
         guard let (method, selector) = bridgeMethod(named: "lcManagerMountNativeWindowV1:status:",

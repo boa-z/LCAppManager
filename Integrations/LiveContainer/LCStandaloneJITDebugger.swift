@@ -6,23 +6,26 @@ enum LCStandaloneJITDebugger: String {
 
     var schemeURL: URL? { URL(string: "\(rawValue)://") }
 
-    func requestURL(hostIdentifier: String, appName: String, pid: Int, script: String?) -> URL? {
-        guard !hostIdentifier.isEmpty, pid > 0 else { return nil }
+    func requestURL(hostIdentifier: String, appName: String?, pid: Int? = nil, script: String?) -> URL? {
+        guard !hostIdentifier.isEmpty, pid.map({ $0 > 0 }) != false else { return nil }
         var components = URLComponents()
         components.scheme = rawValue
         var query: [URLQueryItem]
         switch self {
         case .stik:
             components.host = "enable-jit"
-            query = [URLQueryItem(name: "bundle-id", value: hostIdentifier), URLQueryItem(name: "pid", value: String(pid))]
+            query = [URLQueryItem(name: "bundle-id", value: hostIdentifier)]
         case .stos:
+            guard let appName else { return nil }
             components.host = "enableJIT"
             query = [
                 URLQueryItem(name: "bundleId", value: hostIdentifier),
-                URLQueryItem(name: "appName", value: appName),
-                URLQueryItem(name: "pid", value: String(pid)),
-                URLQueryItem(name: "forcePID", value: "true")
+                URLQueryItem(name: "appName", value: appName)
             ]
+        }
+        if let pid {
+            query.append(URLQueryItem(name: "pid", value: String(pid)))
+            if self == .stos { query.append(URLQueryItem(name: "forcePID", value: "true")) }
         }
         if let script, !script.isEmpty {
             query.append(URLQueryItem(name: self == .stik ? "script-data" : "script", value: script))
