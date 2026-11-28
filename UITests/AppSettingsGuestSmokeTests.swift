@@ -224,16 +224,19 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         picker.tap()
         if environment["LCM_EXTERNAL_FOLDER_SELECT"] != "1" {
             let cancel = host.buttons["Cancel"].firstMatch
-            if !cancel.waitForExistence(timeout: 8) {
-                let more = host.buttons["TopOverflowBarButtonItem"].firstMatch
-                if more.waitForExistence(timeout: 15) { more.tap() }
+            if cancel.waitForExistence(timeout: 4), cancel.isHittable {
+                cancel.tap()
+                XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), host.debugDescription)
+            } else {
+                let open = host.buttons["DOCPicker.actionButton"]
+                XCTAssertTrue(open.waitForExistence(timeout: 8), host.debugDescription)
+                let window = host.windows.firstMatch
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.078)).press(
+                    forDuration: 0.1,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                )
+                XCTAssertTrue(open.waitForNonExistence(timeout: 5), host.debugDescription)
             }
-            guard cancel.waitForExistence(timeout: 8) else {
-                XCTFail(host.debugDescription)
-                return
-            }
-            cancel.tap()
-            XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), host.debugDescription)
             XCTAssertTrue(picker.waitForExistence(timeout: 5))
             XCTAssertFalse(host.alerts["Error"].exists)
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
