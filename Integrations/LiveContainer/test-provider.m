@@ -1995,6 +1995,36 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
                     defaults, home, YES) == nil, @"An unmanaged preference was accepted");
     Check(Workspace(@"{\"operation\":\"setPreference\",\"preference\":\"switchWithoutAsking\",\"value\":1}",
                     defaults, home, YES) == nil, @"A number was accepted as a boolean");
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    id (^developer)(NSDictionary *, NSUserDefaults *) = ^id(NSDictionary *request, NSUserDefaults *domain) {
+        NSData *body = [NSJSONSerialization dataWithJSONObject:request options:0 error:NULL];
+        NSData *reply = LCMWorkspaceRequest(body, defaults, domain, home.path, YES, nil);
+        return reply ? [NSJSONSerialization JSONObjectWithData:reply options:0 error:NULL] : nil;
+    };
+    NSDictionary *settings = @{@"loadTweaksToSelf": @"LCLoadTweaksToSelf", @"ignoreJITOnLaunch": @"LCIgnoreJITOnLaunch",
+                              @"keepSelectedWhenQuit": @"LCKeepSelectedWhenQuit", @"waitForDebugger": @"LCWaitForDebugger",
+                              @"sharePrivateDataWithLiveProcess": @"LCSharePrivateDataWithLiveProcess",
+                              @"disableLiveProcessWatchdog": @"BKNoWatchdogs"};
+    for (NSString *setting in settings) {
+        NSDictionary *reply = developer(@{@"operation": @"setDeveloperPreference", @"preference": setting, @"value": @YES}, shared);
+        Check([reply[setting] isEqual:@YES] && [defaults boolForKey:settings[setting]] &&
+              ![shared objectForKey:settings[setting]], @"Developer preference did not update the Host domain only");
+        [defaults removeObjectForKey:settings[setting]];
+    }
+    Check(!developer(@{@"operation": @"setDeveloperPreference", @"preference": @"LCWaitForDebugger", @"value": @YES}, shared) &&
+          !developer(@{@"operation": @"setDeveloperPreference", @"preference": @"waitForDebugger", @"value": @1}, shared),
+          @"Developer preference accepted an unmanaged key or a number");
+    [shared setObject:@{@"fixture": @42} forKey:@"symbolOffsetCache"];
+    [shared setObject:@"keep" forKey:@"fixture"];
+    [defaults setObject:@"keep" forKey:@"symbolOffsetCache"];
+    NSDictionary *reset = @{@"operation": @"resetSymbolOffsets"};
+    Check([developer(@{@"operation": @"developerSettings"}, nil)[@"canResetSymbolOffsets"] isEqual:@NO] &&
+          !developer(reset, nil) && [developer(reset, shared)[@"canResetSymbolOffsets"] isEqual:@YES] &&
+          ![shared objectForKey:@"symbolOffsetCache"] && [[shared stringForKey:@"fixture"] isEqual:@"keep"] &&
+          [[defaults stringForKey:@"symbolOffsetCache"] isEqual:@"keep"], @"Reset touched the wrong preferences");
+    [defaults removeObjectForKey:@"symbolOffsetCache"];
+    [shared removePersistentDomainForName:suite];
     NSString *makeFolder = @"{\"operation\":\"createTweakFolder\",\"path\":[],\"name\":\"Sample\"}";
     Check(Workspace(makeFolder, defaults, home, NO) == nil, @"Secondary instance modified Tweaks");
     Check(Workspace(makeFolder, defaults, home, YES) != nil, @"Could not create a tweak folder");

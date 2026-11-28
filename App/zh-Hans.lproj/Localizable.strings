@@ -1,5 +1,7 @@
 "Settings" = "设置";
 "About Me" = "关于";
+"Load Tweaks to LiveContainer Itself" = "向LiveContainer加载模块";
+"Place your tweaks into the global “Tweaks” folder and LiveContainer will pick them up." = "启用后，LiveContainer自身会加载全局模块文件夹中的模块。";
 "Please don't use LiveContainer for piracy." = "请勿将LiveContainer用于盗版。";
 "Don’t Sign New Apps" = "不签名新App";
 "LiveContainer will not sign new apps until this option is off. When this option is on the app installed will remain unsigned." = "此选项启用时LiveContainer不会签名新App。此选项启用期间安装的App会保持未签名状态。";

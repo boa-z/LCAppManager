@@ -6,6 +6,8 @@ Source reference is [LiveContainer `b0f53e8934df325970e9b6ff52932a43b585c424`](h
 
 The About section reads `CFBundleShortVersionString` and `LCVersionInfo` through the runtime’s retained `lcMainBundle`. The isolated Host prepared by `Integrations/LiveContainer/prepare.sh` stamps the pinned upstream and Manager integration revisions into `LCVersionInfo` when Xcode builds it. A build from a regular LiveContainer checkout retains the upstream branch and commit format.
 
+Five taps on the version row read Developer Settings through `lcManagerWorkspaceV1:`. The bridge writes the same six Host defaults keys as the stock settings form. Reset Symbol Offsets removes `symbolOffsetCache` from shared defaults when that domain is available. The stock JIT termination callback that uses Keep Selected App when Quit is part of the original launcher, so Guest-only termination behavior needs separate verification.
+
 | Source | Relevant behavior |
 | --- | --- |
 | [`LiveContainer/LCBootstrap.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/LCBootstrap.m), [`utils.h`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/utils.h) | Bootstrap retains the host bundle and defaults, sets `LC_HOME_PATH`, and supplies `lcUserDefaults`, `lcSharedDefaults`, and `lcAppGroupPath`. Guest bootstrap changes `HOME`, `CFFIXED_USER_HOME`, and the main bundle. Extension bootstrap takes paths from its request, with access depending on scoped bookmarks. |

@@ -9,6 +9,7 @@ struct SettingsView: View {
     let artworkDidChange: () -> Void
     @State private var hostInfo: HostInfo?
     @State private var hostVersion: String?
+    @State private var developerSettings: [String: Bool]?
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
@@ -146,7 +147,12 @@ struct SettingsView: View {
                     }
                 }
                 if hostInfo?.connection == .connected {
-                    HostAboutSection(version: hostVersion)
+                    HostAboutSection(version: hostVersion) {
+                        developerSettings = actions.developerSettings()
+                    }
+                    if let settings = Binding($developerSettings) {
+                        HostDeveloperSettingsSection(settings: settings, failed: $failed)
+                    }
                 }
             }
             .navigationTitle("Settings")

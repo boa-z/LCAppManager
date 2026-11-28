@@ -2,6 +2,8 @@
 
 Run `HostAboutGuestSmokeTests/testAboutShowsRunningHostVersion` on a disposable Simulator running the experimental Host. Set `TEST_RUNNER_LCM_ABOUT_HOST` to the Host bundle ID, `TEST_RUNNER_LCM_ABOUT_GUEST` to the installed Manager bundle directory, and `TEST_RUNNER_LCM_ABOUT_VERSION` to the version from the Host product’s `Info.plist`. Use `CFBundleShortVersionString-LCVersionInfo` when both fields exist. The test starts the Manager as a Guest and checks the About entries and version row.
 
+Add `TEST_RUNNER_LCM_ABOUT_DEVELOPER_SETTINGS=1` on a compatible disposable Host to check the five-tap gesture, edit and restore the Keep Selected App when Quit preference, and reset the shared symbol-offset cache. The native provider fixture covers all six Host preference keys and verifies which preferences the reset changes. Actual debugger waiting, tweak injection and LiveProcess watchdog behavior need separate runtime checks.
+
 ## Package and Simulator
 
 ```sh

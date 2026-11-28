@@ -912,6 +912,19 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "preferences"], as: [String: Bool].self)
     }
 
+    public func developerSettings() -> [String: Bool]? {
+        workspace(["operation": "developerSettings"], as: [String: Bool].self)
+    }
+
+    public func setDeveloperPreference(_ preference: HostDeveloperPreference, enabled: Bool) -> [String: Bool]? {
+        workspace(["operation": "setDeveloperPreference", "preference": preference.rawValue, "value": enabled],
+                  as: [String: Bool].self)
+    }
+
+    public func resetSymbolOffsets() -> [String: Bool]? {
+        workspace(["operation": "resetSymbolOffsets"], as: [String: Bool].self)
+    }
+
     public func setPreference(_ preference: HostPreference, enabled: Bool) -> [String: Bool]? {
         workspace(["operation": "setPreference", "preference": preference.rawValue, "value": enabled],
                   as: [String: Bool].self)

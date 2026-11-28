@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HostAboutSection: View {
     let version: String?
+    let showDeveloperSettings: () -> Void
 
     var body: some View {
         Section {
@@ -20,6 +21,9 @@ struct HostAboutSection: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color(uiColor: .systemGroupedBackground))
                 .listRowInsets(EdgeInsets())
+                .contentShape(Rectangle())
+                .onTapGesture(count: 5) { showDeveloperSettings() }
+                .accessibilityAction(named: Text("Developer Settings")) { showDeveloperSettings() }
                 .accessibilityIdentifier("host-version")
         }
     }

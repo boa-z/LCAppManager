@@ -203,6 +203,35 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
     return LCMWorkspaceJSON(values);
 }
 
+static NSData *LCMDeveloperSettings(NSDictionary *request, NSUserDefaults *defaults, NSUserDefaults *shared) {
+    if (!defaults) {
+        return nil;
+    }
+    NSDictionary *keys = @{@"loadTweaksToSelf": @"LCLoadTweaksToSelf", @"ignoreJITOnLaunch": @"LCIgnoreJITOnLaunch",
+                            @"keepSelectedWhenQuit": @"LCKeepSelectedWhenQuit", @"waitForDebugger": @"LCWaitForDebugger",
+                            @"sharePrivateDataWithLiveProcess": @"LCSharePrivateDataWithLiveProcess",
+                            @"disableLiveProcessWatchdog": @"BKNoWatchdogs"};
+    id operation = request[@"operation"];
+    if ([operation isEqual:@"setDeveloperPreference"]) {
+        id setting = request[@"preference"];
+        id value = request[@"value"];
+        if (![setting isKindOfClass:NSString.class] || !keys[setting] || !LCMWorkspaceBoolean(value)) {
+            return nil;
+        }
+        [defaults setBool:[value boolValue] forKey:keys[setting]];
+    } else if ([operation isEqual:@"resetSymbolOffsets"]) {
+        if (!shared) {
+            return nil;
+        }
+        [shared removeObjectForKey:@"symbolOffsetCache"];
+    }
+    NSMutableDictionary *result = [@{@"canResetSymbolOffsets": @(shared != nil)} mutableCopy];
+    for (NSString *setting in keys) {
+        result[setting] = @([defaults boolForKey:keys[setting]]);
+    }
+    return LCMWorkspaceJSON(result);
+}
+
 static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUserDefaults *shared,
                                    NSString *home, BOOL primary, NSString *group) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
@@ -215,6 +244,10 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     id operation = request[@"operation"];
     if ([operation isEqual:@"preferences"] || [operation isEqual:@"setPreference"]) {
         return LCMWorkspacePreferences(request, defaults, shared);
+    }
+    if ([operation isEqual:@"developerSettings"] || [operation isEqual:@"setDeveloperPreference"] ||
+        [operation isEqual:@"resetSymbolOffsets"]) {
+        return LCMDeveloperSettings(request, defaults, shared);
     }
     if ([operation isEqual:@"readEmulator"] || [operation isEqual:@"saveEmulator"]) {
         return primary ? LCMDefaultEmulatorPreference(request, shared, home, group) : nil;

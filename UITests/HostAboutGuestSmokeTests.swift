@@ -24,5 +24,28 @@ final class HostAboutGuestSmokeTests: XCTestCase {
             let link = host.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
             XCTAssertTrue(link.exists, host.debugDescription)
         }
+
+        if environment["LCM_ABOUT_DEVELOPER_SETTINGS"] == "1" {
+            let setting = host.switches["host-developer-keepSelectedWhenQuit"]
+            XCTAssertFalse(setting.exists)
+            versionRow.tap(withNumberOfTaps: 4, numberOfTouches: 1)
+            XCTAssertFalse(setting.exists)
+            versionRow.tap(withNumberOfTaps: 5, numberOfTouches: 1)
+            for _ in 0..<5 where !setting.isHittable { host.swipeUp() }
+            XCTAssertTrue(setting.exists, host.debugDescription)
+            let startingValue = try XCTUnwrap(setting.value as? String)
+            let toggle = setting.switches.firstMatch
+            if toggle.isHittable { toggle.tap() }
+            else { setting.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5)).tap() }
+            XCTAssertNotEqual(setting.value as? String, startingValue)
+            if toggle.isHittable { toggle.tap() }
+            else { setting.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5)).tap() }
+            XCTAssertEqual(setting.value as? String, startingValue)
+            let reset = host.buttons["Reset Symbol Offsets"]
+            for _ in 0..<4 where !reset.isHittable { host.swipeUp() }
+            XCTAssertTrue(reset.exists, host.debugDescription)
+            reset.tap()
+            XCTAssertFalse(host.alerts["Couldn’t Update Setting"].exists)
+        }
     }
 }
