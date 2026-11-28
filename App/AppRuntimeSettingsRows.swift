@@ -97,7 +97,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                 }
             }
         }
-        .task(id: app.isLocked) { load() }
+        .task(id: app) { load() }
     }
 
     private func languageSection(_ current: String, options: [String], preferences: HostLaunchPreferences) -> some View {

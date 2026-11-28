@@ -30,6 +30,65 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     }
 }
 
+static void TestAppStorageMove(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"AppStorage/Home"];
+    NSURL *group = [base URLByAppendingPathComponent:@"AppStorage/Group"];
+    NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents"];
+    NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer"];
+    NSArray *localPaths = @[@"Applications/Storage Move.app", @"Data/Application/local", @"Tweaks/Reader Tweaks"];
+    NSString *externalPath = @"Data/Application/external";
+    NSDictionary *metadata = @{
+        @"LCPatchRevision": @7, @"remark": @"Keep", @"LCTweakFolder": @"Reader Tweaks", @"LCDataUUID": @"local",
+        @"LCContainers": @[@{@"folderName": @"local", @"name": @"Local"},
+                           @{@"folderName": @"external", @"name": @"External", @"bookmarkData": [NSData data]}]
+    };
+    NSFileManager *files = NSFileManager.defaultManager;
+    MakeApp([privateRoot URLByAppendingPathComponent:@"Applications"], @"Storage Move", metadata);
+    for (NSString *path in @[localPaths[1], localPaths[2], externalPath]) {
+        Check([files createDirectoryAtURL:[privateRoot URLByAppendingPathComponent:path]
+             withIntermediateDirectories:YES attributes:nil error:NULL], @"Could not prepare app storage");
+    }
+    NSURL *conflict = [sharedRoot URLByAppendingPathComponent:localPaths[1]];
+    Check([files createDirectoryAtURL:conflict withIntermediateDirectories:YES attributes:nil error:NULL],
+          @"Could not prepare destination conflict");
+
+    NSString *(^run)(NSString *, BOOL, NSArray *) = ^NSString *(NSString *scope, BOOL inUse, NSArray *expected) {
+        NSDictionary *request = @{@"scope": scope, @"directory": @"Storage Move.app",
+                                  @"bundleIdentifier": @"test.reader", @"expectedContainers": expected};
+        return LCMMigrateAppCopy(request, home.path, group.path, ^BOOL(NSString *folder) {
+            return inUse && [folder isEqual:@"local"];
+        }, ^NSString *(NSArray<NSURL *> *sources, NSArray<NSURL *> *destinations) {
+            Check(sources.count == localPaths.count && destinations.count == sources.count, @"Unexpected move plan");
+            for (NSURL *destination in destinations) {
+                if ([files fileExistsAtPath:destination.path]) return @"conflict";
+            }
+            for (NSUInteger index = 0; index < sources.count; index++) {
+                Check([files moveItemAtURL:sources[index] toURL:destinations[index] error:NULL], @"Fixture move failed");
+            }
+            return @"moved";
+        });
+    };
+    NSArray *expected = @[@"local", @"external"];
+    Check([run(@"private", YES, expected) isEqual:@"inUse"], @"Migration accepted an occupied container");
+    Check([run(@"private", NO, @[@"local"]) isEqual:@"failed"], @"Migration accepted stale container bindings");
+    Check([run(@"private", NO, expected) isEqual:@"conflict"], @"Migration accepted an occupied destination");
+    Check([files removeItemAtURL:conflict error:NULL], @"Could not clear conflict");
+    for (NSString *scope in @[@"private", @"shared"]) {
+        NSURL *from = [scope isEqual:@"private"] ? privateRoot : sharedRoot;
+        NSURL *to = [scope isEqual:@"private"] ? sharedRoot : privateRoot;
+        Check([run(scope, NO, expected) isEqual:@"moved"], @"Could not migrate app copy");
+        for (NSString *path in localPaths) {
+            Check(![files fileExistsAtPath:[from URLByAppendingPathComponent:path].path] &&
+                  [files fileExistsAtPath:[to URLByAppendingPathComponent:path].path], @"Incorrect migrated storage");
+        }
+        NSURL *plist = [to URLByAppendingPathComponent:@"Applications/Storage Move.app/LCAppInfo.plist"];
+        Check([[NSDictionary dictionaryWithContentsOfURL:plist] isEqual:metadata], @"Migration changed app settings");
+        Check([files fileExistsAtPath:[privateRoot URLByAppendingPathComponent:externalPath].path] &&
+              ![files fileExistsAtPath:[sharedRoot URLByAppendingPathComponent:externalPath].path],
+              @"Migration touched an external bookmark's namesake");
+    }
+}
+
 static void TestManagerStartup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Startup"];
     NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
@@ -1797,6 +1856,7 @@ int main(int argc, char *argv[]) {
         TestIconCacheCleanup(base);
         TestDanglingFolderMigration(base);
         TestAppGroupTransfer(base);
+        TestAppStorageMove(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

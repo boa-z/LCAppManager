@@ -12,7 +12,7 @@ struct AppsView: View {
     let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
-    @State private var isRefreshing = false
+    @State private var refreshRequest: UUID?
     @State private var showsHost = false
     @State private var showsInstall = false
     @State private var showsFilePicker = false
@@ -37,6 +37,7 @@ struct AppsView: View {
     @State private var launchError: String?
     @State private var appDetailsPath: [LCManagedApp] = []
     @State private var legacyAppDetails: LCManagedApp?
+    @State private var movedDetailsScope: (app: LCAppID, scope: LCAppID.Scope)?
     @State private var protectedApps: [LCManagedApp]?
     @State private var lockedPreviews: [LCManagedApp]?
     @State private var protectionSessionID: UUID?
@@ -130,6 +131,7 @@ struct AppsView: View {
         .onChange(of: redirectedURL) { _ in openRedirectedURL() }
         .onChange(of: appDetailsPath.isEmpty && legacyAppDetails == nil) { closed in
             if closed {
+                movedDetailsScope = nil
                 closeNewlyLockedSettings()
                 if protectionTarget != nil { closeProtection() }
             }
@@ -953,15 +955,25 @@ struct AppsView: View {
 
     @ViewBuilder
     private func details(for app: LCManagedApp, isDemo: Bool) -> some View {
+        let scope = movedDetailsScope.flatMap { $0.app == app.id ? $0.scope : nil } ?? app.id.scope
         let matches: (LCManagedApp) -> Bool = { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }
         let scoped = newlyLockedSettingsApp.flatMap { matches($0) ? $0 : nil }
         let current = scoped ?? protectedApps?.first(where: matches) ??
-            snapshot?.apps.first(where: { !$0.isLocked && matches($0) })
+            snapshot?.apps.first(where: {
+                !$0.isLocked && $0.id.scope == scope && $0.id.relativeBundleDirectory == app.id.relativeBundleDirectory &&
+                    $0.bundleIdentifier == app.bundleIdentifier
+            }) ?? (scope != app.id.scope ? snapshot?.apps.first(where: { !$0.isLocked && matches($0) }) : nil)
         if let displayed = current ?? (snapshot == nil || isDemo ? app : nil) {
             AppDetailView(app: displayed, isDemo: isDemo, reload: refresh, updatingProtection: updatingProtection,
                           canProtect: !isDemo && displayed.bundleIdentifier != Bundle.main.bundleIdentifier &&
                             HostActionClient().canManageProtectedApps,
-                          updateProtection: protect)
+                          updateProtection: protect, moveDidFinish: { destination in
+                              if let destinationID = LCAppID(scope: destination, relativeBundleDirectory: app.id.relativeBundleDirectory) {
+                                  chosenContainers[destinationID] = chosenContainers.removeValue(forKey: displayed.id)
+                              }
+                              movedDetailsScope = (app.id, destination)
+                              await refresh(replacingInFlight: true)
+                          })
                 .privacySensitive(displayed.isHidden || displayed.isLocked)
         }
     }
@@ -1161,11 +1173,21 @@ struct AppsView: View {
 
     @MainActor
     private func refresh() async {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        await refresh(replacingInFlight: false)
+    }
+
+    private var isRefreshing: Bool { refreshRequest != nil }
+
+    @MainActor
+    private func refresh(replacingInFlight: Bool) async {
+        guard replacingInFlight || !isRefreshing else { return }
+        let request = UUID()
+        refreshRequest = request
+        defer {
+            if refreshRequest == request { refreshRequest = nil }
+        }
         let updated = await repository.refreshAppList()
-        if !Task.isCancelled {
+        if !Task.isCancelled && refreshRequest == request {
             snapshot = updated
             if updated.host.connection == .connected, scenePhase == .active {
                 HostActionClient().markLauncherReady()
@@ -1174,7 +1196,7 @@ struct AppsView: View {
                 closeProtection()
             } else if let session = protectionSessionID, protectedApps != nil {
                 let current = await HostActionClient().protectedApps(authenticate: false)
-                if protectionSessionID == session {
+                if refreshRequest == request && protectionSessionID == session {
                     protectedApps = current.map { apps in
                         guard let protectionTarget else { return apps }
                         return apps.filter { $0.id == protectionTarget && !$0.isHidden }
@@ -1182,6 +1204,7 @@ struct AppsView: View {
                     if current == nil { closeProtection() }
                 }
             }
+            guard refreshRequest == request else { return }
             await refreshHiddenAppPresentation()
         }
     }

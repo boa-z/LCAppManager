@@ -192,6 +192,23 @@ public struct HostActionClient: Sendable {
         dataMigrationCapabilities["moveAppGroup"] == true
     }
 
+    public enum AppStorageMove: String, Sendable {
+        case moved, inUse, conflict, incomplete, failed
+    }
+
+    public func canMoveAppStorage(from scope: LCAppID.Scope) -> Bool {
+        let reply = invoke(["operation": "capabilities"], using: "lcManagerAppStorageV1:") as? [String: Bool]
+        return reply?[scope == .private ? "toShared" : "toPrivate"] == true
+    }
+
+    public func moveAppStorage(for app: LCManagedApp) -> AppStorageMove {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = "move"
+        fields["expectedContainers"] = app.containers.map(\.id)
+        let reply = invoke(fields, using: "lcManagerAppStorageV1:") as? [String: String]
+        return reply?["state"].flatMap(AppStorageMove.init(rawValue:)) ?? .failed
+    }
+
     private var dataMigrationCapabilities: [String: Bool] {
         invoke(["operation": "capabilities"], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Bool] ?? [:]
     }

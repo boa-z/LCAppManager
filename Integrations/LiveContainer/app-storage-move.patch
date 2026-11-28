@@ -1,0 +1,126 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 42a4b30..07aac8e 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -133,4 +133,5 @@ static Class LCMHostAppInfoClass(void) {
+ @protocol LCMNativeSigningDiagnostics
+ + (NSInteger)store;
+++ (BOOL)isAppGroupAltStoreLike;
+ + (NSString *)getCertTeamIdWithKeyData:(NSData *)data password:(NSString *)password;
+ + (int)validateCertificateWithCompletionHandler:(void (^)(int status, NSDate *expiration, NSString *team, NSString *error))completion;
+@@ -138,4 +139,8 @@ + (void)validateJITLessSetupWithCompletionHandler:(void (^)(BOOL success, NSErro
+ @end
+
++@protocol LCMAppStorageMover
+++ (NSString *)moveSources:(NSArray<NSURL *> *)sources toDestinations:(NSArray<NSURL *> *)destinations;
++@end
++
+ @interface UNUserNotificationCenter (LCMHostNotifications)
+ @property(nonatomic, copy) NSString *bundleIdentifier;
+@@ -884,4 +889,40 @@ +(NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request {
+ }
+
+++(NSDictionary *)lcManagerAppStorageV1:(NSData *)data {
++    if (!LCMCanUseHostSettings() || !lcAppGroupPath.length ||
++        ![data isKindOfClass:NSData.class] || data.length > 65536) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    LCMHostAppInfoClass();
++    Class<LCMAppStorageMover> mover = NSClassFromString(@"LCManagerAppStorageMover");
++    Class<LCMNativeSigningDiagnostics> utility = NSClassFromString(@"LCUtils");
++    if (!mover || !utility) return nil;
++    NSURL *privateRoot = LCMApplicationsRoot(lcmHostHome, @"Documents");
++    NSURL *sharedRoot = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
++    if (!privateRoot || [privateRoot.path isEqualToString:sharedRoot.path]) return nil;
++    BOOL toPrivate = [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"];
++    BOOL toShared = [utility isAppGroupAltStoreLike] || [utility store] == 2;
++    if ([request[@"operation"] isEqual:@"capabilities"]) {
++        return @{@"toPrivate": @(toPrivate), @"toShared": @(toShared)};
++    }
++    if (![request[@"operation"] isEqual:@"move"] ||
++        !(([request[@"scope"] isEqual:@"private"] && toShared) ||
++          ([request[@"scope"] isEqual:@"shared"] && toPrivate))) return nil;
++    @synchronized (lcUserDefaults) {
++        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        @synchronized (NSUserDefaults.class) {
++            NSString *state = LCMMigrateAppCopy(request, lcmHostHome, lcAppGroupPath, ^BOOL(NSString *folder) {
++                return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
++                    [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++            }, ^NSString *(NSArray *sources, NSArray *destinations) {
++                return [mover moveSources:sources toDestinations:destinations];
++            });
++            return @{@"state": state ?: @"failed"};
++        }
++    }
++}
++
+ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index 7137808..2cfbc1d 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -8,4 +8,22 @@
+ import LocalAuthentication
+
++@objc(LCManagerAppStorageMover)
++final class LCManagerAppStorageMover: NSObject {
++    @objc(moveSources:toDestinations:)
++    static func moveSources(_ sources: [URL], toDestinations destinations: [URL]) -> String {
++        guard !sources.isEmpty, sources.count == destinations.count else { return "failed" }
++        do {
++            try LCUtils.moveFilesAtomicallyAfterPreflight(Array(zip(sources, destinations)))
++            return "moved"
++        } catch BatchMoveError.destinationAlreadyExists {
++            return "conflict"
++        } catch BatchMoveError.rollbackFailed {
++            return "incomplete"
++        } catch {
++            return "failed"
++        }
++    }
++}
++
+ @objc(LCManagerTweakSigner)
+ final class LCManagerTweakSigner: NSObject {
+@@ -526,8 +544,21 @@ extension LCUtils {
+         // MARK: - Execute only after all preflight checks pass
+
++        var completed: [(URL, URL)] = []
+         for (source, destination) in normalizedMoves {
+             do {
+                 try fileManager.moveItem(at: source, to: destination)
++                completed.append((source, destination))
+             } catch {
++                var rollbackFailed = false
++                for (oldLocation, newLocation) in completed.reversed() {
++                    do {
++                        try fileManager.moveItem(at: newLocation, to: oldLocation)
++                    } catch {
++                        rollbackFailed = true
++                    }
++                }
++                if rollbackFailed {
++                    throw BatchMoveError.rollbackFailed(underlying: error)
++                }
+                 throw BatchMoveError.moveFailed(
+                     source: source,
+diff --git a/LiveContainerSwiftUI/Utilities/Shared.swift b/LiveContainerSwiftUI/Utilities/Shared.swift
+index 864d4f1..7fab7cc 100644
+--- a/LiveContainerSwiftUI/Utilities/Shared.swift
++++ b/LiveContainerSwiftUI/Utilities/Shared.swift
+@@ -325,4 +325,5 @@ enum BatchMoveError: LocalizedError {
+     case moveWouldPlaceDirectoryInsideItself(source: URL, destination: URL)
+     case moveFailed(source: URL, destination: URL, underlying: Error)
++    case rollbackFailed(underlying: Error)
+
+     var errorDescription: String? {
+@@ -354,4 +355,6 @@ enum BatchMoveError: LocalizedError {
+         case .moveFailed(let source, let destination, let error):
+             return "Failed to move \(source.path) to \(destination.path). \(error)"
++        case .rollbackFailed(let error):
++            return "Could not restore all folders after the move failed. \(error)"
+         }
+     }

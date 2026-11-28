@@ -2,6 +2,57 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testStorageConversionStaysInAppSettings() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"]))
+            .appendingPathComponent("Storage-\(UUID().uuidString)")
+        let original = fixture.appendingPathComponent("Home/Documents/Applications/Storage Fixture.app")
+        let group = fixture.appendingPathComponent("Group")
+        let shared = group.appendingPathComponent("LiveContainer/Applications/Storage Fixture.app")
+        let files = FileManager.default
+        try files.createDirectory(at: original, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: fixture) }
+        try files.createDirectory(at: group, withIntermediateDirectories: true)
+        let info = ["CFBundleName": "Storage Fixture", "CFBundleIdentifier": "test.storage", "CFBundleVersion": "2"]
+        for (name, values) in [("Info", info as [String: Any]), ("LCAppInfo", ["LCPatchRevision": 7])] {
+            let data = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
+            try data.write(to: original.appendingPathComponent("\(name).plist"))
+        }
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture.path
+        app.launch()
+        let card = app.descendants(matching: .any)["app-Private-Storage Fixture.app"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(card.isHittable, app.debugDescription)
+        card.doubleTap()
+
+        let toShared = app.buttons["Convert to Shared App"]
+        let toPrivate = app.buttons["Convert to Private App"]
+        XCTAssertTrue(toShared.waitForExistence(timeout: 6), app.debugDescription)
+        toShared.tap()
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(files.fileExists(atPath: original.path))
+        XCTAssertFalse(files.fileExists(atPath: shared.path))
+
+        toShared.tap()
+        app.alerts.buttons["Move"].tap()
+        XCTAssertTrue(toPrivate.waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Storage Fixture"].exists)
+        XCTAssertTrue(files.fileExists(atPath: shared.path))
+        XCTAssertFalse(files.fileExists(atPath: original.path))
+
+        toPrivate.tap()
+        app.alerts.buttons["Move"].tap()
+        XCTAssertTrue(toShared.waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Storage Fixture"].exists)
+        XCTAssertTrue(files.fileExists(atPath: original.path))
+        XCTAssertFalse(files.fileExists(atPath: shared.path))
+    }
+
+    @MainActor
     func testRunButtonDisplaysHostSigningProgress() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
@@ -176,7 +227,12 @@ final class HostBridgeSmokeTests: XCTestCase {
         for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         for _ in 0..<4 where !toggle.isHittable { app.swipeDown() }
         XCTAssertTrue(toggle.isHittable, app.debugDescription)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let control = toggle.switches.firstMatch
+        if control.isHittable {
+            control.tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.5)).tap()
+        }
     }
 
     @MainActor

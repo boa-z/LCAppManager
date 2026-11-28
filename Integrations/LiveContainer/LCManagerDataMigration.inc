@@ -24,6 +24,104 @@ static BOOL LCMDistinctMigrationRoots(int source, int destination) {
         (original.st_dev != target.st_dev || original.st_ino != target.st_ino);
 }
 
+static NSURL *LCMPrepareMigrationApplications(NSString *base, NSString *intermediate) {
+    if (![base isAbsolutePath]) return nil;
+    NSURL *root = [[NSURL fileURLWithPath:base isDirectory:YES] URLByResolvingSymlinksInPath];
+    int baseFD = open(root.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (baseFD < 0) return nil;
+    int parent = -1;
+    if (mkdirat(baseFD, intermediate.fileSystemRepresentation, 0700) == 0 || errno == EEXIST) {
+        parent = openat(baseFD, intermediate.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    }
+    close(baseFD);
+    if (parent < 0) return nil;
+    BOOL available = mkdirat(parent, "Applications", 0700) == 0 || errno == EEXIST;
+    close(parent);
+    return available ? LCMApplicationsRoot(base, intermediate) : nil;
+}
+
+static NSString *LCMMigrateAppCopy(NSDictionary *request, NSString *home, NSString *group,
+                                  BOOL (^inUse)(NSString *), NSString *(^move)(NSArray *, NSArray *)) {
+    NSString *scope = request[@"scope"];
+    BOOL shared = [scope isEqual:@"shared"];
+    NSString *directory = request[@"directory"];
+    int descriptor = LCMOpenRequestedApp(request, home, group);
+    if (descriptor < 0) return @"failed";
+    @try {
+        NSDictionary *metadata = LCMReadPlist(descriptor, "LCAppInfo.plist");
+        NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, NULL);
+        NSArray *records = LCMBoundContainerRecords(metadata, entry);
+        if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+            [entry[@"bundleIdentifier"] isEqual:@"com.boa-z.LCAppManager"] || !records ||
+            ![[entry[@"containers"] valueForKey:@"id"] isEqual:request[@"expectedContainers"]] ||
+            ![metadata isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) return @"failed";
+
+        NSString *tweak = LCMTweakName(metadata[@"LCTweakFolder"]);
+        if (metadata[@"LCTweakFolder"] && ![metadata[@"LCTweakFolder"] isEqual:@""] &&
+            !LCMEditableTweakName(tweak)) return @"failed";
+        NSMutableArray *folders = [NSMutableArray array];
+        for (NSDictionary *record in records) {
+            NSString *folder = LCMContainerFolder(record[@"folderName"]);
+            if (!folder || [LCMContainerReferenceKey(folder) hasPrefix:LCMRemovedContainerPrefix]) return @"failed";
+            if (inUse(folder)) return @"inUse";
+            if (!record[@"bookmarkData"]) [folders addObject:folder];
+        }
+
+        NSURL *source = LCMApplicationsRoot(shared ? group : home, shared ? @"LiveContainer" : @"Documents");
+        NSURL *destination = LCMPrepareMigrationApplications(shared ? home : group, shared ? @"Documents" : @"LiveContainer");
+        if (!source || !destination || [source.path isEqual:destination.path]) return @"failed";
+        NSURL *bundle = [source URLByAppendingPathComponent:directory isDirectory:YES];
+        if (!LCMAppBundleMatches(descriptor, bundle)) return @"failed";
+        if (folders.count || tweak) {
+            NSMutableSet *otherContainers = [NSMutableSet set];
+            NSMutableSet *otherTweaks = [NSMutableSet set];
+            if (!LCMCollectContainerReferencesWithValidation(source, directory, otherContainers, YES, otherTweaks) ||
+                !LCMCollectContainerReferencesWithValidation(destination, nil, otherContainers, YES, otherTweaks)) {
+                return @"failed";
+            }
+            for (NSString *folder in folders) {
+                if ([otherContainers containsObject:LCMContainerReferenceKey(folder)]) return @"conflict";
+            }
+            if (tweak && ([otherTweaks containsObject:LCMContainerReferenceKey(tweak)] ||
+                          LCMWorkspaceTweakSigning || LCMWorkspaceTweakWriters)) return @"conflict";
+        }
+
+        NSMutableArray *sources = [NSMutableArray arrayWithObject:bundle];
+        NSMutableArray *destinations = [NSMutableArray arrayWithObject:[destination URLByAppendingPathComponent:directory]];
+        for (NSArray *components in @[@[@"Data", @"Application"], @[@"Tweaks"]]) {
+            NSArray *names = components.count == 2 ? folders : (tweak ? @[tweak] : @[]);
+            if (!names.count) continue;
+            int sourceFD = LCMOpenMigrationStorage(source, components, NO);
+            int destinationFD = LCMOpenMigrationStorage(destination, components, YES);
+            BOOL valid = sourceFD >= 0 && destinationFD >= 0 && LCMDistinctMigrationRoots(sourceFD, destinationFD);
+            for (NSString *name in names) {
+                struct stat attributes;
+                if (!valid || fstatat(sourceFD, name.fileSystemRepresentation, &attributes, AT_SYMLINK_NOFOLLOW) != 0 ||
+                    !S_ISDIR(attributes.st_mode)) {
+                    valid = NO;
+                    break;
+                }
+            }
+            if (sourceFD >= 0) close(sourceFD);
+            if (destinationFD >= 0) close(destinationFD);
+            if (!valid) return @"failed";
+            NSURL *from = source.URLByDeletingLastPathComponent;
+            NSURL *to = destination.URLByDeletingLastPathComponent;
+            for (NSString *component in components) {
+                from = [from URLByAppendingPathComponent:component isDirectory:YES];
+                to = [to URLByAppendingPathComponent:component isDirectory:YES];
+            }
+            for (NSString *name in names) {
+                [sources addObject:[from URLByAppendingPathComponent:name isDirectory:YES]];
+                [destinations addObject:[to URLByAppendingPathComponent:name isDirectory:YES]];
+            }
+        }
+        return move(sources, destinations);
+    } @finally {
+        close(descriptor);
+    }
+}
+
 static NSArray<NSData *> *LCMAppGroupEntries(int directory) {
     int duplicate = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (duplicate < 0) {

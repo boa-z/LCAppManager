@@ -196,6 +196,25 @@ static BOOL fixtureProtectionSession;
     });
 }
 
++ (NSDictionary *)lcManagerAppStorageV1:(NSData *)request {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    if (!fixture) return nil;
+    id fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    if (![fields isKindOfClass:NSDictionary.class]) return nil;
+    if ([fields[@"operation"] isEqual:@"capabilities"]) return @{@"toPrivate": @YES, @"toShared": @YES};
+    if (![fields[@"operation"] isEqual:@"move"] || ![fields[@"directory"] isEqual:@"Storage Fixture.app"]) return nil;
+    NSString *base = [NSString stringWithUTF8String:fixture];
+    NSString *state = LCMMigrateAppCopy(fields, [base stringByAppendingPathComponent:@"Home"],
+                                      [base stringByAppendingPathComponent:@"Group"], ^BOOL(__unused NSString *folder) {
+        return NO;
+    }, ^NSString *(NSArray<NSURL *> *sources, NSArray<NSURL *> *destinations) {
+        if (sources.count != 1 || destinations.count != 1) return @"failed";
+        return [NSFileManager.defaultManager moveItemAtURL:sources.firstObject toURL:destinations.firstObject
+                                                    error:NULL] ? @"moved" : @"failed";
+    });
+    return @{@"state": state};
+}
+
 + (NSNumber *)lcManagerCanSignTweaksV1:(__unused NSData *)request {
     return @(getenv("LCM_TEST_TWEAK_SIGNING") != NULL);
 }

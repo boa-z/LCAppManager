@@ -8,6 +8,7 @@ struct AppDetailView: View {
     let updatingProtection: Bool
     let canProtect: Bool
     let updateProtection: (HostProtectionAction, LCManagedApp) -> Void
+    let moveDidFinish: (LCAppID.Scope) async -> Void
     @State private var remark = ""
     @State private var savedRemark = ""
     @State private var isSaving = false
@@ -16,6 +17,8 @@ struct AppDetailView: View {
     @State private var showsUnusedContainers = false
     @State private var tweakFolder: HostAppTweakFolder?
     @State private var newContainerName = ""
+    @State private var showsStorageConfirmation = false
+    @State private var storageError: String?
     private let host = HostActionClient()
 
     private var canEditData: Bool {
@@ -66,7 +69,7 @@ struct AppDetailView: View {
             savedRemark = updated ?? ""
             remark = savedRemark
         }
-        .task(id: app.isLocked) {
+        .task(id: app) {
             if !isDemo {
                 tweakFolder = host.appTweakFolder(for: app)
             }
@@ -78,6 +81,24 @@ struct AppDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("LiveContainer declined the change. Check the current settings and try again.")
+        }
+        .alert(storageTitle, isPresented: $showsStorageConfirmation) {
+            Button("Move", action: moveStorage)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if app.id.scope == .private {
+                Text("Moving this app to App Group allows other LiveContainers to run it with its data and tweaks. Move it back to access its data and tweaks in Files.")
+            } else {
+                Text("Moving this app to the private documents folder lets you access its data and tweaks in Files. Other LiveContainers can no longer run it.")
+            }
+        }
+        .alert("Couldn’t Move App", isPresented: Binding(
+            get: { storageError != nil },
+            set: { if !$0 { storageError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(storageError ?? "")
         }
     }
 
@@ -105,6 +126,36 @@ struct AppDetailView: View {
                 }
             }
             AppTweakFolderRow(app: app, canEdit: canEditRuntime && app.id.scope == .private, setting: $tweakFolder)
+            if canEditData && app.bundleIdentifier != Bundle.main.bundleIdentifier &&
+                host.canMoveAppStorage(from: app.id.scope) {
+                Button(storageTitle) { showsStorageConfirmation = true }
+            }
+        }
+    }
+
+    private var storageTitle: LocalizedStringKey {
+        app.id.scope == .private ? "Convert to Shared App" : "Convert to Private App"
+    }
+
+    private func moveStorage() {
+        isSaving = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { [app] in
+                HostActionClient().moveAppStorage(for: app)
+            }.value
+            switch result {
+            case .moved:
+                await moveDidFinish(app.id.scope == .private ? .shared : .private)
+            case .inUse:
+                storageError = "A data folder is in use. Return to My Apps in the LiveContainer running this app and try again."
+            case .conflict:
+                storageError = "A destination folder already exists or another app uses one of these folders."
+            case .incomplete:
+                storageError = "The move failed and some folders could not be restored to their original location."
+            case .failed:
+                storageError = "LiveContainer declined the move. Check the current app and its folders and try again."
+            }
+            isSaving = false
         }
     }
 
