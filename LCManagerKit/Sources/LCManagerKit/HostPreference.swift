@@ -5,4 +5,5 @@ public enum HostPreference: String, CaseIterable, Sendable {
     case dynamicColors
     case darkModeIcon
     case strictHiding
+    case dontSignNewApps
 }

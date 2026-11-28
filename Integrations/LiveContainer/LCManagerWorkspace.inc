@@ -171,7 +171,7 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
                             @"switchWithoutAsking": @"LCSwitchAppWithoutAsking",
                             @"openWebPageWithoutAsking": @"LCOpenWebPageWithoutAsking"};
     NSDictionary *sharedKeys = @{@"dynamicColors": @"dynamicColors", @"darkModeIcon": @"darkModeIcon",
-                                 @"strictHiding": @"LCStrictHiding"};
+                                 @"strictHiding": @"LCStrictHiding", @"dontSignNewApps": @"LCDontSignApp"};
     if (!defaults) {
         return nil;
     }
@@ -198,6 +198,7 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
         values[@"dynamicColors"] = @(dynamicColors);
         values[@"darkModeIcon"] = @([shared boolForKey:@"darkModeIcon"]);
         values[@"strictHiding"] = @([shared boolForKey:@"LCStrictHiding"]);
+        values[@"dontSignNewApps"] = @([shared boolForKey:@"LCDontSignApp"]);
     }
     return LCMWorkspaceJSON(values);
 }

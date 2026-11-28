@@ -1,4 +1,6 @@
 "Settings" = "设置";
+"Don’t Sign New Apps" = "不签名新App";
+"LiveContainer will not sign new apps until this option is off. When this option is on the app installed will remain unsigned." = "此选项启用时LiveContainer不会签名新App。此选项启用期间安装的App会保持未签名状态。";
 "Import Certificate From %@" = "从%@导入证书";
 "Refresh Certificate from %@" = "刷新来自%@的证书";
 "Import Certificate From Built-in SideStore" = "从内置SideStore导入证书";

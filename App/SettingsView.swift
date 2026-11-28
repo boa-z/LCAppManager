@@ -90,13 +90,6 @@ struct SettingsView: View {
                     Section("Miscellaneous") {
                         preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
                     }
-                    if values?[HostPreference.strictHiding.rawValue] != nil {
-                        Section {
-                            preference(.strictHiding, title: "Strict Hiding")
-                        } footer: {
-                            Text("Hide the Hidden Apps section until you authenticate.")
-                        }
-                    }
                     Section {
                         preference(.switchWithoutAsking, title: "Switch Apps Without Asking")
                     } footer: {
@@ -106,6 +99,20 @@ struct SettingsView: View {
                         preference(.openWebPageWithoutAsking, title: "Open Web Pages Without Asking")
                     } footer: {
                         Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
+                    }
+                    if values?[HostPreference.strictHiding.rawValue] != nil {
+                        Section {
+                            preference(.strictHiding, title: "Strict Hiding")
+                        } footer: {
+                            Text("Hide the Hidden Apps section until you authenticate.")
+                        }
+                    }
+                    if values?[HostPreference.dontSignNewApps.rawValue] != nil {
+                        Section {
+                            preference(.dontSignNewApps, title: "Don’t Sign New Apps")
+                        } footer: {
+                            Text("LiveContainer will not sign new apps until this option is off. When this option is on the app installed will remain unsigned.")
+                        }
                     }
                 }
                 if canClearNotifications {

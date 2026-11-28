@@ -164,6 +164,8 @@ For multitask launches, `lcManagerLaunchWithProgressV1:progress:completion:` for
 
 ## Signing diagnostics and notifications
 
+**Settings → Don’t Sign New Apps** writes the original `LCDontSignApp` preference through `lcManagerWorkspaceV1:`. The stock launcher and the in-place installer read that same shared preference when installing an IPA. While the option is on, the installer patches the executable and applies `dontSign` to newly installed copies. Turning it off restores the normal signing path for new installations. A replacement also inherits the existing copy’s `dontSign` setting.
+
 The **JITLess** section imports a user-selected PKCS#12 file using LiveContainer’s native ZSign certificate parser. The primary Host stores the imported data, password and update date in its existing signing preferences. **Remove Certificate** clears those preferences after confirmation. The status response contains presence flags, identifiers and dates. Certificate and password values stay with the Host after import.
 
 ZSign resolves its sibling OpenSSL framework relative to its own binary. This keeps the embedded dependency available when the active executable and bundle belong to the Guest.

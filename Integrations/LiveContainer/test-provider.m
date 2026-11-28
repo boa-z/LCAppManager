@@ -1393,7 +1393,7 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
     };
     NSDictionary *initial = request(@"{\"operation\":\"preferences\"}");
     Check(LCMWorkspaceBoolean(initial[@"dynamicColors"]) && [initial[@"dynamicColors"] isEqual:@YES] &&
-          [initial[@"darkModeIcon"] isEqual:@NO],
+          [initial[@"darkModeIcon"] isEqual:@NO] && [initial[@"dontSignNewApps"] isEqual:@NO],
           @"Interface defaults differed from LiveContainer");
     NSDictionary *colors = request(@"{\"operation\":\"setPreference\",\"preference\":\"dynamicColors\",\"value\":false}");
     NSDictionary *artwork = request(@"{\"operation\":\"setPreference\",\"preference\":\"darkModeIcon\",\"value\":true}");
@@ -1403,6 +1403,20 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
           @"Interface settings did not persist in shared defaults");
     Check(!request(@"{\"operation\":\"setPreference\",\"preference\":\"darkModeIcon\",\"value\":1}"),
           @"Interface preferences accepted a number in place of a boolean");
+    NSDictionary *enabled = request(@"{\"operation\":\"setPreference\",\"preference\":\"dontSignNewApps\",\"value\":true}");
+    NSDictionary *reloaded = request(@"{\"operation\":\"preferences\"}");
+    Check([enabled[@"dontSignNewApps"] isEqual:@YES] && [reloaded[@"dontSignNewApps"] isEqual:@YES] &&
+          [shared boolForKey:@"LCDontSignApp"] && ![host objectForKey:@"LCDontSignApp"],
+          @"The installer preference did not persist in shared defaults");
+    NSDictionary *disabled = request(@"{\"operation\":\"setPreference\",\"preference\":\"dontSignNewApps\",\"value\":false}");
+    Check([disabled[@"dontSignNewApps"] isEqual:@NO] && ![shared boolForKey:@"LCDontSignApp"],
+          @"The installer preference did not reset");
+    NSData *unshared = LCMWorkspacePreferences(@{@"operation": @"preferences"}, host, nil);
+    NSDictionary *unsharedValues = [NSJSONSerialization JSONObjectWithData:unshared options:0 error:NULL];
+    Check(unsharedValues && !unsharedValues[@"dontSignNewApps"] &&
+          !LCMWorkspacePreferences(@{@"operation": @"setPreference", @"preference": @"dontSignNewApps", @"value": @YES},
+                                   host, nil),
+          @"The installer preference was exposed without shared defaults");
     [shared removePersistentDomainForName:suite];
 }
 
