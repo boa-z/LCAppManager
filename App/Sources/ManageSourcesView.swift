@@ -91,14 +91,15 @@ struct ManageSourcesView: View {
                     }
                 }
             }
-            .confirmationDialog("Remove Source?", isPresented: Binding(
+            .confirmationDialog("Remove Source", isPresented: Binding(
                 get: { removal != nil }, set: { if !$0 { removal = nil } }
-            ), titleVisibility: .visible, presenting: removal) { source in
-                Button("Remove Source", role: .destructive) {
+            ), presenting: removal) { source in
+                Button("Remove", role: .destructive) {
                     do { try remove(source) } catch { showsSaveError = true }
                 }
+                Button("Cancel", role: .cancel) { removal = nil }
             } message: { source in
-                Text(source.displayName)
+                Text("Remove \"\(source.displayName)\" from your sources?")
             }
             .sheet(isPresented: $showsImport) {
                 ImportSourcesView(existingURLs: Set(subscriptions.map(\.url)), save: importSources)

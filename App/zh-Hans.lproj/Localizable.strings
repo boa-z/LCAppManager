@@ -9,7 +9,8 @@
 "Add a source to start browsing apps." = "添加一个源以查看App。";
 "Refresh All" = "全部刷新";
 "Remove Source" = "删除源";
-"Remove Source?" = "删除源？";
+"Remove" = "移除";
+"Remove \"%@\" from your sources?" = "确认要将“%@”从你的源中删除吗？";
 "Unable to refresh this source." = "刷新此源失败。";
 "No apps available in this source." = "此源中无App。";
 "There are too many apps in current repository, please use search instead." = "当前仓库含有过多App，请使用搜索功能。";

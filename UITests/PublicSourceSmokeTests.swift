@@ -59,8 +59,7 @@ final class PublicSourceSmokeTests: XCTestCase {
         let remove = app.buttons["Remove Source"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
+        confirmRemoval(in: app)
         XCTAssertTrue(managed.waitForNonExistence(timeout: 5))
         app.navigationBars["Add Source"].buttons["Close"].tap()
         XCTAssertTrue(source.waitForNonExistence(timeout: 5))
@@ -111,6 +110,7 @@ final class PublicSourceSmokeTests: XCTestCase {
         openSources(guest)
         XCTAssertTrue(app.buttons["source-\(stock)"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["source-\(migrated)"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["source-\(added)"].exists)
         addSource(added, to: app)
 
         app.terminate()
@@ -124,8 +124,7 @@ final class PublicSourceSmokeTests: XCTestCase {
         let remove = app.buttons["Remove Source"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
         remove.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
-        remove.tap()
+        confirmRemoval(in: app)
         XCTAssertTrue(legacy.waitForNonExistence(timeout: 5), app.debugDescription)
 
         app.terminate()
@@ -221,8 +220,14 @@ final class PublicSourceSmokeTests: XCTestCase {
         let remove = app.buttons["Remove Source"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        remove.tap()
+        confirmRemoval(in: app)
         XCTAssertTrue(source.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func confirmRemoval(in app: XCUIApplication) {
+        let confirm = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        confirm.tap()
     }
 }
