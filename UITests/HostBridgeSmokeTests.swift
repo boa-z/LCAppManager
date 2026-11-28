@@ -521,6 +521,36 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testDataManagementFoldersOpenFilza() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let root = URL(fileURLWithPath: fixture)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let openBundle = app.buttons["open-data-folder-bundle"]
+        if !openBundle.isHittable { app.swipeUp() }
+        XCTAssertTrue(openBundle.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Private Container"].exists)
+        XCTAssertTrue(app.staticTexts["App Group Container"].exists)
+        XCTAssertTrue(app.staticTexts["LiveContainer Bundle"].exists)
+        XCTAssertTrue(app.buttons["copy-data-folder-bundle"].exists)
+        openBundle.tap()
+
+        let route = try String(contentsOf: root.appendingPathComponent("filza-route.txt"), encoding: .utf8)
+        let items = URLComponents(string: route)?.queryItems
+        let encoded = try XCTUnwrap(items?.first { $0.name == "open-url" }?.value)
+        let target = try XCTUnwrap(Data(base64Encoded: encoded))
+        let targetPath = URLComponents(string: String(decoding: target, as: UTF8.self))?.path
+        XCTAssertEqual(targetPath, root.appendingPathComponent("Folders/LiveContainer #1.app").path + "/.")
+    }
+
+    @MainActor
     func testClearCachesRequiresConfirmation() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

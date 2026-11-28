@@ -4,6 +4,7 @@
 #include "LCManagerWorkspace.inc"
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
+#include "LCManagerDataFolders.inc"
 #include <stdlib.h>
 
 static BOOL fixtureProtectionSession;
@@ -16,6 +17,7 @@ static BOOL fixtureProtectionSession;
 + (NSNumber *)lcSwitchManagerGuestV1:(NSData *)request;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 + (NSDictionary *)lcManagerDataCleanupV1:(NSData *)request;
++ (NSDictionary *)lcManagerDataManagementFoldersV1:(NSData *)request;
 + (NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request;
 + (NSNumber *)lcManagerCanSignTweaksV1:(NSData *)request;
 + (void)lcManagerSignTweaksV1:(NSData *)request completion:(void (^)(NSString *))completion;
@@ -62,6 +64,15 @@ static BOOL fixtureProtectionSession;
         return @NO;
     }
     NSString *root = [NSString stringWithUTF8String:path];
+    id fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    if ([fields isKindOfClass:NSDictionary.class] && [fields[@"operation"] isEqual:@"openDataManagementFolder"]) {
+        NSString *folders = [root stringByAppendingPathComponent:@"Folders"];
+        NSURL *bundle = [NSURL fileURLWithPath:[folders stringByAppendingPathComponent:@"LiveContainer #1.app"]];
+        NSURL *route = LCMDataManagementFilzaRoute(fields[@"folder"], [folders stringByAppendingPathComponent:@"Home"],
+                                                  [folders stringByAppendingPathComponent:@"Group"], bundle, @"livecontainer");
+        return @(route && [route.absoluteString writeToFile:[root stringByAppendingPathComponent:@"filza-route.txt"]
+                                              atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    }
     NSURL *route = LCMGuestSwitchURL(request, [root stringByAppendingPathComponent:@"Home"],
                                    [root stringByAppendingPathComponent:@"Group"], @"livecontainer");
     const char *expected = getenv("LCM_BRIDGE_EXPECT_CONTAINER");
@@ -71,6 +82,17 @@ static BOOL fixtureProtectionSession;
                  [container.value isEqual:[NSString stringWithUTF8String:expected]]);
     }
     return @(route != nil);
+}
+
++ (NSDictionary *)lcManagerDataManagementFoldersV1:(__unused NSData *)request {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    if (!fixture) {
+        return nil;
+    }
+    NSString *root = [[NSString stringWithUTF8String:fixture] stringByAppendingPathComponent:@"Folders"];
+    NSURL *bundle = [NSURL fileURLWithPath:[root stringByAppendingPathComponent:@"LiveContainer #1.app"]];
+    return LCMDataManagementFolders([root stringByAppendingPathComponent:@"Home"],
+                                    [root stringByAppendingPathComponent:@"Group"], bundle);
 }
 
 + (NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {

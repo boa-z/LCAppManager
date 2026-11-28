@@ -8,6 +8,33 @@ import UIKit
 public struct HostActionClient: Sendable {
     public init() {}
 
+    public enum DataManagementFolder: String, CaseIterable, Sendable {
+        case privateDocuments = "private"
+        case appGroup = "shared"
+        case hostBundle = "bundle"
+    }
+
+    public struct DataManagementFolders: Sendable {
+        public let paths: [DataManagementFolder: String]
+        public let canOpenFilza: Bool
+    }
+
+    public func dataManagementFolders() -> DataManagementFolders? {
+        guard let result = invoke([:], using: "lcManagerDataManagementFoldersV1:") as? [String: Any],
+              let paths = result["paths"] as? [String: String],
+              let canOpenFilza = result["canOpenFilza"] as? Bool else { return nil }
+        let available = DataManagementFolder.allCases.compactMap { folder -> (DataManagementFolder, String)? in
+            guard let path = paths[folder.rawValue], path.hasPrefix("/") else { return nil }
+            return (folder, path)
+        }
+        return DataManagementFolders(paths: Dictionary(uniqueKeysWithValues: available), canOpenFilza: canOpenFilza && canSwitchGuest)
+    }
+
+    @MainActor
+    public func openDataManagementFolderInFilza(_ folder: DataManagementFolder) -> Bool {
+        request(["operation": "openDataManagementFolder", "folder": folder.rawValue], using: "lcSwitchManagerGuestV1:")
+    }
+
     public var canCleanUnusedData: Bool {
         dataCleanupCapabilities["cleanup"] == true
     }

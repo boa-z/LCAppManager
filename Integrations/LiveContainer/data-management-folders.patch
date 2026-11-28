@@ -1,0 +1,39 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -26,6 +26,7 @@
+ #include "LCManagerWorkspace.inc"
+ #include "LCManagerDataMigration.inc"
+ #include "LCManagerProtection.inc"
++#include "LCManagerDataFolders.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+@@ -392,9 +393,26 @@
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID) {
+         return nil;
+     }
++    id fields = [request isKindOfClass:NSData.class] && request.length <= 8192
++        ? [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL] : nil;
++    if ([fields isKindOfClass:NSDictionary.class] && [fields[@"operation"] isEqual:@"openDataManagementFolder"]) {
++        if (![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++            LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        return LCMDataManagementFilzaRoute(fields[@"folder"], lcmHostHome, lcAppGroupPath, lcMainBundle.bundleURL, lcAppUrlScheme);
++    }
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+-
++
+++(NSDictionary *)lcManagerDataManagementFoldersV1:(__unused NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) {
++        return nil;
++    }
++    return LCMDataManagementFolders(lcmHostHome, lcAppGroupPath, lcMainBundle.bundleURL);
++}
++
+ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+     if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         !LCMHasProtectionSession()) {

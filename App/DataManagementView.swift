@@ -1,5 +1,6 @@
 import LCManagerKit
 import SwiftUI
+import UIKit
 
 struct DataManagementView: View {
     let artworkDidChange: () -> Void
@@ -23,6 +24,8 @@ struct DataManagementView: View {
     @State private var confirmsCacheCleanup = false
     @State private var showsCacheCleanupResult = false
     @State private var cacheCleanup: HostActionClient.CacheCleanup?
+    @State private var folders: HostActionClient.DataManagementFolders?
+    @State private var filzaFailed = false
 
     var body: some View {
         Form {
@@ -58,6 +61,33 @@ struct DataManagementView: View {
                         .disabled(busy)
                 }
             }
+            if let folders, !folders.paths.isEmpty {
+                Section {
+                    ForEach(HostActionClient.DataManagementFolder.allCases, id: \.self) { folder in
+                        if let path = folders.paths[folder] {
+                            HStack(spacing: 10) {
+                                Text(folderTitle(folder))
+                                Spacer()
+                                if folders.canOpenFilza {
+                                    Button("Filza") {
+                                        filzaFailed = !HostActionClient().openDataManagementFolderInFilza(folder)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("open-data-folder-\(folder.rawValue)")
+                                }
+                                Button {
+                                    UIPasteboard.general.string = path
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("Copy Path")
+                                .accessibilityIdentifier("copy-data-folder-\(folder.rawValue)")
+                            }
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Data Management")
         .navigationBarTitleDisplayMode(.inline)
@@ -68,6 +98,10 @@ struct DataManagementView: View {
             canClearIconCache = actions.canClearIconCache
             canClearTemporaryFiles = actions.canClearTemporaryFiles
             canClearCaches = actions.canClearCaches
+            folders = actions.dataManagementFolders()
+        }
+        .alert("Couldn’t Open Filza", isPresented: $filzaFailed) {
+            Button("OK", role: .cancel) {}
         }
         .alert("Clean Caches", isPresented: $confirmsCacheCleanup) {
             Button("Delete", role: .destructive, action: clearCaches)
@@ -182,6 +216,14 @@ struct DataManagementView: View {
             } else {
                 Text("Moved \(result.dataMoved) data items and \(result.tweaksMoved) tweak items. \(result.skipped) items remain in the App Group.")
             }
+        }
+    }
+
+    private func folderTitle(_ folder: HostActionClient.DataManagementFolder) -> LocalizedStringKey {
+        switch folder {
+        case .privateDocuments: return "Private Container"
+        case .appGroup: return "App Group Container"
+        case .hostBundle: return "LiveContainer Bundle"
         }
     }
 

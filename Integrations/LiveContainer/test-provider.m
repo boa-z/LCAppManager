@@ -5,6 +5,7 @@
 #include "LCManagerWorkspace.inc"
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
+#include "LCManagerDataFolders.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -1109,6 +1110,46 @@ static void TestBulkCleanup(NSURL *base) {
           @"Could not restore orphan for UI fixture");
 }
 
+static void TestDataManagementFolders(NSURL *base) {
+    NSURL *root = [base URLByAppendingPathComponent:@"Folders" isDirectory:YES];
+    NSURL *home = [root URLByAppendingPathComponent:@"Home"];
+    NSURL *group = [root URLByAppendingPathComponent:@"Group"];
+    NSURL *documents = [home URLByAppendingPathComponent:@"Documents"];
+    NSURL *shared = [group URLByAppendingPathComponent:@"LiveContainer"];
+    NSURL *apps = [documents URLByAppendingPathComponent:@"Applications"];
+    NSURL *bundle = [root URLByAppendingPathComponent:@"LiveContainer #1.app"];
+    NSFileManager *files = NSFileManager.defaultManager;
+    for (NSURL *directory in @[apps, shared, bundle]) {
+        Check([files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL],
+              @"Could not create the directory fixture");
+    }
+    NSDictionary *filza = @{@"LCPatchRevision": @7, @"LCOrignalBundleIdentifier": @"com.tigisoftware.Filza",
+        @"LCDataUUID": @"FilzaData"};
+    NSMutableDictionary *hidden = [filza mutableCopy];
+    hidden[@"isHidden"] = @YES;
+    MakeApp(apps, @"Filza", hidden);
+    NSDictionary *folders = LCMDataManagementFolders(home.path, group.path, bundle);
+    Check([folders[@"paths"] isEqual:@{@"private": documents.path, @"shared": shared.path, @"bundle": bundle.path}] &&
+          [folders[@"canOpenFilza"] isEqual:@NO] &&
+          [LCMDataManagementFolders(home.path, nil, bundle)[@"paths"][@"shared"] isEqual:documents.path] &&
+          !LCMDataManagementFilzaRoute(@"private", home.path, group.path, bundle, @"livecontainer"),
+          @"Directory list used the wrong Host roots or exposed a hidden Filza");
+    MakeApp(apps, @"Filza", filza);
+    NSURL *route = LCMDataManagementFilzaRoute(@"bundle", home.path, group.path, bundle, @"livecontainer");
+    NSURLComponents *components = [NSURLComponents componentsWithURL:route resolvingAgainstBaseURL:NO];
+    NSString *encoded = components.queryItems.lastObject.value;
+    NSData *decoded = [[NSData alloc] initWithBase64EncodedString:encoded ?: @"" options:0];
+    NSURLComponents *target = [NSURLComponents componentsWithString:[[NSString alloc] initWithData:decoded encoding:NSUTF8StringEncoding] ?: @""];
+    Check([LCMDataManagementFolders(home.path, group.path, bundle)[@"canOpenFilza"] isEqual:@YES] &&
+          [components.host isEqual:@"livecontainer-launch"] &&
+          [components.queryItems.firstObject.value isEqual:@"Filza.app"] &&
+          [components.queryItems.lastObject.name isEqual:@"open-url"] &&
+          [target.scheme isEqual:@"filza"] && [target.host isEqual:@"view"] &&
+          [target.path isEqual:[bundle.path stringByAppendingString:@"/."]] &&
+          !LCMDataManagementFilzaRoute(@"/private/var", home.path, group.path, bundle, @"livecontainer"),
+          @"Directory handoff did not use the selected Host directory and native launch route");
+}
+
 static void TestApplicationCacheCleanup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
     NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
@@ -1521,6 +1562,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
+        TestDataManagementFolders(base);
         TestApplicationCacheCleanup(base);
         TestTemporaryFileCleanup(base);
         TestIconCacheCleanup(base);
