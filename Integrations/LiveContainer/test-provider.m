@@ -2016,6 +2016,31 @@ int main(int argc, char *argv[]) {
         remarkRequest = [NSJSONSerialization dataWithJSONObject:protectedRemark options:0 error:NULL];
         Check(LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, YES, YES, nil) != nil,
               @"Could not restore the protected remark");
+        MakeApp(privateRoot, @"Protected Container Settings", @{@"LCPatchRevision": @7, @"isLocked": @YES});
+        NSMutableDictionary *protectedContainer = [@{@"operation": @"createContainer", @"scope": @"private",
+            @"directory": @"Protected Container Settings.app", @"bundleIdentifier": @"test.reader",
+            @"expectedLocked": @YES, @"expectedHidden": @NO, @"value": @"Protected Data",
+            @"expectedContainers": @[]} mutableCopy];
+        BOOL (^containerIdle)(NSString *) = ^BOOL(__unused NSString *folder) { return NO; };
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, NO, containerIdle) &&
+              LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+              @"Protected container creation ignored the authorization mode");
+        NSURL *protectedSettings = [privateRoot URLByAppendingPathComponent:@"Protected Container Settings.app/LCAppInfo.plist"];
+        NSString *protectedFolder = [NSDictionary dictionaryWithContentsOfURL:protectedSettings][@"LCDataUUID"];
+        protectedContainer[@"operation"] = @"containerPreferences";
+        protectedContainer[@"value"] = protectedFolder;
+        protectedContainer[@"expectedHidden"] = @YES;
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+              @"Stale protection flags allowed reading container preferences");
+        protectedContainer[@"expectedHidden"] = @NO;
+        Check(protectedFolder && LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+              @"Authorized protected container preferences were unavailable");
+        protectedContainer[@"operation"] = @"deleteContainer";
+        protectedContainer[@"expectedContainers"] = @[protectedFolder];
+        Check(LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle) != nil,
+              @"Authorized protected container could not be removed");
+        Check([NSFileManager.defaultManager removeItemAtURL:protectedSettings.URLByDeletingLastPathComponent error:NULL],
+              @"Could not remove protected container test fixture");
         Check(!ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"../outside",
                                 home, group, YES) &&
               ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"sandbox",

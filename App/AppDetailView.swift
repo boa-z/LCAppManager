@@ -39,7 +39,7 @@ struct AppDetailView: View {
     }
 
     private var canManageContainers: Bool {
-        !isDemo && !app.isLocked && !app.isHidden && host.canManageContainers(for: app.id.scope)
+        !isDemo && host.canManageContainers(for: app.id.scope, protected: app.isLocked || app.isHidden)
     }
 
     var body: some View {
@@ -204,7 +204,7 @@ struct AppDetailView: View {
                     newContainerName = newContainerID.uuidString
                     showsNewContainer = true
                 }
-                if host.canBindExternalContainer {
+                if !app.isLocked && !app.isHidden && host.canBindExternalContainer {
                     Button("Select External Data Folder") { showsExternalFolderPicker = true }
                 }
                 if app.id.scope == .private && host.canRebindPrivateContainers {

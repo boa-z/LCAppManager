@@ -81,6 +81,7 @@ cp "$integration/LCIPAInstaller.swift" "$output/LiveContainerSwiftUI/Utilities/"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply --unidiff-zero "$integration/external-containers.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/jit-script.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-remark.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-container-settings.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"

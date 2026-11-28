@@ -1203,6 +1203,11 @@ struct AppsView: View {
             }
             if updated.host.connection != .connected {
                 closeProtection()
+            } else if let scoped = newlyLockedSettingsApp {
+                let current = await HostActionClient().newlyLockedAppSettings(for: scoped)
+                if refreshRequest == request && newlyLockedSettingsApp?.id == scoped.id {
+                    newlyLockedSettingsApp = current
+                }
             } else if let session = protectionSessionID, protectedApps != nil {
                 let current = await HostActionClient().protectedApps(authenticate: false)
                 if refreshRequest == request && protectionSessionID == session {

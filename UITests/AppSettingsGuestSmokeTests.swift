@@ -255,6 +255,25 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         remark.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(remark.value as? String, originalRemark.isEmpty ? remark.placeholderValue : originalRemark)
         remark.typeText("\n")
+        let newFolder = host.buttons["New Data Folder"]
+        XCTAssertTrue(newFolder.isHittable, host.debugDescription)
+        newFolder.tap()
+        let folderField = host.alerts.firstMatch.textFields.firstMatch
+        XCTAssertTrue(folderField.waitForExistence(timeout: 5))
+        let folder = try XCTUnwrap(folderField.value as? String)
+        XCTAssertNotNil(UUID(uuidString: folder))
+        host.alerts.buttons["OK"].tap()
+        let created = host.staticTexts[folder].firstMatch
+        XCTAssertTrue(created.waitForExistence(timeout: 8), host.debugDescription)
+        created.tap()
+        let isolation = host.switches["container-isolate-app-group"]
+        XCTAssertTrue(isolation.waitForExistence(timeout: 8), host.debugDescription)
+        tapSwitch(isolation)
+        XCTAssertEqual(isolation.value as? String, "1")
+        host.buttons["Remove Container"].tap()
+        host.alerts["Remove Container"].buttons["Delete"].tap()
+        XCTAssertTrue(created.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(settings.exists)
         reveal(hide, in: host)
         tapSwitch(hide)
         XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 8))

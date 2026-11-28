@@ -594,7 +594,14 @@ public struct HostActionClient: Sendable {
         return try? JSONDecoder().decode(HostAppTweakFolder.self, from: data)
     }
 
-    public func canManageContainers(for scope: LCAppID.Scope) -> Bool {
+    public func canManageContainers(for scope: LCAppID.Scope, protected: Bool = false) -> Bool {
+        if protected {
+            #if os(iOS)
+            guard bridgeMethod(named: "lcManagerProtectedAppSettingsV1:") != nil else { return false }
+            #else
+            return false
+            #endif
+        }
         guard let capabilities = appSettings(["operation": "capabilities"]) else { return false }
         return capabilities["containerLifecycle"] == true &&
             capabilities[scope == .private ? "private" : "shared"] == true
@@ -606,7 +613,7 @@ public struct HostActionClient: Sendable {
 
     public func unusedContainers(for app: LCManagedApp) -> [LCAppContainer]? {
         let fields = containerRequest("listUnusedContainers", value: [], for: app)
-        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data,
+        guard let data = invokeAppSettings(fields),
               data.count <= 1_000_000,
               let options = try? JSONDecoder().decode([LCAppContainer].self, from: data) else { return nil }
         return options.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -637,7 +644,9 @@ public struct HostActionClient: Sendable {
     }
 
     public func setDefaultContainer(_ container: LCAppContainer, for app: LCManagedApp) -> Bool {
-        updateAppSettings("setDefaultContainer", value: container.id, expected: app.defaultContainerID ?? "", app: app)
+        var fields = containerRequest("setDefaultContainer", value: container.id, for: app)
+        fields["expected"] = app.defaultContainerID ?? ""
+        return appSettings(fields)?["success"] == true
     }
 
     public func createContainer(named name: String, identity: UUID? = nil, for app: LCManagedApp) -> Bool {
@@ -1229,22 +1238,32 @@ public struct HostActionClient: Sendable {
     }
 
     private func containerRequest(_ operation: String, value: Any, for app: LCManagedApp) -> [String: Any] {
-        [
+        var fields: [String: Any] = [
             "operation": operation, "value": value, "expectedContainers": app.containers.map(\.id),
             "scope": app.id.scope == .private ? "private" : "shared",
             "directory": app.id.relativeBundleDirectory, "bundleIdentifier": app.bundleIdentifier
         ]
+        if app.isLocked || app.isHidden {
+            fields["expectedLocked"] = app.isLocked
+            fields["expectedHidden"] = app.isHidden
+        }
+        return fields
+    }
+
+    private func invokeAppSettings(_ fields: [String: Any]) -> Data? {
+        let selector = fields["expectedLocked"] == nil ? "lcManagerAppSettingsV1:" : "lcManagerProtectedAppSettingsV1:"
+        return invoke(fields, using: selector) as? Data
     }
 
     private func appSettings(_ fields: [String: Any]) -> [String: Bool]? {
-        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data, data.count <= 1024 else {
+        guard let data = invokeAppSettings(fields), data.count <= 1024 else {
             return nil
         }
         return try? JSONDecoder().decode([String: Bool].self, from: data)
     }
 
     private func readContainerPreferences(_ fields: [String: Any]) -> HostContainerPreferences? {
-        guard let data = invoke(fields, using: "lcManagerAppSettingsV1:") as? Data, data.count <= 8192 else { return nil }
+        guard let data = invokeAppSettings(fields), data.count <= 8192 else { return nil }
         return try? JSONDecoder().decode(HostContainerPreferences.self, from: data)
     }
 
