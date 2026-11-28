@@ -726,6 +726,29 @@ public struct HostActionClient: Sendable {
         return readContainerPreferences(fields)
     }
 
+    @MainActor
+    public func hasContainerDefaults(for container: LCAppContainer, in app: LCManagedApp) -> Bool {
+        var fields = containerRequest("hasContainerDefaults", value: container.id, for: app)
+        fields["panes"] = [String]()
+        return invoke(fields, using: "lcManagerContainerDefaultsV1:") is Data
+    }
+
+    @MainActor
+    public func containerDefaults(for container: LCAppContainer, in app: LCManagedApp, panes: [String] = [],
+                                  editing row: HostContainerDefaultsPage.Row? = nil,
+                                  to value: HostContainerDefaultsPage.Row.Value? = nil) -> HostContainerDefaultsPage? {
+        guard (row == nil) == (value == nil) else { return nil }
+        var fields = containerRequest("containerDefaults", value: container.id, for: app)
+        fields["panes"] = panes
+        if let row, let value {
+            fields["row"] = row.id
+            fields["key"] = row.key
+            fields["preference"] = value.bridgeValue
+        }
+        guard let data = invoke(fields, using: "lcManagerContainerDefaultsV1:") as? Data else { return nil }
+        return HostContainerDefaultsPage.decode(data)
+    }
+
     public func deleteContainer(_ container: LCAppContainer, from app: LCManagedApp) -> HostContainerDeletion {
         removeLocalContainerData("deleteContainer", container: container, app: app)
     }

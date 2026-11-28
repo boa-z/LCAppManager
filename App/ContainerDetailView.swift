@@ -23,6 +23,7 @@ struct ContainerDetailView: View {
     @State private var vendorID = ""
     @State private var invalidIDFV = false
     @State private var didSetDefault = false
+    @State private var hasContainerDefaults = false
 
     var body: some View {
         Form {
@@ -44,6 +45,13 @@ struct ContainerDetailView: View {
                     Toggle("Isolate App Group", isOn: $isolateAppGroup)
                         .accessibilityIdentifier("container-isolate-app-group")
                         .onChange(of: isolateAppGroup) { savePreference(\.isolateAppGroup, value: $0) }
+                }
+                if hasContainerDefaults {
+                    NavigationLink {
+                        ContainerDefaultsView(app: app, container: container)
+                    } label: {
+                        Text("Container Preferences")
+                    }
                 }
                 if didSetDefault || container.id == app.defaultContainerID {
                     Text("This is the default container").foregroundStyle(.gray)
@@ -94,7 +102,10 @@ struct ContainerDetailView: View {
         .navigationTitle(original?.name ?? container.name)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(saving)
-        .task { await loadPreferences() }
+        .task {
+            hasContainerDefaults = HostActionClient().hasContainerDefaults(for: container, in: app)
+            await loadPreferences()
+        }
         .alert("Remove Container", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive, action: delete)
             Button("Cancel", role: .cancel) {}

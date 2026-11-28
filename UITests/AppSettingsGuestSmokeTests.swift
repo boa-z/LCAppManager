@@ -2,6 +2,55 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testContainerDefaultsUseNativePreferenceDomains() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_CONTAINER_DEFAULTS_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_CONTAINER_DEFAULTS_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_CONTAINER_DEFAULTS_APP"])
+        let container = try XCTUnwrap(environment["LCM_CONTAINER_DEFAULTS_NAME"])
+        let preferences = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_CONTAINER_DEFAULTS_PATH"]))
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.doubleTap()
+        let entry = host.staticTexts[container].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), host.debugDescription)
+        entry.tap()
+        let link = host.buttons["Container Preferences"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), host.debugDescription)
+        link.tap()
+
+        let toggle = host.switches["Custom Toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), host.debugDescription)
+        XCTAssertEqual(toggle.value as? String, "0")
+        tapSwitch(toggle)
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertEqual(try preferenceValues(in: preferences, domain: "com.example.lcm.defaults")["customToggle"] as? String, "yes")
+
+        let child = host.buttons["Advanced"]
+        reveal(child, in: host)
+        child.tap()
+        XCTAssertTrue(host.navigationBars["Advanced"].waitForExistence(timeout: 5))
+        let text = host.textFields["Message"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5), host.debugDescription)
+        text.tap()
+        text.typeText("hello\n")
+        XCTAssertEqual(try preferenceValues(in: preferences, domain: "group.lcm.defaults")["message"] as? String, "hello")
+
+        host.navigationBars.buttons.firstMatch.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        host.navigationBars.buttons.firstMatch.tap()
+        link.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1")
+    }
+
+    private func preferenceValues(in directory: URL, domain: String) throws -> [String: Any] {
+        let data = try Data(contentsOf: directory.appendingPathComponent(domain).appendingPathExtension("plist"))
+        return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    }
+
+    @MainActor
     func testJITScriptImportAndRemovalUseNativeMetadata() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_JIT_SCRIPT_HOST"] != nil)

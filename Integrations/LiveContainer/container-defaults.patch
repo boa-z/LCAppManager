@@ -1,0 +1,32 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index f97fabd..f2f9123 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -21,6 +21,7 @@
+ #include <mach-o/ldsyms.h>
+ 
+ #include "LCManagerHostBridge.inc"
++#include "LCManagerContainerDefaults.inc"
+ #include "LCManagerHomeScreen.inc"
+ #include "LCManagerLaunchPreferences.inc"
+ #include "LCManagerJITScript.inc"
+@@ -396,6 +397,19 @@ static BOOL LCMCanUseProtectedContainerSettings(NSDictionary *request) {
+         (LCMHasProtectionSession() || LCMMatchesNewlyLockedSettings(request));
+ }
+ 
+++(NSData *)lcManagerContainerDefaultsV1:(NSData *)data {
++    NSDictionary *request = LCMDecodeAppSettingsRequest(data);
++    if (!request || !NSThread.isMainThread || isLiveProcess || lcmAppSigning || lcmActiveInstallID ||
++        ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return nil;
++    BOOL protectedApp = request[@"expectedLocked"] != nil || request[@"expectedHidden"] != nil;
++    if (protectedApp && !LCMCanUseProtectedContainerSettings(request)) return nil;
++    return LCMContainerDefaultsRequest(request, lcmHostHome, lcAppGroupPath, protectedApp, ^BOOL(NSString *folder) {
++        return [folder isEqual:lcmCurrentContainer] ||
++            [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++    });
++}
++
+ +(NSData *)lcManagerProtectedAppSettingsV1:(NSData *)data {
+     NSDictionary *request = LCMDecodeAppSettingsRequest(data);
+     if (!request) return nil;

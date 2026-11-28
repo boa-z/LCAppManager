@@ -91,6 +91,10 @@ The Host's `LCIPAInstaller` owns preparation and installation for the native lau
 
 In local container settings, the isolation and vendor ID switches save on change. The name and explicit vendor UUID save when submitted. Setting a default keeps the detail page open. When the Host reports a running container in the settings response, the page shows its in-use status in place of data actions. The Host also checks occupancy when it receives a write.
 
+**Container Preferences** appears below **Isolate App Group** when the bound app has a readable `Settings.bundle/Root.plist`. `lcManagerContainerDefaultsV1:` resolves the app copy and container binding, checks protected settings access, and follows only child panes declared in the bundle. The Host supplies localized labels, defaults and stored values for groups, title values, text fields, toggles, multi-value and radio pickers, and sliders.
+
+LiveContainer’s Guest preferences hook overrides the container supplied to `NSUserDefaults` when invoked from the Manager Guest. On Simulator this sent another app’s settings to the Manager’s own preferences directory. The Bridge reads and atomically updates the selected container’s native `Library/Preferences/<domain>.plist` through directory descriptors. The page determines the domain from the app bundle ID or the declared application group. The Host rejects writes while the selected container is running and preserves unrelated keys in an existing domain. Availability checks leave preferences files untouched.
+
 `lcManagerProtectedAppSettingsV1:` lets an authenticated session or the exact newly locked settings form manage bound containers. The Host checks the expected lock and hide flags, instance ownership, and the existing container binding before applying changes. Creating or rebinding a container reloads the authorized settings copy without adding it to the public catalog.
 
 **Clean Up Keychain** calls LiveContainer’s existing per-container keychain cleanup with the exact bound folder label. The Host rejects stale bindings, duplicate labels, and containers in use. The action leaves the container binding and filesystem in place.
