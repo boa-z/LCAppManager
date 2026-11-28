@@ -592,6 +592,19 @@ public struct HostActionClient: Sendable {
         changeContainers("createContainer", value: name, for: app)
     }
 
+    public var canBindExternalContainer: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerBindExternalContainerV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    public func bindExternalContainer(at url: URL, to app: LCManagedApp) -> Bool {
+        let request = containerRequest("bindExternalContainer", value: url as NSURL, for: app)
+        return (invoke(request as NSDictionary, using: "lcManagerBindExternalContainerV1:") as? NSNumber)?.boolValue == true
+    }
+
     public func unbindContainer(_ container: LCAppContainer, from app: LCManagedApp) -> Bool {
         changeContainers("unbindContainer", value: container.id, for: app)
     }

@@ -75,7 +75,11 @@ struct ContainerDetailView: View {
         .confirmationDialog("Unbind Container?", isPresented: $confirmingUnbind, titleVisibility: .visible) {
             Button("Unbind", role: .destructive, action: unbind)
         } message: {
-            Text("The data folder stays on this LiveContainer installation.")
+            if container.isExternal == true {
+                Text("The external data folder and its contents stay where they are.")
+            } else {
+                Text("The data folder stays on this LiveContainer installation.")
+            }
         }
         .alert("Remove Container?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive, action: delete)

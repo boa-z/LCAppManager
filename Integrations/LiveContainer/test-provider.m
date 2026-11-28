@@ -32,6 +32,44 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     }
 }
 
+static void TestExternalContainerBinding(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"ExternalBinding"];
+    NSURL *apps = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *bundle = [apps URLByAppendingPathComponent:@"Reader.app"];
+    NSURL *external = [base URLByAppendingPathComponent:@"External Folder"];
+    NSDictionary *original = @{@"LCPatchRevision": @7};
+    MakeApp(apps, @"Reader", original);
+    Check([NSFileManager.defaultManager createDirectoryAtURL:external withIntermediateDirectories:NO attributes:nil error:NULL],
+          @"Could not create external folder fixture");
+    int app = open(bundle.fileSystemRepresentation, O_DIRECTORY | O_RDONLY);
+    int folder = open(external.fileSystemRepresentation, O_DIRECTORY | O_RDONLY);
+    Check(app >= 0 && folder >= 0, @"Could not open external binding fixtures");
+    NSData *bookmark = [@"fixture" dataUsingEncoding:NSUTF8StringEncoding];
+    NSMutableArray *records = [NSMutableArray array];
+    NSIndexSet *empty = NSIndexSet.indexSet;
+    Check(LCMExternalFolderOverlapsManagedStorage(app, home.path, nil) &&
+          !LCMExternalFolderOverlapsManagedStorage(folder, home.path, nil), @"Incorrect managed storage bounds");
+    Check(!LCMWriteExternalBinding(app, folder, @{}, records, empty, @"External Folder", @"test.reader", bookmark) &&
+          !LCMReadPlist(folder, "LCContainerInfo.plist"), @"A stale write left fresh external metadata behind");
+    [records removeAllObjects];
+    Check(LCMWriteExternalBinding(app, folder, original, records, empty, @"External Folder", @"test.reader", bookmark),
+          @"Could not persist the external container binding");
+    NSDictionary *saved = LCMReadPlist(app, "LCAppInfo.plist");
+    NSDictionary *metadata = LCMReadPlist(folder, "LCContainerInfo.plist");
+    NSInteger group = LCMKeychainGroup(metadata);
+    Check([saved[@"LCDataUUID"] isEqual:@"External Folder"] && [records.firstObject[@"bookmarkData"] isEqual:bookmark] &&
+          group >= 0 && [metadata[@"appIdentifier"] isEqual:@"test.reader"], @"External metadata differs from native format");
+    Check(!LCMWriteExternalBinding(app, folder, saved, records, empty, @"Other", @"test.other", bookmark) &&
+          !LCMWriteExternalBinding(app, folder, saved, records, [NSIndexSet indexSetWithIndex:group],
+                                   @"Other", @"test.reader", bookmark), @"Incompatible external metadata was accepted");
+    Check(!LCMBindExternalContainer(@{@"scope": @"private", @"value": external.path}, home.path, nil, YES,
+                                    ^BOOL(NSString *name) { return name.length == 0; },
+                                    ^NSData *(NSURL *url) { return url.isFileURL ? bookmark : nil; }),
+          @"External binding accepted a raw path");
+    close(folder);
+    close(app);
+}
+
 static void TestAppSigningTarget(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"ForceSign"];
     NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
@@ -1954,6 +1992,7 @@ int main(int argc, char *argv[]) {
         TestAppStorageMove(base);
         TestAppCompatibility(base);
         TestAppSigningTarget(base);
+        TestExternalContainerBinding(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

@@ -1,5 +1,6 @@
 import LCManagerKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AppDetailView: View {
     let app: LCManagedApp
@@ -15,6 +16,9 @@ struct AppDetailView: View {
     @State private var saveFailed = false
     @State private var showsNewContainer = false
     @State private var showsUnusedContainers = false
+    @State private var showsExternalFolderPicker = false
+    @State private var showsExternalFolderWarning = false
+    @State private var pendingExternalFolder: URL?
     @State private var tweakFolder: HostAppTweakFolder?
     @State private var newContainerName = ""
     @State private var showsStorageConfirmation = false
@@ -81,6 +85,17 @@ struct AppDetailView: View {
         }
         .sheet(isPresented: $showsUnusedContainers) {
             UnusedContainersView(app: app, reload: reload)
+        }
+        .fileImporter(isPresented: $showsExternalFolderPicker, allowedContentTypes: [.folder],
+                      onCompletion: selectExternalFolder)
+        .alert("Adding Non-Local Container", isPresented: $showsExternalFolderWarning) {
+            Button("Continue") {
+                if let folder = pendingExternalFolder { bindExternalFolder(folder) }
+                pendingExternalFolder = nil
+            }
+            Button("Cancel", role: .cancel) { pendingExternalFolder = nil }
+        } message: {
+            Text("Using a non-local data folder may cause undefined behavior, including app crashes. Continue?")
         }
         .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
@@ -182,6 +197,9 @@ struct AppDetailView: View {
                     newContainerName = ""
                     showsNewContainer = true
                 }
+                if host.canBindExternalContainer {
+                    Button("Select External Data Folder") { showsExternalFolderPicker = true }
+                }
                 if app.id.scope == .private && host.canRebindPrivateContainers {
                     Button("Select Unused Containers") { showsUnusedContainers = true }
                 }
@@ -251,6 +269,30 @@ struct AppDetailView: View {
     private func createContainer() {
         let name = newContainerName
         save { [app] in HostActionClient().createContainer(named: name, for: app) }
+    }
+
+    private func selectExternalFolder(_ result: Result<URL, Error>) {
+        do {
+            let folder = try result.get()
+            guard folder.startAccessingSecurityScopedResource() else {
+                saveFailed = true
+                return
+            }
+            defer { folder.stopAccessingSecurityScopedResource() }
+            let values = try folder.resourceValues(forKeys: [.volumeIsLocalKey, .volumeIsInternalKey])
+            if values.volumeIsLocal == true && values.volumeIsInternal == true {
+                bindExternalFolder(folder)
+            } else {
+                pendingExternalFolder = folder
+                showsExternalFolderWarning = true
+            }
+        } catch {
+            saveFailed = true
+        }
+    }
+
+    private func bindExternalFolder(_ folder: URL) {
+        save { [app] in HostActionClient().bindExternalContainer(at: folder, to: app) }
     }
 
     private func save(_ update: @escaping @Sendable () -> Bool) {

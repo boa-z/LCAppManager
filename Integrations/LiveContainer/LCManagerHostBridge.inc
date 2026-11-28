@@ -441,28 +441,42 @@ static NSInteger LCMKeychainGroup(NSDictionary *info) {
     return [group integerValue];
 }
 
+static NSURL *LCMResolveContainerBookmark(id bookmark) {
+    if (![bookmark isKindOfClass:NSData.class]) {
+        return nil;
+    }
+    BOOL stale = NO;
+    NSURL *url = [NSURL URLByResolvingBookmarkData:bookmark options:0 relativeToURL:nil
+                              bookmarkDataIsStale:&stale error:NULL];
+    return !stale && url.isFileURL ? url : nil;
+}
+
+static NSInteger LCMReadContainerKeychainGroup(int descriptor) {
+    NSDictionary *info = LCMReadPlist(descriptor, "LCContainerInfo.plist");
+    struct stat attributes;
+    BOOL absent = !info && fstatat(descriptor, "LCContainerInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 &&
+                  errno == ENOENT;
+    return absent ? 0 : LCMKeychainGroup(info);
+}
+
 static NSMutableIndexSet *LCMUsedKeychainGroups(int dataRoot, NSArray *records) {
     NSMutableIndexSet *used = [NSMutableIndexSet indexSet];
     for (NSDictionary *record in records) {
-        if (record[@"bookmarkData"]) {
-            return nil;
-        }
+        id bookmark = record[@"bookmarkData"];
+        NSURL *external = LCMResolveContainerBookmark(bookmark);
+        if (bookmark && ![external startAccessingSecurityScopedResource]) return nil;
         NSString *folderName = record[@"folderName"];
-        int descriptor = openat(dataRoot, folderName.fileSystemRepresentation,
-                                O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+        int flags = O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC;
+        int descriptor = bookmark ? open(external.fileSystemRepresentation, flags)
+                                  : openat(dataRoot, folderName.fileSystemRepresentation, flags);
+        NSInteger group = -1;
         if (descriptor < 0) {
-            if (errno == ENOENT) {
-                [used addIndex:0];
-                continue;
-            }
-            return nil;
+            if (!bookmark && errno == ENOENT) group = 0;
+        } else {
+            group = LCMReadContainerKeychainGroup(descriptor);
+            close(descriptor);
         }
-        NSDictionary *info = LCMReadPlist(descriptor, "LCContainerInfo.plist");
-        struct stat attributes;
-        BOOL absent = !info && fstatat(descriptor, "LCContainerInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 &&
-                      errno == ENOENT;
-        close(descriptor);
-        NSInteger group = absent ? 0 : LCMKeychainGroup(info);
+        [external stopAccessingSecurityScopedResource];
         if (group < 0) {
             return nil;
         }
@@ -471,8 +485,7 @@ static NSMutableIndexSet *LCMUsedKeychainGroups(int dataRoot, NSArray *records) 
     return used;
 }
 
-static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
-    NSIndexSet *used = LCMUsedKeychainGroups(dataRoot, records);
+static NSInteger LCMFreeKeychainGroup(NSIndexSet *used) {
     if (!used) {
         return -1;
     }
@@ -487,11 +500,14 @@ static NSInteger LCMFreeKeychainGroup(int dataRoot, NSArray *records) {
     return -1;
 }
 
-static void LCMAppendBinding(NSMutableDictionary *updated, NSMutableArray *records, NSString *identity, NSString *name) {
+static void LCMAppendBinding(NSMutableDictionary *updated, NSMutableArray *records, NSString *identity,
+                             NSString *name, NSData *bookmark) {
     if (![[records valueForKey:@"folderName"] containsObject:updated[@"LCDataUUID"] ?: NSNull.null]) {
         updated[@"LCDataUUID"] = identity;
     }
-    [records addObject:@{@"folderName": identity, @"name": name}];
+    NSMutableDictionary *record = [@{@"folderName": identity, @"name": name} mutableCopy];
+    record[@"bookmarkData"] = bookmark;
+    [records addObject:record];
     updated[@"LCContainers"] = records;
 }
 
@@ -500,7 +516,7 @@ static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NS
     if (records.count >= (NSUInteger)LCMKeychainGroupCount) {
         return NO;
     }
-    NSInteger keychainGroup = LCMFreeKeychainGroup(dataRoot, records);
+    NSInteger keychainGroup = LCMFreeKeychainGroup(LCMUsedKeychainGroups(dataRoot, records));
     if (keychainGroup < 0) {
         return NO;
     }
@@ -518,7 +534,7 @@ static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NS
     NSDictionary *metadata = @{@"appIdentifier": appIdentifier, @"name": name, @"keychainGroupId": @(keychainGroup),
                                @"isolateAppGroup": @NO, @"spoofIdentifierForVendor": @NO};
     NSMutableDictionary *updated = [original mutableCopy];
-    LCMAppendBinding(updated, records, identity, name);
+    LCMAppendBinding(updated, records, identity, name, nil);
     BOOL wroteContainer = LCMWriteMetadata(container, "LCContainerInfo.plist", nil, metadata);
     BOOL saved = wroteContainer && LCMWriteMetadata(app, "LCAppInfo.plist", original, updated);
     if (!saved) {
@@ -759,7 +775,7 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
         if (!listing) {
             [used addIndex:group];
             [references addObject:key];
-            LCMAppendBinding(updated, records, identity, name);
+            LCMAppendBinding(updated, records, identity, name, nil);
         }
     }
     close(dataRoot);
@@ -781,6 +797,104 @@ static BOOL LCMNoOtherContainerReference(NSDictionary *request, NSString *hostHo
         (!sharedRoot || [privateRoot.path isEqual:sharedRoot.path] ||
          LCMCollectContainerReferences(sharedRoot, shared ? request[@"directory"] : nil, references)) &&
         ![references containsObject:LCMContainerReferenceKey(identity)];
+}
+
+static BOOL LCMWriteExternalBinding(int app, int folder, NSDictionary *original, NSMutableArray *records,
+                                    NSIndexSet *used, NSString *identity, NSString *appIdentifier,
+                                    NSData *bookmark) {
+    NSDictionary *metadata = LCMReadPlist(folder, "LCContainerInfo.plist");
+    struct stat attributes;
+    BOOL fresh = !metadata && fstatat(folder, "LCContainerInfo.plist", &attributes, AT_SYMLINK_NOFOLLOW) != 0 &&
+                 errno == ENOENT;
+    NSInteger group = fresh ? LCMFreeKeychainGroup(used) : LCMKeychainGroup(metadata);
+    if (!used || group < 0 || [used containsIndex:group] ||
+        (!fresh && ![appIdentifier isEqual:metadata[@"appIdentifier"]])) {
+        return NO;
+    }
+    NSString *name = LCMString(metadata[@"name"]) ?: identity;
+    if (fresh) {
+        metadata = @{@"appIdentifier": appIdentifier, @"name": name, @"keychainGroupId": @(group),
+                     @"isolateAppGroup": @NO, @"spoofIdentifierForVendor": @NO};
+        if (!LCMWriteMetadata(folder, "LCContainerInfo.plist", nil, metadata)) return NO;
+    }
+    NSMutableDictionary *updated = [original mutableCopy];
+    LCMAppendBinding(updated, records, identity, name, bookmark);
+    BOOL saved = LCMWriteMetadata(app, "LCAppInfo.plist", original, updated);
+    if (!saved && fresh && [metadata isEqual:LCMReadPlist(folder, "LCContainerInfo.plist")]) {
+        unlinkat(folder, "LCContainerInfo.plist", 0);
+    }
+    return saved;
+}
+
+static BOOL LCMExternalFolderOverlapsManagedStorage(int folder, NSString *hostHome, NSString *hostGroup) {
+    char resolved[PATH_MAX];
+    if (fcntl(folder, F_GETPATH, resolved) != 0) return YES;
+    NSString *path = [NSFileManager.defaultManager stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
+    NSString *selected = LCMContainerReferenceKey(path);
+    NSURL *privateApps = LCMApplicationsRoot(hostHome, @"Documents");
+    NSURL *sharedApps = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+    for (NSURL *apps in @[privateApps ?: NSNull.null, sharedApps ?: NSNull.null]) {
+        if (![apps isKindOfClass:NSURL.class]) continue;
+        NSURL *data = [apps.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Data/Application"];
+        for (NSURL *root in @[apps, data]) {
+            NSString *managed = LCMContainerReferenceKey(root.URLByResolvingSymlinksInPath.path);
+            if ([selected isEqual:managed] || [selected hasPrefix:[managed stringByAppendingString:@"/"]] ||
+                [managed hasPrefix:[selected stringByAppendingString:@"/"]] || [selected isEqual:@"/"]) return YES;
+        }
+    }
+    return NO;
+}
+
+static inline BOOL LCMBindExternalContainer(NSDictionary *request, NSString *hostHome, NSString *hostGroup, BOOL primary,
+                                            BOOL (^containerInUse)(NSString *), NSData *(^createBookmark)(NSURL *)) {
+    if (![request isKindOfClass:NSDictionary.class] || !containerInUse || !createBookmark ||
+        (!primary && [request[@"scope"] isEqual:@"shared"])) return NO;
+    id value = request[@"value"];
+    if (![value isKindOfClass:NSURL.class] || ![value isFileURL]) return NO;
+    NSURL *url = value;
+    NSString *identity = LCMContainerFolder(url.lastPathComponent);
+    NSString *key = LCMContainerReferenceKey(identity);
+    if (!identity || [key hasPrefix:LCMRemovedContainerPrefix] || ![url startAccessingSecurityScopedResource]) {
+        return NO;
+    }
+    @try {
+        @synchronized (NSUserDefaults.class) {
+            int app = LCMOpenRequestedApp(request, hostHome, hostGroup);
+            if (app < 0) return NO;
+            @try {
+                NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
+                NSDictionary *entry = LCMAppEntry(app, request[@"directory"], request[@"scope"], NULL);
+                NSMutableArray *records = LCMBoundContainerRecords(original, entry);
+                NSArray *identities = [records valueForKey:@"folderName"];
+                if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+                    ![identities isEqual:request[@"expectedContainers"]] ||
+                    records.count >= (NSUInteger)LCMKeychainGroupCount || containerInUse(identity) ||
+                    !LCMNoOtherContainerReference(request, hostHome, hostGroup, identity)) return NO;
+                for (NSString *bound in identities) {
+                    if ([LCMContainerReferenceKey(bound) isEqual:key]) return NO;
+                }
+                NSData *bookmark = createBookmark(url);
+                if (!bookmark.length) return NO;
+                int folder = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+                if (folder < 0) return NO;
+                if (LCMExternalFolderOverlapsManagedStorage(folder, hostHome, hostGroup)) {
+                    close(folder);
+                    return NO;
+                }
+                int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"], NO);
+                NSIndexSet *used = LCMUsedKeychainGroups(dataRoot, records);
+                if (dataRoot >= 0) close(dataRoot);
+                BOOL saved = LCMWriteExternalBinding(app, folder, original, records, used, identity,
+                                                     entry[@"bundleIdentifier"], bookmark);
+                close(folder);
+                return saved;
+            } @finally {
+                close(app);
+            }
+        }
+    } @finally {
+        [url stopAccessingSecurityScopedResource];
+    }
 }
 
 static NSDictionary *LCMContainerPreferences(NSDictionary *record, NSDictionary *metadata) {

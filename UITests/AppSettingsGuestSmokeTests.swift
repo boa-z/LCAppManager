@@ -2,6 +2,60 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testExternalDataFolderPickerUsesNativeHost() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_EXTERNAL_FOLDER_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_APP"])
+        let folder = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_PATH"]))
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+
+        let picker = host.buttons["Select External Data Folder"]
+        reveal(picker, in: host)
+        picker.tap()
+        let cancel = host.buttons["Cancel"].firstMatch
+        guard cancel.waitForExistence(timeout: 20) else {
+            XCTFail(host.debugDescription)
+            return
+        }
+        cancel.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
+
+        guard environment["LCM_EXTERNAL_FOLDER_SELECT"] == "1" else { return }
+        picker.tap()
+        let browse = host.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 2) { browse.tap() }
+        let local = host.cells["DOC.sidebar.item.On My iPhone"]
+        if local.waitForExistence(timeout: 2) { local.tap() }
+        let provider = host.cells["LiveContainer, Container"]
+        if provider.waitForExistence(timeout: 3) { provider.tap() }
+
+        let folderName = folder.lastPathComponent
+        let cell = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", folderName)).firstMatch
+        if !cell.waitForExistence(timeout: 3) {
+            let search = host.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 5), host.debugDescription)
+            search.tap()
+            search.typeText("\(folderName)\n")
+        }
+        XCTAssertTrue(cell.waitForExistence(timeout: 8), host.debugDescription)
+        cell.tap()
+        let open = host.buttons["Open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 4), host.debugDescription)
+        open.tap()
+        let warning = host.alerts["Adding Non-Local Container"]
+        if warning.waitForExistence(timeout: 2) { warning.buttons["Continue"].tap() }
+
+        let binding = host.staticTexts[folderName].firstMatch
+        XCTAssertTrue(binding.waitForExistence(timeout: 8), host.debugDescription)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("LCContainerInfo.plist").path))
+    }
+
+    @MainActor
     func testForceSignUsesNativeHostWithoutCertificate() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_FORCE_SIGN_HOST"] != nil)

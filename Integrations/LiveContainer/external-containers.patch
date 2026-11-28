@@ -1,0 +1,21 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 14a97b5..e18a7da 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -387,2 +387,16 @@ +(NSData *)lcManagerAppSettingsV1:(NSData *)request {
+
+++(NSNumber *)lcManagerBindExternalContainerV1:(NSDictionary *)request {
++    if (isLiveProcess || lcmAppSigning || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++        return nil;
++    }
++    return @(LCMBindExternalContainer(request, lcmHostHome, lcAppGroupPath,
++                                      [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"],
++                                      ^BOOL(NSString *folder) {
++        return [folder isEqual:lcmCurrentContainer] ||
++               [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++    }, ^NSData *(NSURL *url) {
++        return [url bookmarkDataWithOptions:(1 << 11) includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
++    }));
++}
++
+ static LCMClassicModeProbe LCMGetClassicModeProbe(void) {
