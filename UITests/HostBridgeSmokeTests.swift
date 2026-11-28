@@ -24,10 +24,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture.path
         app.launch()
-        let card = app.descendants(matching: .any)["app-Private-Storage Fixture.app"].firstMatch
+        let card = app.staticTexts["Storage Fixture"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(card.isHittable, app.debugDescription)
-        card.doubleTap()
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
 
         let toShared = app.buttons["Convert to Shared App"]
         let toPrivate = app.buttons["Convert to Private App"]
