@@ -1111,6 +1111,43 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
     Check(ChangeContainers(@"unbindContainer", @"private", target, @[legacy.lastPathComponent, first], legacy.lastPathComponent, home, group, YES) &&
           ChangeContainers(@"unbindContainer", @"private", target, @[first], first, home, group, YES),
           @"Could not restore fixture after adopting a legacy container");
+    NSString *donorID = @"test.donor";
+    NSString *foreignID = @"Other App Container";
+    NSURL *foreign = [dataRoot URLByAppendingPathComponent:foreignID];
+    NSURL *foreignInfo = [foreign URLByAppendingPathComponent:@"LCContainerInfo.plist"];
+    NSURL *foreignSample = [foreign URLByAppendingPathComponent:@"marker.txt"];
+    NSInteger conflictingGroup = LCMKeychainGroup(firstInfo);
+    NSMutableDictionary *foreignMetadata = [@{@"name": @"Donor Data", @"appIdentifier": donorID,
+        @"keychainGroupId": @(conflictingGroup), @"isolateAppGroup": @YES, @"spoofIdentifierForVendor": @YES} mutableCopy];
+    Check([NSFileManager.defaultManager createDirectoryAtURL:foreign withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [foreignMetadata writeToURL:foreignInfo error:NULL] &&
+          [@"preserve me" writeToURL:foreignSample atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+          @"Could not create foreign container fixture");
+    MakeApp(privateRoot, @"Donor", @{@"LCPatchRevision": @7, @"LCOrignalBundleIdentifier": donorID, @"isHidden": @YES});
+    unused = ContainersRequest(@"listUnusedContainers", @"private", target, @[], @[], home, group, YES);
+    NSArray *foreignChoices = [unused filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"id == %@", foreignID]];
+    Check(foreignChoices.count == 1 && [foreignChoices.firstObject[@"ownerUnknown"] isEqual:@YES] &&
+          foreignChoices.firstObject[@"previousOwner"] == nil, @"Unused folder leaked its hidden owner");
+    MakeApp(privateRoot, @"Donor", @{@"LCPatchRevision": @7, @"LCOrignalBundleIdentifier": donorID, @"LCDataUUID": foreignID});
+    Check(!ContainersRequest(@"bindContainers", @"private", target, @[], @[foreignID], home, group, YES),
+          @"Reassignment accepted a folder still bound to its owner");
+    MakeApp(privateRoot, @"Donor", @{@"LCPatchRevision": @7, @"LCOrignalBundleIdentifier": donorID});
+    unused = ContainersRequest(@"listUnusedContainers", @"private", target, @[], @[], home, group, YES);
+    foreignChoices = [unused filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"id == %@", foreignID]];
+    Check(foreignChoices.count == 1 && [foreignChoices.firstObject[@"previousOwner"] isEqual:donorID],
+          @"Picker omitted the foreign container's visible owner");
+    Check(!ContainersRequest(@"bindContainers", @"private", target, @[], @[foreignID, first], home, group, YES) &&
+          [foreignMetadata isEqual:[NSDictionary dictionaryWithContentsOfURL:foreignInfo]],
+          @"Conflicting foreign group changed existing container metadata");
+    Check(ContainersRequest(@"bindContainers", @"private", target, @[], @[foreignID], home, group, YES) != nil,
+          @"Could not reassign a free container to another app");
+    foreignMetadata[@"appIdentifier"] = @"test.reader";
+    Check([foreignMetadata isEqual:[NSDictionary dictionaryWithContentsOfURL:foreignInfo]] &&
+          [[NSString stringWithContentsOfURL:foreignSample encoding:NSUTF8StringEncoding error:NULL] isEqual:@"preserve me"] &&
+          [[NSDictionary dictionaryWithContentsOfURL:settings][@"LCDataUUID"] isEqual:foreignID],
+          @"Reassignment lost the container settings, data or default binding");
+    Check(ChangeContainers(@"unbindContainer", @"private", target, @[foreignID], foreignID, home, group, YES),
+          @"Could not unbind the reassigned container");
     NSData *launch = [@"{\"scope\":\"private\",\"directory\":\"Container Test.app\",\"bundleIdentifier\":\"test.reader\"}"
                       dataUsingEncoding:NSUTF8StringEncoding];
     Check(LCMGuestSwitchURL(launch, home.path, group.path, @"livecontainer") != nil, @"First launch did not prepare a container");

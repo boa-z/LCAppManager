@@ -725,6 +725,19 @@ static BOOL LCMCollectContainerReferences(NSURL *root, NSString *excludedApp, NS
     return LCMCollectContainerReferencesWithValidation(root, excludedApp, references, NO, nil);
 }
 
+static BOOL LCMSharedApplicationsAbsent(NSString *hostGroup) {
+    if (!hostGroup.length) return YES;
+    if (![hostGroup isAbsolutePath]) return NO;
+    NSURL *url = [[NSURL fileURLWithPath:hostGroup isDirectory:YES] URLByResolvingSymlinksInPath];
+    for (NSString *component in @[@"LiveContainer", @"Applications"]) {
+        url = [url URLByAppendingPathComponent:component isDirectory:YES];
+        struct stat attributes;
+        if (lstat(url.path.fileSystemRepresentation, &attributes) != 0) return errno == ENOENT;
+        if (!S_ISDIR(attributes.st_mode)) return NO;
+    }
+    return NO;
+}
+
 static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHome, NSString *hostGroup,
                                BOOL (^containerInUse)(NSString *), BOOL protectedApp) {
     NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
@@ -738,6 +751,7 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
     }
     BOOL listing = [request[@"operation"] isEqual:@"listUnusedContainers"];
     id selected = listing ? @[] : request[@"value"];
+    NSUInteger originalBindingCount = records.count;
     if (![selected isKindOfClass:NSArray.class] || (!listing &&
         ([selected count] == 0 || [selected count] + records.count > (NSUInteger)LCMKeychainGroupCount ||
          ![[records valueForKey:@"folderName"] isEqual:request[@"expectedContainers"]]))) {
@@ -746,9 +760,10 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
     NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
     NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
     NSMutableSet *references = [NSMutableSet set];
+    BOOL separateSharedRoot = sharedRoot && ![privateRoot.path isEqual:sharedRoot.path];
     if (!privateRoot || !LCMCollectContainerReferences(privateRoot, nil, references) ||
-        (sharedRoot && ![privateRoot.path isEqual:sharedRoot.path] &&
-         !LCMCollectContainerReferences(sharedRoot, nil, references))) {
+        (!sharedRoot && !LCMSharedApplicationsAbsent(hostGroup)) ||
+        (separateSharedRoot && !LCMCollectContainerReferences(sharedRoot, nil, references))) {
         return nil;
     }
     int dataRoot = LCMOpenDataRoot(hostHome, nil, @"private", NO);
@@ -761,9 +776,17 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
         close(dataRoot);
         return nil;
     }
+    NSSet *visibleOwners = nil;
+    if (listing) {
+        NSMutableArray *visibleApps = [NSMutableArray array];
+        if (LCMAppendApps(privateRoot, @"private", visibleApps, LCMCatalogVisible, nil) &&
+            (!separateSharedRoot || LCMAppendApps(sharedRoot, @"shared", visibleApps, LCMCatalogVisible, nil))) {
+            visibleOwners = [NSSet setWithArray:[visibleApps valueForKey:@"bundleIdentifier"]];
+        }
+    }
     NSMutableArray *choices = [NSMutableArray array];
     NSMutableDictionary *updated = [original mutableCopy];
-    NSMutableArray<NSDictionary *> *legacy = [NSMutableArray array];
+    NSMutableArray<NSDictionary *> *metadataChanges = [NSMutableArray array];
     for (id value in names) {
         NSString *identity = LCMContainerFolder(value);
         NSString *key = LCMContainerReferenceKey(identity);
@@ -783,17 +806,23 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
         NSString *owner = LCMString(metadata[@"appIdentifier"]);
         NSString *name = LCMString(metadata[@"name"]) ?: (needsGroup ? identity : nil);
         NSInteger group = LCMKeychainGroup(metadata);
-        BOOL validOwner = [identifier isEqual:owner] || (needsGroup && !metadata[@"appIdentifier"]);
+        BOOL validOwner = owner || !metadata[@"appIdentifier"];
         BOOL validGroup = needsGroup ? used.count < (NSUInteger)LCMKeychainGroupCount :
             group >= 0 && ![used containsIndex:group];
         if (!name || !validOwner || !validGroup || containerInUse(identity)) {
             close(container);
             continue;
         }
-        [choices addObject:@{@"id": identity, @"name": name, @"ownerUnknown": owner ? @NO : @YES}];
-        if (!listing && needsGroup) {
-            [legacy addObject:@{@"descriptor": @(container), @"id": identity, @"name": name,
-                                @"original": metadata ?: NSNull.null}];
+        if (listing) {
+            NSString *displayOwner = owner && ([identifier isEqual:owner] || [visibleOwners containsObject:owner]) ? owner : nil;
+            NSMutableDictionary *choice = [@{@"id": identity, @"name": name,
+                                              @"ownerUnknown": displayOwner ? @NO : @YES} mutableCopy];
+            choice[@"previousOwner"] = displayOwner;
+            [choices addObject:choice];
+        }
+        if (!listing && (needsGroup || ![identifier isEqual:owner])) {
+            [metadataChanges addObject:@{@"descriptor": @(container), @"id": identity, @"name": name,
+                                         @"group": @(group), @"original": metadata ?: NSNull.null}];
         } else {
             close(container);
         }
@@ -808,14 +837,16 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
         NSData *response = [NSJSONSerialization dataWithJSONObject:choices options:0 error:NULL];
         return response.length <= 1000000 ? response : nil;
     }
-    BOOL saved = choices.count == [selected count] && [original isEqual:LCMReadPlist(app, "LCAppInfo.plist")];
+    BOOL saved = records.count == originalBindingCount + [selected count] &&
+        [original isEqual:LCMReadPlist(app, "LCAppInfo.plist")];
     NSMutableArray<NSDictionary *> *written = [NSMutableArray array];
-    for (NSDictionary *folder in legacy) {
+    for (NSDictionary *folder in metadataChanges) {
         if (!saved) break;
         NSString *identity = folder[@"id"];
         int descriptor = [folder[@"descriptor"] intValue];
         struct stat selectedFolder, currentFolder;
-        NSInteger group = LCMFreeKeychainGroup(used);
+        NSInteger previousGroup = [folder[@"group"] integerValue];
+        NSInteger group = previousGroup < 0 ? LCMFreeKeychainGroup(used) : previousGroup;
         if (group < 0 || containerInUse(identity) || fstat(descriptor, &selectedFolder) != 0 ||
             fstatat(dataRoot, identity.fileSystemRepresentation, &currentFolder, AT_SYMLINK_NOFOLLOW) != 0 ||
             selectedFolder.st_dev != currentFolder.st_dev || selectedFolder.st_ino != currentFolder.st_ino) {
@@ -825,10 +856,12 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
         NSDictionary *previous = folder[@"original"] == NSNull.null ? nil : folder[@"original"];
         NSMutableDictionary *metadata = [previous mutableCopy] ?: [NSMutableDictionary dictionary];
         metadata[@"appIdentifier"] = identifier;
-        metadata[@"keychainGroupId"] = @(group);
-        metadata[@"name"] = folder[@"name"];
-        if (!metadata[@"isolateAppGroup"]) metadata[@"isolateAppGroup"] = @NO;
-        if (!metadata[@"spoofIdentifierForVendor"]) metadata[@"spoofIdentifierForVendor"] = @NO;
+        if (previousGroup < 0) {
+            metadata[@"keychainGroupId"] = @(group);
+            metadata[@"name"] = folder[@"name"];
+            if (!metadata[@"isolateAppGroup"]) metadata[@"isolateAppGroup"] = @NO;
+            if (!metadata[@"spoofIdentifierForVendor"]) metadata[@"spoofIdentifierForVendor"] = @NO;
+        }
         saved = LCMWriteMetadata(descriptor, "LCContainerInfo.plist", previous, metadata);
         if (saved) {
             [used addIndex:group];
@@ -850,7 +883,7 @@ static NSData *LCMRebindRequest(int app, NSDictionary *request, NSString *hostHo
             }
         }
     }
-    for (NSDictionary *folder in legacy) close([folder[@"descriptor"] intValue]);
+    for (NSDictionary *folder in metadataChanges) close([folder[@"descriptor"] intValue]);
     close(dataRoot);
     return saved ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
 }

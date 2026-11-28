@@ -18,7 +18,7 @@ struct UnusedContainersView: View {
                     ForEach(containers) { container in
                         VStack(alignment: .leading) {
                             Text(container.name)
-                            Text("\(container.id) - \(container.ownerUnknown == true ? Text("Unknown app") : Text(verbatim: app.bundleIdentifier))")
+                            Text("\(container.id) - \(ownerLabel(for: container))")
                                 .font(.footnote)
                                 .foregroundStyle(.gray)
                         }
@@ -56,6 +56,11 @@ struct UnusedContainersView: View {
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(saving)
+    }
+
+    private func ownerLabel(for container: LCAppContainer) -> Text {
+        if container.ownerUnknown == true { return Text("Unknown app") }
+        return Text(verbatim: container.previousOwner ?? app.bundleIdentifier)
     }
 
     private func load() async {

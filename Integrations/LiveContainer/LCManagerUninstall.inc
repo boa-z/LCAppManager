@@ -141,27 +141,6 @@ static NSArray *LCMUnusedContainerIdentity(int root, NSString *name) {
              @(attributes.st_birthtimespec.tv_nsec)];
 }
 
-static BOOL LCMSharedApplicationsAbsent(NSString *hostGroup) {
-    if (!hostGroup.length) {
-        return YES;
-    }
-    if (![hostGroup isAbsolutePath]) {
-        return NO;
-    }
-    NSURL *url = [[NSURL fileURLWithPath:hostGroup isDirectory:YES] URLByResolvingSymlinksInPath];
-    for (NSString *component in @[@"LiveContainer", @"Applications"]) {
-        url = [url URLByAppendingPathComponent:component isDirectory:YES];
-        struct stat attributes;
-        if (lstat(url.path.fileSystemRepresentation, &attributes) != 0) {
-            return errno == ENOENT;
-        }
-        if (!S_ISDIR(attributes.st_mode)) {
-            return NO;
-        }
-    }
-    return NO;
-}
-
 static NSDictionary *LCMUnusedContainerSnapshot(int root, NSString *home, NSString *group,
                                                  BOOL (^inUse)(NSString *)) {
     NSMutableSet *references = [NSMutableSet set];

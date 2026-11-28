@@ -2,7 +2,7 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
-    func testAdoptLegacyDataFolderKeepsExistingFiles() throws {
+    func testAdoptUnusedDataFolderKeepsExistingFiles() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_LEGACY_CONTAINER_HOST"] != nil)
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_LEGACY_CONTAINER_HOST"]))
@@ -13,7 +13,9 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let marker = folder.appendingPathComponent("marker.txt")
         let original = try Data(contentsOf: marker)
         let metadata = folder.appendingPathComponent("LCContainerInfo.plist")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: metadata.path))
+        let originalMetadata = try? Data(contentsOf: metadata)
+        let previousOwner = environment["LCM_LEGACY_CONTAINER_PREVIOUS_OWNER"]
+        if previousOwner == nil { XCTAssertNil(originalMetadata) }
         host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         host.launch()
 
@@ -24,16 +26,22 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(picker, in: host)
         picker.tap()
         let name = folder.lastPathComponent
-        let subtitle = host.staticTexts["\(name) - Unknown app"]
+        let subtitle = host.staticTexts["\(name) - \(previousOwner ?? "Unknown app")"]
         XCTAssertTrue(subtitle.waitForExistence(timeout: 5), host.debugDescription)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: metadata.path))
+        XCTAssertEqual(try? Data(contentsOf: metadata), originalMetadata)
         host.staticTexts[name].firstMatch.tap()
         host.buttons["Done"].tap()
         XCTAssertTrue(host.navigationBars[fixture].waitForExistence(timeout: 5))
         XCTAssertTrue(host.staticTexts[name].firstMatch.waitForExistence(timeout: 5))
-        let adopted = try preferenceValues(in: folder, domain: "LCContainerInfo")
+        var adopted = try preferenceValues(in: folder, domain: "LCContainerInfo")
         XCTAssertEqual(adopted["appIdentifier"] as? String, expectedOwner)
         XCTAssertTrue((0..<128).contains(try XCTUnwrap(adopted["keychainGroupId"] as? Int)))
+        if let originalMetadata {
+            var previous = try XCTUnwrap(PropertyListSerialization.propertyList(from: originalMetadata, format: nil) as? [String: Any])
+            XCTAssertEqual(previous.removeValue(forKey: "appIdentifier") as? String, previousOwner)
+            adopted.removeValue(forKey: "appIdentifier")
+            XCTAssertEqual(adopted as NSDictionary, previous as NSDictionary)
+        }
         XCTAssertEqual(try Data(contentsOf: marker), original)
     }
 
