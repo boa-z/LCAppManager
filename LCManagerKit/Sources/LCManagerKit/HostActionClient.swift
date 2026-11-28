@@ -24,6 +24,22 @@ public struct HostActionClient: Sendable {
         (invoke(["operation": "clearIconCache"], using: "lcManagerDataCleanupV1:") as? [String: Bool])?["complete"]
     }
 
+    public var canClearTemporaryFiles: Bool {
+        dataCleanupCapabilities["clearTemporaryFiles"] == true
+    }
+
+    public struct TemporaryFileCleanup: Sendable {
+        public let removed: Int
+        public let incomplete: Bool
+    }
+
+    public func clearTemporaryFiles() -> TemporaryFileCleanup? {
+        guard let result = invoke(["operation": "clearTemporaryFiles"], using: "lcManagerDataCleanupV1:") as? [String: Any],
+              let removed = result["removed"] as? Int, removed >= 0,
+              let incomplete = result["incomplete"] as? Bool else { return nil }
+        return TemporaryFileCleanup(removed: removed, incomplete: incomplete)
+    }
+
     public struct UnusedDataReview: Sendable {
         public let count: Int
         fileprivate let ticket: String?

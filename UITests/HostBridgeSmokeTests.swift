@@ -521,6 +521,38 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporaryFileCleanupRequiresConfirmation() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let home = URL(fileURLWithPath: fixture).appendingPathComponent("Bulk/Home")
+        let root = home.appendingPathComponent("tmp")
+        let item = root.appendingPathComponent("Nested/data")
+        let outside = home.appendingPathComponent("Documents/keep")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: item.path))
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let clean = app.buttons["Clean Temporary Files"]
+        XCTAssertTrue(clean.waitForExistence(timeout: 5))
+        clean.tap()
+        let alert = app.alerts["Clean Temporary Files"]
+        XCTAssertTrue(alert.buttons["Cancel"].waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: item.path))
+
+        clean.tap()
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(alert.staticTexts["Temporary files removed."].waitForExistence(timeout: 5))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+    }
+
+    @MainActor
     func testClearIconCacheUsesHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

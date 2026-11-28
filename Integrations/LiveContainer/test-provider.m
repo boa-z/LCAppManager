@@ -1068,7 +1068,7 @@ static void TestBulkCleanup(NSURL *base) {
     NSMutableArray *cleared = [NSMutableArray array];
     NSDictionary *(^run)(NSDictionary *, BOOL) = ^NSDictionary *(NSDictionary *fields, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
-        return LCMCleanupUnusedRequest(request, home.path, group.path, primary, ^BOOL(NSString *name) {
+        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, ^BOOL(NSString *name) {
             return [name isEqual:@"ActiveData"];
         }, ^BOOL(NSString *name) {
             [cleared addObject:name];
@@ -1109,6 +1109,49 @@ static void TestBulkCleanup(NSURL *base) {
           @"Could not restore orphan for UI fixture");
 }
 
+static void TestTemporaryFileCleanup(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
+    NSURL *tmp = [home URLByAppendingPathComponent:@"tmp" isDirectory:YES];
+    NSURL *target = [home URLByAppendingPathComponent:@"Documents" isDirectory:YES];
+    NSURL *nested = [tmp URLByAppendingPathComponent:@"Nested" isDirectory:YES];
+    NSURL *outsideMarker = [target URLByAppendingPathComponent:@"keep"];
+    NSURL *hiddenFile = [tmp URLByAppendingPathComponent:@".pending"];
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSData *marker = [@"keep" dataUsingEncoding:NSUTF8StringEncoding];
+    void (^seed)(void) = ^{
+        Check([files createDirectoryAtURL:nested withIntermediateDirectories:YES attributes:nil error:NULL] &&
+              [marker writeToURL:hiddenFile atomically:YES] &&
+              [marker writeToURL:[nested URLByAppendingPathComponent:@"data"] atomically:YES] &&
+              [files createSymbolicLinkAtURL:[nested URLByAppendingPathComponent:@"link"] withDestinationURL:target error:NULL],
+              @"Could not seed the temporary cleanup fixture");
+    };
+    Check([marker writeToURL:outsideMarker atomically:YES], @"Could not seed the outside marker");
+    seed();
+    NSDictionary *(^run)(NSString *, NSString *, BOOL) = ^NSDictionary *(NSString *operation, NSString *path, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
+        return LCMCleanupUnusedRequest(request, home.path, nil, path, primary, ^BOOL(__unused NSString *name) {
+            return NO;
+        }, ^BOOL(__unused NSString *name) {
+            return NO;
+        });
+    };
+    NSString *operation = @"clearTemporaryFiles";
+    Check([run(@"capabilities", tmp.path, YES)[operation] isEqual:@YES] &&
+          [run(@"capabilities", target.path, YES)[operation] isEqual:@NO] &&
+          !run(operation, tmp.path, NO) && !run(operation, target.path, YES),
+          @"Temporary cleanup accepted the wrong scope");
+    Check([run(operation, tmp.path, YES) isEqual:@{@"removed": @2, @"incomplete": @NO}] &&
+          [files fileExistsAtPath:tmp.path] &&
+          [marker isEqual:[NSData dataWithContentsOfURL:outsideMarker]] &&
+          [run(operation, tmp.path, YES) isEqual:@{@"removed": @0, @"incomplete": @NO}],
+          @"Temporary cleanup failed to preserve the root or the symlink target");
+    Check([files removeItemAtURL:tmp error:NULL] &&
+          [files createSymbolicLinkAtURL:tmp withDestinationURL:target error:NULL] &&
+          !run(operation, tmp.path, YES) && [files fileExistsAtPath:outsideMarker.path] &&
+          [files removeItemAtURL:tmp error:NULL], @"Temporary cleanup followed a symlink root");
+    seed();
+}
+
 static void TestIconCacheCleanup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
     NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
@@ -1140,7 +1183,7 @@ static void TestIconCacheCleanup(NSURL *base) {
 
     NSDictionary *(^run)(NSString *, BOOL) = ^NSDictionary *(NSString *operation, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
-        return LCMCleanupUnusedRequest(request, home.path, group.path, primary, ^BOOL(__unused NSString *name) {
+        return LCMCleanupUnusedRequest(request, home.path, group.path, nil, primary, ^BOOL(__unused NSString *name) {
             return NO;
         }, ^BOOL(__unused NSString *name) {
             return NO;
@@ -1423,6 +1466,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
+        TestTemporaryFileCleanup(base);
         TestIconCacheCleanup(base);
         TestDanglingFolderMigration(base);
         TestAppGroupTransfer(base);

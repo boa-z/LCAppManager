@@ -1,3 +1,5 @@
+#include <removefile.h>
+
 static BOOL LCMRemoveOpenedDirectory(int root, int opened, NSString *name, BOOL *cleanupPending) {
     struct stat expected, current;
     char rootPath[PATH_MAX];
@@ -232,7 +234,60 @@ static BOOL LCMClearIconCacheRoot(NSURL *root, NSString *scope) {
     return complete;
 }
 
-static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
+static BOOL LCMIsHostTemporaryPath(NSString *home, NSString *temporaryPath) {
+    NSString *expected = [home stringByAppendingPathComponent:@"tmp"];
+    return [home isAbsolutePath] && [temporaryPath.stringByStandardizingPath isEqual:expected.stringByStandardizingPath];
+}
+
+static NSDictionary *LCMClearHostTemporaryFiles(NSString *home, NSString *temporaryPath) {
+    if (!LCMIsHostTemporaryPath(home, temporaryPath)) {
+        return nil;
+    }
+    NSURL *homeURL = [[NSURL fileURLWithPath:home isDirectory:YES] URLByResolvingSymlinksInPath];
+    int parent = open(homeURL.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (parent < 0) {
+        return nil;
+    }
+    int directory = openat(parent, "tmp", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int failure = errno;
+    close(parent);
+    if (directory < 0) {
+        return failure == ENOENT ? @{@"removed": @0, @"incomplete": @NO} : nil;
+    }
+    DIR *stream = fdopendir(directory);
+    if (!stream) {
+        close(directory);
+        return nil;
+    }
+    NSMutableArray<NSData *> *entries = [NSMutableArray array];
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(stream);
+        if (!entry) {
+            if (errno != 0) {
+                closedir(stream);
+                return nil;
+            }
+            break;
+        }
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            [entries addObject:[NSData dataWithBytes:entry->d_name length:entry->d_namlen + 1]];
+        }
+    }
+    NSUInteger removed = 0;
+    BOOL incomplete = NO;
+    for (NSData *entry in entries) {
+        if (removefileat(dirfd(stream), entry.bytes, NULL, REMOVEFILE_RECURSIVE) == 0) {
+            removed++;
+        } else if (errno != ENOENT) {
+            incomplete = YES;
+        }
+    }
+    closedir(stream);
+    return @{@"removed": @(removed), @"incomplete": @(incomplete)};
+}
+
+static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, NSString *temporaryPath, BOOL primary,
                                               BOOL (^inUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
     if (!primary || !inUse || !clearKeychain || ![data isKindOfClass:NSData.class] || data.length > 1024) {
         return nil;
@@ -243,7 +298,13 @@ static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSStr
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"capabilities"]) {
-        return @{@"cleanup": @YES, @"clearIconCache": @YES};
+        return @{@"cleanup": @YES, @"clearIconCache": @YES,
+                 @"clearTemporaryFiles": @(LCMIsHostTemporaryPath(home, temporaryPath))};
+    }
+    if ([operation isEqual:@"clearTemporaryFiles"]) {
+        @synchronized (NSUserDefaults.class) {
+            return LCMClearHostTemporaryFiles(home, temporaryPath);
+        }
     }
     if ([operation isEqual:@"clearIconCache"]) {
         @synchronized (NSUserDefaults.class) {

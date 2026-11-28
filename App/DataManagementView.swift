@@ -15,6 +15,10 @@ struct DataManagementView: View {
     @State private var transferFailed = false
     @State private var canClearIconCache = false
     @State private var iconCacheCleanupFailed = false
+    @State private var canClearTemporaryFiles = false
+    @State private var confirmsTemporaryCleanup = false
+    @State private var showsTemporaryCleanupResult = false
+    @State private var temporaryCleanup: HostActionClient.TemporaryFileCleanup?
 
     var body: some View {
         Form {
@@ -31,6 +35,10 @@ struct DataManagementView: View {
                 }
                 Button("Clean Unused Data Folders", role: .destructive, action: prepare)
                     .disabled(busy)
+                if canClearTemporaryFiles {
+                    Button("Clean Temporary Files", role: .destructive) { confirmsTemporaryCleanup = true }
+                        .disabled(busy)
+                }
                 if busy {
                     ProgressView()
                         .accessibilityLabel("Processing Data Folders")
@@ -50,6 +58,28 @@ struct DataManagementView: View {
             canMove = actions.canMoveDanglingFolders
             canTransfer = actions.canTransferAppGroup
             canClearIconCache = actions.canClearIconCache
+            canClearTemporaryFiles = actions.canClearTemporaryFiles
+        }
+        .alert("Clean Temporary Files", isPresented: $confirmsTemporaryCleanup) {
+            Button("Delete", role: .destructive, action: clearTemporaryFiles)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to delete temporary files?")
+        }
+        .alert("Clean Temporary Files", isPresented: $showsTemporaryCleanupResult) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            if let temporaryCleanup {
+                if temporaryCleanup.incomplete {
+                    Text("Removed \(temporaryCleanup.removed) items. Some temporary files could not be removed.")
+                } else if temporaryCleanup.removed == 0 {
+                    Text("No temporary files to remove.")
+                } else {
+                    Text("Temporary files removed.")
+                }
+            } else {
+                Text("The Host couldn’t access its temporary directory.")
+            }
         }
         .alert("Couldn’t Clear All Icon Caches", isPresented: $iconCacheCleanupFailed) {
             Button("OK", role: .cancel) {}
@@ -136,6 +166,17 @@ struct DataManagementView: View {
                 artworkDidChange()
             }
             iconCacheCleanupFailed = complete != true
+        }
+    }
+
+    private func clearTemporaryFiles() {
+        busy = true
+        Task {
+            temporaryCleanup = await Task.detached(priority: .userInitiated) {
+                HostActionClient().clearTemporaryFiles()
+            }.value
+            busy = false
+            showsTemporaryCleanupResult = true
         }
     }
 

@@ -1,0 +1,27 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -27,6 +27,7 @@
+ #include "LCManagerDataMigration.inc"
+ #include "LCManagerProtection.inc"
+ static NSString *lcmHostHome;
++static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+ static Class lcmInstallerClass;
+ static NSString *lcmActiveInstallID;
+@@ -518,7 +519,7 @@
+         if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
+             return nil;
+         }
+-        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, YES, ^BOOL(NSString *folder) {
++        return LCMCleanupUnusedRequest(request, lcmHostHome, lcAppGroupPath, lcmHostTemporaryPath, YES, ^BOOL(NSString *folder) {
+             return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
+                 [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
+         }, ^BOOL(NSString *folder) {
+@@ -1387,5 +1388,6 @@
+ int LiveContainerMain(int argc, char *argv[]) {
+     const char *home = getenv("HOME");
+     lcmHostHome = home ? [NSString stringWithUTF8String:home] : nil;
++    lcmHostTemporaryPath = NSTemporaryDirectory();
+     lcMainBundle = [NSBundle mainBundle];
+     lcUserDefaults = NSUserDefaults.standardUserDefaults;
