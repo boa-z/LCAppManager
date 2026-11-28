@@ -203,11 +203,15 @@ static BOOL fixtureProtectionSession;
     if (!fixture) return nil;
     id fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
     if (![fields isKindOfClass:NSDictionary.class]) return nil;
-    if ([fields[@"operation"] isEqual:@"capabilities"]) return @{@"toPrivate": @YES, @"toShared": @YES};
+    if ([fields[@"operation"] isEqual:@"capabilities"]) {
+        return @{@"toPrivate": @YES, @"toShared": @YES, @"protectedMove": @YES};
+    }
     if (![fields[@"operation"] isEqual:@"move"] || ![fields[@"directory"] isEqual:@"Storage Fixture.app"]) return nil;
+    BOOL protectedApp = fields[@"expectedLocked"] || fields[@"expectedHidden"];
+    if (protectedApp && !fixtureProtectionSession) return nil;
     NSString *base = [NSString stringWithUTF8String:fixture];
     NSString *state = LCMMigrateAppCopy(fields, [base stringByAppendingPathComponent:@"Home"],
-                                      [base stringByAppendingPathComponent:@"Group"], ^BOOL(__unused NSString *folder) {
+                                      [base stringByAppendingPathComponent:@"Group"], protectedApp, ^BOOL(__unused NSString *folder) {
         return NO;
     }, ^NSString *(NSArray<NSURL *> *sources, NSArray<NSURL *> *destinations) {
         if (sources.count != 1 || destinations.count != 1) return @"failed";

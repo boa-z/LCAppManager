@@ -96,6 +96,7 @@ cp "$integration/LCStandaloneJITDebugger.swift" "$output/LiveContainerSwiftUI/Ut
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/website-association.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/multiple-instances.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/shared-classic-handoff.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/protected-app-storage.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"

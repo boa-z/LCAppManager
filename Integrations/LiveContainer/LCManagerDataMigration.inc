@@ -40,7 +40,7 @@ static NSURL *LCMPrepareMigrationApplications(NSString *base, NSString *intermed
     return available ? LCMApplicationsRoot(base, intermediate) : nil;
 }
 
-static NSString *LCMMigrateAppCopy(NSDictionary *request, NSString *home, NSString *group,
+static NSString *LCMMigrateAppCopy(NSDictionary *request, NSString *home, NSString *group, BOOL protectedApp,
                                   BOOL (^inUse)(NSString *), NSString *(^move)(NSArray *, NSArray *)) {
     NSString *scope = request[@"scope"];
     BOOL shared = [scope isEqual:@"shared"];
@@ -49,10 +49,11 @@ static NSString *LCMMigrateAppCopy(NSDictionary *request, NSString *home, NSStri
     if (descriptor < 0) return @"failed";
     @try {
         NSDictionary *metadata = LCMReadPlist(descriptor, "LCAppInfo.plist");
-        NSDictionary *entry = LCMAppEntry(descriptor, directory, scope, NULL);
+        NSDictionary *entry = LCMAppEntryWithProtection(descriptor, directory, scope, NULL, protectedApp);
         NSArray *records = LCMBoundContainerRecords(metadata, entry);
         if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
             [entry[@"bundleIdentifier"] isEqual:@"com.boa-z.LCAppManager"] || !records ||
+            (protectedApp && !LCMMatchesProtectedLaunch(entry, request)) ||
             ![[entry[@"containers"] valueForKey:@"id"] isEqual:request[@"expectedContainers"]] ||
             ![metadata isEqual:LCMReadPlist(descriptor, "LCAppInfo.plist")]) return @"failed";
 

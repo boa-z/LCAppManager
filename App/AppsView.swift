@@ -1331,23 +1331,27 @@ struct AppsView: View {
         }
         let updated = await repository.refreshAppList()
         if !Task.isCancelled && refreshRequest == request {
-            if let movingDetails, (appDetailsPath.last ?? legacyAppDetails)?.id == movingDetails.app {
-                movedDetails = movingDetails
-            }
-            snapshot = updated
+            let originalDetails = appDetailsPath.last ?? legacyAppDetails
+            let source = originalDetails.map { detailsID(for: $0) }
+            let destination = movingDetails.flatMap { $0.app == originalDetails?.id ? $0.destination : nil }
             if updated.host.connection == .connected, scenePhase == .active {
                 HostActionClient().markLauncherReady()
             }
             if updated.host.connection != .connected {
                 closeProtection()
             } else if let scoped = newlyLockedSettingsApp {
-                let current = await HostActionClient().newlyLockedAppSettings(for: scoped)
+                let current = await HostActionClient().newlyLockedAppSettings(
+                    for: scoped, at: scoped.id == source ? destination : nil
+                )
                 if refreshRequest == request && newlyLockedSettingsApp?.id == scoped.id {
                     newlyLockedSettingsApp = current
                 }
             } else if let session = protectionSessionID, protectedApps != nil {
                 let current = await HostActionClient().protectedApps(authenticate: false)
                 if refreshRequest == request && protectionSessionID == session {
+                    if let target = protectionTarget, target == source, let destination {
+                        protectionTarget = destination
+                    }
                     protectedApps = current.map { apps in
                         guard let protectionTarget else { return apps }
                         return apps.filter { $0.id == protectionTarget && !$0.isHidden }
@@ -1356,6 +1360,10 @@ struct AppsView: View {
                 }
             }
             guard refreshRequest == request else { return }
+            if let movingDetails, (appDetailsPath.last ?? legacyAppDetails)?.id == movingDetails.app {
+                movedDetails = movingDetails
+            }
+            snapshot = updated
             await refreshHiddenAppPresentation()
         }
     }

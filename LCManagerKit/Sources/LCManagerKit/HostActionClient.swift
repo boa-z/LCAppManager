@@ -254,15 +254,20 @@ public struct HostActionClient: Sendable {
         case moved, inUse, conflict, incomplete, failed
     }
 
-    public func canMoveAppStorage(from scope: LCAppID.Scope) -> Bool {
+    public func canMoveAppStorage(from scope: LCAppID.Scope, protected: Bool = false) -> Bool {
         let reply = invoke(["operation": "capabilities"], using: "lcManagerAppStorageV1:") as? [String: Bool]
-        return reply?[scope == .private ? "toShared" : "toPrivate"] == true
+        return reply?[scope == .private ? "toShared" : "toPrivate"] == true &&
+            (!protected || reply?["protectedMove"] == true)
     }
 
     public func moveAppStorage(for app: LCManagedApp) -> AppStorageMove {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "move"
         fields["expectedContainers"] = app.containers.map(\.id)
+        if app.isLocked || app.isHidden {
+            fields["expectedLocked"] = app.isLocked
+            fields["expectedHidden"] = app.isHidden
+        }
         let reply = invoke(fields, using: "lcManagerAppStorageV1:") as? [String: String]
         return reply?["state"].flatMap(AppStorageMove.init(rawValue:)) ?? .failed
     }
@@ -462,12 +467,15 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func newlyLockedAppSettings(for app: LCManagedApp) async -> LCManagedApp? {
+    public func newlyLockedAppSettings(for app: LCManagedApp, at destination: LCAppID? = nil) async -> LCManagedApp? {
+        let id = destination ?? app.id
         var fields = launchFields(for: app, container: nil)
+        fields["scope"] = id.scope.rawValue.lowercased()
+        fields["directory"] = id.relativeBundleDirectory
         fields["operation"] = "readSettingsTarget"
         guard let data = await protectionRequest(fields),
               let apps = try? VisibleAppCatalog.decode(data, mode: .protected), apps.count == 1,
-              let updated = apps.first, updated.id == app.id, updated.bundleIdentifier == app.bundleIdentifier,
+              let updated = apps.first, updated.id == id, updated.bundleIdentifier == app.bundleIdentifier,
               updated.isLocked, !updated.isHidden else { return nil }
         return updated
     }

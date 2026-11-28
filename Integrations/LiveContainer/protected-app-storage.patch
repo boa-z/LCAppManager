@@ -1,0 +1,55 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index b372bc1..8960e39 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -712,7 +712,10 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+         return;
+     }
+     if ([request[@"operation"] isEqual:@"closeSettingsTarget"]) {
+-        if (LCMMatchesNewlyLockedSettings(request)) lcmNewlyLockedAppSettings = nil;
++        if ([lcmNewlyLockedAppSettings[@"directory"] isEqual:request[@"directory"]] &&
++            [lcmNewlyLockedAppSettings[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]]) {
++            lcmNewlyLockedAppSettings = nil;
++        }
+         completion(nil);
+         return;
+     }
+@@ -1298,22 +1301,36 @@ +(NSDictionary *)lcManagerAppStorageV1:(NSData *)data {
+     BOOL toPrivate = [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"];
+     BOOL toShared = [utility isAppGroupAltStoreLike] || [utility store] == 2;
+     if ([request[@"operation"] isEqual:@"capabilities"]) {
+-        return @{@"toPrivate": @(toPrivate), @"toShared": @(toShared)};
++        return @{@"toPrivate": @(toPrivate), @"toShared": @(toShared), @"protectedMove": @(toPrivate)};
+     }
+     if (![request[@"operation"] isEqual:@"move"] ||
+         !(([request[@"scope"] isEqual:@"private"] && toShared) ||
+           ([request[@"scope"] isEqual:@"shared"] && toPrivate))) return nil;
++    BOOL protectedApp = request[@"expectedLocked"] || request[@"expectedHidden"];
++    BOOL scoped = NO;
++    if (protectedApp) {
++        if (!toPrivate || !NSThread.isMainThread ||
++            UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return nil;
++        scoped = LCMMatchesNewlyLockedSettings(request) &&
++            LCMIsBoolean(request[@"expectedHidden"]) && ![request[@"expectedHidden"] boolValue];
++        if (!scoped && !LCMHasProtectionSession()) return nil;
++    }
+     @synchronized (lcUserDefaults) {
+         if (lcmActiveInstallID || lcmAppSigning || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
+             return nil;
+         }
+         @synchronized (NSUserDefaults.class) {
+-            NSString *state = LCMMigrateAppCopy(request, lcmHostHome, lcAppGroupPath, ^BOOL(NSString *folder) {
++            NSString *state = LCMMigrateAppCopy(request, lcmHostHome, lcAppGroupPath, protectedApp, ^BOOL(NSString *folder) {
+                 return [LCMContainerReferenceKey(folder) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
+                     [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
+             }, ^NSString *(NSArray *sources, NSArray *destinations) {
+                 return [mover moveSources:sources toDestinations:destinations];
+             });
++            if (scoped && [state isEqual:@"moved"]) {
++                NSMutableDictionary *destination = [lcmNewlyLockedAppSettings mutableCopy];
++                destination[@"scope"] = [request[@"scope"] isEqual:@"private"] ? @"shared" : @"private";
++                lcmNewlyLockedAppSettings = [destination copy];
++            }
+             return @{@"state": state ?: @"failed"};
+         }
+     }

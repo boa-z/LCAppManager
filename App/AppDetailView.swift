@@ -42,6 +42,8 @@ struct AppDetailView: View {
         !isDemo && host.canManageContainers(for: app.id.scope, protected: app.isLocked || app.isHidden)
     }
 
+    private var isProtected: Bool { app.isLocked || app.isHidden }
+
     var body: some View {
         Form {
             if isDemo {
@@ -153,7 +155,7 @@ struct AppDetailView: View {
             if app.bundleIdentifier != Bundle.main.bundleIdentifier &&
                 host.canMoveAppStorage(from: app.id.scope) {
                 Button(storageTitle) { showsStorageConfirmation = true }
-                    .disabled(!canEditData)
+                    .disabled(isProtected ? !host.canMoveAppStorage(from: app.id.scope, protected: true) : !canEditData)
             }
         }
     }
@@ -165,9 +167,14 @@ struct AppDetailView: View {
     private func moveStorage() {
         isSaving = true
         Task {
-            let result = await Task.detached(priority: .userInitiated) { [app] in
-                HostActionClient().moveAppStorage(for: app)
-            }.value
+            let result: HostActionClient.AppStorageMove
+            if isProtected {
+                result = host.moveAppStorage(for: app)
+            } else {
+                result = await Task.detached(priority: .userInitiated) { [app] in
+                    HostActionClient().moveAppStorage(for: app)
+                }.value
+            }
             switch result {
             case .moved:
                 await moveDidFinish(app.id.scope == .private ? .shared : .private)

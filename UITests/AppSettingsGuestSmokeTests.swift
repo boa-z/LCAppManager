@@ -2,6 +2,56 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testNewlyLockedAppStorageConversionKeepsSettingsOpen() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_LOCKED_STORAGE_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_LOCKED_STORAGE_HOST"]))
+        let manager = try XCTUnwrap(environment["LCM_LOCKED_STORAGE_MANAGER"])
+        let fixture = try XCTUnwrap(environment["LCM_LOCKED_STORAGE_APP"])
+        let directory = try XCTUnwrap(environment["LCM_LOCKED_STORAGE_DIRECTORY"])
+        let folder = try XCTUnwrap(environment["LCM_LOCKED_STORAGE_CONTAINER"])
+        let privateRoot = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_LOCKED_STORAGE_PRIVATE_ROOT"]))
+        let sharedRoot = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_LOCKED_STORAGE_SHARED_ROOT"]))
+        host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let settings = host.navigationBars[fixture]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), host.debugDescription)
+        let lock = host.switches["app-lock"]
+        reveal(lock, in: host)
+        bringSwitchAboveTabBar(lock, in: host)
+        tapSwitch(lock)
+        XCTAssertTrue(host.switches["app-hide"].waitForExistence(timeout: 8), host.debugDescription)
+        host.swipeDown()
+
+        for (title, next, source, destination) in [
+            ("Convert to Shared App", "Convert to Private App", privateRoot, sharedRoot),
+            ("Convert to Private App", "Convert to Shared App", sharedRoot, privateRoot)
+        ] {
+            let conversion = host.buttons[title]
+            XCTAssertTrue(conversion.waitForExistence(timeout: 8), host.debugDescription)
+            XCTAssertTrue(conversion.isEnabled)
+            conversion.tap()
+            let confirmation = host.alerts[title]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Move"].tap()
+            XCTAssertTrue(host.buttons[next].waitForExistence(timeout: 8), host.debugDescription)
+            XCTAssertTrue(settings.exists)
+
+            let metadata = destination.appendingPathComponent("Applications/\(directory)/LCAppInfo.plist")
+            let properties = try preferenceValues(in: metadata.deletingLastPathComponent(), domain: "LCAppInfo")
+            XCTAssertEqual(properties["isLocked"] as? Bool, true)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: source.appendingPathComponent("Applications/\(directory)").path))
+            let marker = destination.appendingPathComponent("Data/Application/\(folder)/Documents/marker.txt")
+            XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "locked storage fixture\n")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: source.appendingPathComponent("Data/Application/\(folder)").path))
+        }
+    }
+
+    @MainActor
     func testContainerDefaultsUseNativePreferenceDomains() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_CONTAINER_DEFAULTS_HOST"] != nil)

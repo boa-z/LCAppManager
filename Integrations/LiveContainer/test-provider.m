@@ -247,10 +247,12 @@ static void TestAppStorageMove(NSURL *base) {
     Check([files createDirectoryAtURL:conflict withIntermediateDirectories:YES attributes:nil error:NULL],
           @"Could not prepare destination conflict");
 
-    NSString *(^run)(NSString *, BOOL, NSArray *) = ^NSString *(NSString *scope, BOOL inUse, NSArray *expected) {
-        NSDictionary *request = @{@"scope": scope, @"directory": @"Storage Move.app",
-                                  @"bundleIdentifier": @"test.reader", @"expectedContainers": expected};
-        return LCMMigrateAppCopy(request, home.path, group.path, ^BOOL(NSString *folder) {
+    NSString *(^run)(NSString *, BOOL, NSArray *, NSDictionary *, BOOL) =
+        ^NSString *(NSString *scope, BOOL inUse, NSArray *expected, NSDictionary *protection, BOOL authorized) {
+        NSMutableDictionary *request = [@{@"scope": scope, @"directory": @"Storage Move.app",
+            @"bundleIdentifier": @"test.reader", @"expectedContainers": expected} mutableCopy];
+        if (protection) [request addEntriesFromDictionary:protection];
+        return LCMMigrateAppCopy(request, home.path, group.path, authorized, ^BOOL(NSString *folder) {
             return inUse && [folder isEqual:@"local"];
         }, ^NSString *(NSArray<NSURL *> *sources, NSArray<NSURL *> *destinations) {
             Check(sources.count == localPaths.count && destinations.count == sources.count, @"Unexpected move plan");
@@ -264,14 +266,14 @@ static void TestAppStorageMove(NSURL *base) {
         });
     };
     NSArray *expected = @[@"local", @"external"];
-    Check([run(@"private", YES, expected) isEqual:@"inUse"], @"Migration accepted an occupied container");
-    Check([run(@"private", NO, @[@"local"]) isEqual:@"failed"], @"Migration accepted stale container bindings");
-    Check([run(@"private", NO, expected) isEqual:@"conflict"], @"Migration accepted an occupied destination");
+    Check([run(@"private", YES, expected, nil, NO) isEqual:@"inUse"], @"Migration accepted an occupied container");
+    Check([run(@"private", NO, @[@"local"], nil, NO) isEqual:@"failed"], @"Migration accepted stale container bindings");
+    Check([run(@"private", NO, expected, nil, NO) isEqual:@"conflict"], @"Migration accepted an occupied destination");
     Check([files removeItemAtURL:conflict error:NULL], @"Could not clear conflict");
     for (NSString *scope in @[@"private", @"shared"]) {
         NSURL *from = [scope isEqual:@"private"] ? privateRoot : sharedRoot;
         NSURL *to = [scope isEqual:@"private"] ? sharedRoot : privateRoot;
-        Check([run(scope, NO, expected) isEqual:@"moved"], @"Could not migrate app copy");
+        Check([run(scope, NO, expected, nil, NO) isEqual:@"moved"], @"Could not migrate app copy");
         for (NSString *path in localPaths) {
             Check(![files fileExistsAtPath:[from URLByAppendingPathComponent:path].path] &&
                   [files fileExistsAtPath:[to URLByAppendingPathComponent:path].path], @"Incorrect migrated storage");
@@ -282,6 +284,20 @@ static void TestAppStorageMove(NSURL *base) {
               ![files fileExistsAtPath:[sharedRoot URLByAppendingPathComponent:externalPath].path],
               @"Migration touched an external bookmark's namesake");
     }
+
+    NSURL *privateMetadata = [privateRoot URLByAppendingPathComponent:@"Applications/Storage Move.app/LCAppInfo.plist"];
+    NSURL *sharedMetadata = [sharedRoot URLByAppendingPathComponent:@"Applications/Storage Move.app/LCAppInfo.plist"];
+    NSMutableDictionary *lockedMetadata = [metadata mutableCopy];
+    lockedMetadata[@"isLocked"] = @YES;
+    Check([lockedMetadata writeToURL:privateMetadata error:NULL], @"Fixture could not lock app");
+    NSDictionary *locked = @{@"expectedLocked": @YES, @"expectedHidden": @NO};
+    Check([run(@"private", NO, expected, locked, NO) isEqual:@"failed"], @"Migration bypassed locked visibility");
+    Check([run(@"private", NO, expected, @{@"expectedLocked": @YES, @"expectedHidden": @YES}, YES) isEqual:@"failed"],
+          @"Migration accepted stale protection state");
+    Check([run(@"private", NO, expected, locked, YES) isEqual:@"moved"], @"Could not move authorized locked app");
+    Check([[NSDictionary dictionaryWithContentsOfURL:sharedMetadata] isEqual:lockedMetadata], @"Move changed lock state");
+    Check([run(@"shared", NO, expected, locked, YES) isEqual:@"moved"], @"Could not move locked app back");
+    Check([[NSDictionary dictionaryWithContentsOfURL:privateMetadata] isEqual:lockedMetadata], @"Return move changed lock state");
 }
 
 static void TestManagerStartup(NSURL *base) {
