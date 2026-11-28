@@ -313,11 +313,19 @@ final class HostBridgeSmokeTests: XCTestCase {
                                       timeout: 5), .completed)
         toggleSetting("app-hide", in: app)
         XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 6))
-        for _ in 0..<6 where !target.isHittable {
-            app.swipeDown()
+        let visibleProtectedName = app.staticTexts.matching(identifier: "protected-app-Private-Launch & Read.app")
+            .matching(NSPredicate(format: "label == %@", "Launch & Read")).firstMatch
+        XCTAssertTrue(visibleProtectedName.waitForExistence(timeout: 6))
+        let window = app.windows.firstMatch
+        for _ in 0..<6 where !visibleProtectedName.isHittable {
+            let below = visibleProtectedName.frame.midY > window.frame.midY
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.7 : 0.4)).press(
+                forDuration: 0.1,
+                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: below ? 0.4 : 0.7))
+            )
         }
-        XCTAssertTrue(target.isHittable, app.debugDescription)
-        target.doubleTap()
+        XCTAssertTrue(visibleProtectedName.isHittable, app.debugDescription)
+        visibleProtectedName.doubleTap()
         toggleSetting("app-lock", in: app)
         app.navigationBars.buttons["My Apps"].tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)

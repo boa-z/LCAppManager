@@ -21,7 +21,7 @@ fi
 
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator clang -target "$(uname -m)-apple-ios15.0-simulator" -isysroot "$sdk" \
-    -dynamiclib -fobjc-arc -Wall -Wextra -Werror -framework Foundation -framework Security \
+    -dynamiclib -fobjc-arc -Wall -Wextra -Werror -Wno-unused-function -framework Foundation -framework Security \
     "$integration/simulator-provider.m" -o "$scratch/LCManagerCatalogFixture.dylib"
 
 TEST_RUNNER_LCM_BRIDGE_DYLIB="$scratch/LCManagerCatalogFixture.dylib" \
