@@ -24,9 +24,88 @@ struct ContainerDetailView: View {
     @State private var invalidIDFV = false
     @State private var didSetDefault = false
     @State private var hasContainerDefaults = false
+    @State private var loadingContainer = true
+    private var usesExternalDetails: Bool {
+        container.isExternal == true && HostActionClient().canManageExternalContainerDetails
+    }
 
     var body: some View {
         Form {
+            if usesExternalDetails && loadingContainer {
+                Text("Resolving container bookmark...")
+            } else if usesExternalDetails && (original?.externalUnavailable == true || original == nil) {
+                Section {
+                    Text("This container is not available at this moment")
+                }
+                if original?.externalUnavailable == true && original?.inUse != true {
+                    Section {
+                        Button("Remove Container", role: .destructive) { confirmingDelete = true }
+                    }
+                }
+            } else {
+                availableSettings
+            }
+        }
+        .navigationTitle(original?.name ?? container.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .disabled(saving)
+        .task {
+            await loadPreferences()
+            if original?.externalUnavailable != true {
+                hasContainerDefaults = HostActionClient().hasContainerDefaults(for: container, in: app)
+            }
+            loadingContainer = false
+        }
+        .alert("Remove Container", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to remove this container?")
+        }
+        .alert("Delete Data", isPresented: $confirmingClearData) {
+            Button("Delete", role: .destructive, action: clearData)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to delete all data of this container?")
+        }
+        .alert("Clean Up Keychain", isPresented: $confirmingClearKeychain) {
+            Button("Delete", role: .destructive, action: clearKeychain)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to remove the keychain of this container?")
+        }
+        .alert("Couldn’t Clean Up Keychain", isPresented: $keychainCleanupFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer couldn’t complete cleanup. Check that the container is still bound and is idle before trying again.")
+        }
+        .alert("Data Cleanup Incomplete", isPresented: $dataCleanupIncomplete) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The container is still bound to this app. Some files may have been removed.")
+        }
+        .alert("Container Cleanup Incomplete", isPresented: $cleanupPending) {
+            Button("OK", action: closeAndReload)
+        } message: {
+            Text("The app binding was removed. Some data may still remain in Host storage.")
+        }
+        .alert("Couldn’t Update Container", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer couldn’t verify that the container is available for this change.")
+        }
+        .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that the selected container still exists and Files is available.")
+        }
+        .alert("Invalid IDFV", isPresented: $invalidIDFV) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var availableSettings: some View {
+        Group {
             Section {
                 if original != nil {
                     HStack {
@@ -87,7 +166,7 @@ struct ContainerDetailView: View {
                     if app.id.scope == .private || container.isExternal == true {
                         Button("Unbind From App", action: unbind)
                     }
-                    if container.isExternal != true && HostActionClient().canClearLocalContainerData {
+                    if usesExternalDetails || (container.isExternal != true && HostActionClient().canClearLocalContainerData) {
                         Button("Delete Data", role: .destructive) { confirmingClearData = true }
                     }
                     if HostActionClient().canClearContainerKeychain {
@@ -98,59 +177,6 @@ struct ContainerDetailView: View {
                     }
                 }
             }
-        }
-        .navigationTitle(original?.name ?? container.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .disabled(saving)
-        .task {
-            hasContainerDefaults = HostActionClient().hasContainerDefaults(for: container, in: app)
-            await loadPreferences()
-        }
-        .alert("Remove Container", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive, action: delete)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Do you want to remove this container?")
-        }
-        .alert("Delete Data", isPresented: $confirmingClearData) {
-            Button("Delete", role: .destructive, action: clearData)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Do you want to delete all data of this container?")
-        }
-        .alert("Clean Up Keychain", isPresented: $confirmingClearKeychain) {
-            Button("Delete", role: .destructive, action: clearKeychain)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Do you want to remove the keychain of this container?")
-        }
-        .alert("Couldn’t Clean Up Keychain", isPresented: $keychainCleanupFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("LiveContainer couldn’t complete cleanup. Check that the container is still bound and is idle before trying again.")
-        }
-        .alert("Data Cleanup Incomplete", isPresented: $dataCleanupIncomplete) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("The container is still bound to this app. Some files may have been removed.")
-        }
-        .alert("Container Cleanup Incomplete", isPresented: $cleanupPending) {
-            Button("OK", action: closeAndReload)
-        } message: {
-            Text("The app binding was removed. Some data may still remain in Host storage.")
-        }
-        .alert("Couldn’t Update Container", isPresented: $failed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("LiveContainer couldn’t verify that the container is available for this change.")
-        }
-        .alert("Couldn’t Open Data Folder", isPresented: $failedOpenDataFolder) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check that the selected container still exists and Files is available.")
-        }
-        .alert("Invalid IDFV", isPresented: $invalidIDFV) {
-            Button("OK", role: .cancel) {}
         }
     }
 
@@ -218,6 +244,10 @@ struct ContainerDetailView: View {
     }
 
     private func delete() {
+        if container.isExternal == true {
+            update { [app, container] in HostActionClient().removeUnavailableExternalContainer(container, from: app) }
+            return
+        }
         saving = true
         Task {
             let result = await Task.detached(priority: .userInitiated) { [app, container] in

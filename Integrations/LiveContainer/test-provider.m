@@ -1110,6 +1110,15 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
           @"An external binding selected a local directory for deletion");
     Check(!ChangeContainers(@"clearContainerData", @"private", @"External Container Test.app", @[@"external"], @"external",
                             home, group, YES), @"An external binding selected local data for reset");
+    NSDictionary *unavailable = ContainersRequest(@"containerPreferences", @"private", @"External Container Test.app",
+                                                    @[@"external"], @"external", home, group, YES);
+    Check([unavailable[@"externalUnavailable"] isEqual:@YES] &&
+          !ChangeContainers(@"removeUnavailableExternalContainer", @"private", @"External Container Test.app",
+                            @[@"stale"], @"external", home, group, YES) &&
+          ChangeContainers(@"removeUnavailableExternalContainer", @"private", @"External Container Test.app",
+                           @[@"external"], @"external", home, group, YES) &&
+          [NSFileManager.defaultManager fileExistsAtPath:external.path],
+          @"Unavailable bookmark removal did not preserve the local namesake or enforce the current binding");
 }
 
 static void TestRedirectedURL(NSURL *home, NSURL *group) {

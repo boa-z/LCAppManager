@@ -214,6 +214,64 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testExternalContainerSettingsAndDataReset() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_EXTERNAL_DETAILS"] == "1")
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_APP"])
+        let folder = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_EXTERNAL_FOLDER_PATH"]))
+        let marker = folder.appendingPathComponent("external-reset-fixture.txt")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.doubleTap()
+        let binding = host.staticTexts[folder.lastPathComponent].firstMatch
+        XCTAssertTrue(binding.waitForExistence(timeout: 5), host.debugDescription)
+        binding.tap()
+
+        if environment["LCM_EXTERNAL_DETAILS_UNAVAILABLE"] == "1" {
+            let unavailable = host.staticTexts["This container is not available at this moment"]
+            XCTAssertTrue(unavailable.waitForExistence(timeout: 5), host.debugDescription)
+            let remove = host.buttons["Remove Container"]
+            remove.tap()
+            let confirm = host.alerts["Remove Container"]
+            confirm.buttons["Cancel"].tap()
+            XCTAssertTrue(unavailable.exists)
+            remove.tap()
+            confirm.buttons["Delete"].tap()
+            XCTAssertTrue(binding.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+            return
+        }
+
+        let isolation = host.switches["container-isolate-app-group"]
+        XCTAssertTrue(isolation.waitForExistence(timeout: 5), host.debugDescription)
+        let metadataURL = folder.appendingPathComponent("LCContainerInfo.plist")
+        let original = try NSDictionary(contentsOf: metadataURL, error: ())
+        tapSwitch(isolation)
+        let changed = try NSDictionary(contentsOf: metadataURL, error: ())
+        XCTAssertNotEqual(changed["isolateAppGroup"] as? Bool, original["isolateAppGroup"] as? Bool)
+        XCTAssertEqual(changed["keychainGroupId"] as? Int, original["keychainGroupId"] as? Int)
+
+        let deleteData = host.buttons["Delete Data"]
+        reveal(deleteData, in: host)
+        deleteData.tap()
+        let confirm = host.alerts["Delete Data"]
+        confirm.buttons["Cancel"].tap()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        deleteData.tap()
+        confirm.buttons["Delete"].tap()
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !FileManager.default.fileExists(atPath: marker.path)
+        }, object: nil)
+        wait(for: [removed], timeout: 5)
+        XCTAssertEqual(try NSDictionary(contentsOf: metadataURL, error: ()), changed)
+        XCTAssertTrue(host.buttons["Unbind From App"].exists)
+        XCTAssertFalse(host.buttons["Remove Container"].exists)
+    }
+
+    @MainActor
     func testExternalBindingSurvivesRestartAndUnbindPreservesData() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_EXTERNAL_FOLDER_REOPEN"] == "1")

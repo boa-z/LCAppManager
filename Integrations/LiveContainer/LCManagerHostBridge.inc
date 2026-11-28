@@ -843,6 +843,20 @@ static BOOL LCMExternalFolderOverlapsManagedStorage(int folder, NSString *hostHo
     return NO;
 }
 
+static BOOL LCMWithExternalContainer(NSDictionary *record, NSString *hostHome, NSString *hostGroup,
+                                     BOOL (^operation)(int)) {
+    NSURL *url = LCMResolveContainerBookmark(record[@"bookmarkData"]);
+    if (![url startAccessingSecurityScopedResource]) return NO;
+    int directory = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+    @try {
+        return directory >= 0 && !LCMExternalFolderOverlapsManagedStorage(directory, hostHome, hostGroup) &&
+            operation(directory);
+    } @finally {
+        if (directory >= 0) close(directory);
+        [url stopAccessingSecurityScopedResource];
+    }
+}
+
 static inline BOOL LCMBindExternalContainer(NSDictionary *request, NSString *hostHome, NSString *hostGroup, BOOL primary,
                                             BOOL protectedApp,
                                             BOOL (^containerInUse)(NSString *), NSData *(^createBookmark)(NSURL *)) {
@@ -967,11 +981,36 @@ static NSData *LCMContainerPreferencesRequest(int app, NSDictionary *request, NS
     NSString *identity = LCMContainerFolder(request[@"value"]);
     NSMutableArray *records = LCMBoundContainerRecords(original, entry);
     NSUInteger index = identity && records ? [[records valueForKey:@"folderName"] indexOfObject:identity] : NSNotFound;
-    if (index == NSNotFound || records[index][@"bookmarkData"] || !containerInUse ||
+    if (index == NSNotFound || !containerInUse ||
         ![identifier isEqual:request[@"bundleIdentifier"]] ||
         (protectedApp && !LCMMatchesProtectedLaunch(entry, request)) ||
         ![original isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
         return nil;
+    }
+    BOOL reading = [request[@"operation"] isEqual:@"containerPreferences"];
+    NSDictionary *record = records[index];
+    if (request[@"expectedExternal"] && ![request[@"expectedExternal"] isEqual:@(record[@"bookmarkData"] != nil)]) return nil;
+    __block NSData *response = nil;
+    BOOL (^perform)(int) = ^BOOL(int container) {
+        NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
+        if (![identifier isEqual:metadata[@"appIdentifier"]]) return NO;
+        NSDictionary *current = LCMContainerPreferences(record, metadata);
+        if (!reading && (!LCMNoOtherContainerReference(request, hostHome, hostGroup, identity) || containerInUse(identity) ||
+            !LCMSaveContainerPreferences(app, container, index, records, original, metadata, current, request))) return NO;
+        NSMutableDictionary *status = reading ? [current mutableCopy] :
+            [LCMContainerPreferences(records[index], LCMReadPlist(container, "LCContainerInfo.plist")) mutableCopy];
+        if (containerInUse(identity)) status[@"inUse"] = @YES;
+        response = [NSJSONSerialization dataWithJSONObject:status options:0 error:NULL];
+        return response != nil;
+    };
+    if (record[@"bookmarkData"]) {
+        if (![[records valueForKey:@"folderName"] isEqual:request[@"expectedContainers"]]) return nil;
+        if (LCMWithExternalContainer(record, hostHome, hostGroup, perform)) return response;
+        if (!reading) return nil;
+        return [NSJSONSerialization dataWithJSONObject:@{@"name": record[@"name"], @"isolateAppGroup": @NO,
+                    @"spoofIdentifierForVendor": @NO, @"externalUnavailable": @YES,
+                    @"inUse": @(containerInUse(identity))}
+                                              options:0 error:NULL];
     }
     int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"], NO);
     if (dataRoot < 0) {
@@ -982,20 +1021,7 @@ static NSData *LCMContainerPreferencesRequest(int app, NSDictionary *request, NS
     if (container < 0) {
         return nil;
     }
-    NSData *response = nil;
-    NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
-    if ([identifier isEqual:metadata[@"appIdentifier"]]) {
-        NSDictionary *current = LCMContainerPreferences(records[index], metadata);
-        if ([request[@"operation"] isEqual:@"containerPreferences"]) {
-            NSMutableDictionary *status = [current mutableCopy];
-            if (containerInUse(identity)) status[@"inUse"] = @YES;
-            response = [NSJSONSerialization dataWithJSONObject:status options:0 error:NULL];
-        } else if (LCMNoOtherContainerReference(request, hostHome, hostGroup, identity) && !containerInUse(identity) &&
-                   LCMSaveContainerPreferences(app, container, index, records, original, metadata, current, request)) {
-            NSDictionary *saved = LCMContainerPreferences(records[index], LCMReadPlist(container, "LCContainerInfo.plist"));
-            response = [NSJSONSerialization dataWithJSONObject:saved options:0 error:NULL];
-        }
-    }
+    perform(container);
     close(container);
     return response;
 }
@@ -1037,12 +1063,7 @@ static BOOL LCMDeleteLocalContainer(int app, int dataRoot, NSString *identity, N
     return YES;
 }
 
-static BOOL LCMClearLocalContainerData(int dataRoot, NSString *identity, NSString *appIdentifier,
-                                      BOOL *cleanupPending) {
-    int container = openat(dataRoot, identity.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
-    if (container < 0) {
-        return NO;
-    }
+static BOOL LCMClearContainerDirectory(int container, NSString *appIdentifier, BOOL *cleanupPending) {
     NSDictionary *metadata = LCMReadPlist(container, "LCContainerInfo.plist");
     struct stat opened, current;
     char path[PATH_MAX];
@@ -1056,7 +1077,6 @@ static BOOL LCMClearLocalContainerData(int dataRoot, NSString *identity, NSStrin
     NSArray<NSURL *> *children = matches ? [files contentsOfDirectoryAtURL:url
                                                includingPropertiesForKeys:nil options:0 error:NULL] : nil;
     if (!children) {
-        close(container);
         return NO;
     }
     for (NSURL *child in children) {
@@ -1069,7 +1089,6 @@ static BOOL LCMClearLocalContainerData(int dataRoot, NSString *identity, NSStrin
             break;
         }
     }
-    close(container);
     return YES;
 }
 
@@ -1108,14 +1127,15 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
         updated[@"LCDataUUID"] = identity;
     } else if ([operation isEqual:@"createContainer"] || [operation isEqual:@"prepareFirstContainer"] ||
                [operation isEqual:@"unbindContainer"] || [operation isEqual:@"deleteContainer"] ||
-               [operation isEqual:@"clearContainerData"]) {
+               [operation isEqual:@"clearContainerData"] || [operation isEqual:@"removeUnavailableExternalContainer"]) {
         NSMutableArray *records = LCMBoundContainerRecords(original, entry);
         if (!records || ![[records valueForKey:@"folderName"] isEqual:request[@"expectedContainers"]]) {
             return NO;
         }
         BOOL deleting = [operation isEqual:@"deleteContainer"];
         BOOL clearing = [operation isEqual:@"clearContainerData"];
-        if (!deleting && !clearing && ![operation isEqual:@"unbindContainer"]) {
+        BOOL removingUnavailable = [operation isEqual:@"removeUnavailableExternalContainer"];
+        if (!deleting && !clearing && !removingUnavailable && ![operation isEqual:@"unbindContainer"]) {
             BOOL first = [operation isEqual:@"prepareFirstContainer"];
             NSString *name = LCMString(request[@"value"]);
             id rawIdentity = request[@"identity"];
@@ -1145,9 +1165,16 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
         if (index == NSNotFound || !containerInUse || containerInUse(identity)) {
             return NO;
         }
+        NSDictionary *record = records[index];
+        NSString *identifier = entry[@"bundleIdentifier"];
+        if (request[@"expectedExternal"] && ![request[@"expectedExternal"] isEqual:@(record[@"bookmarkData"] != nil)]) return NO;
+        if (removingUnavailable && (!record[@"bookmarkData"] ||
+            LCMWithExternalContainer(record, hostHome, hostGroup, ^BOOL(int container) {
+                return [identifier isEqual:LCMReadPlist(container, "LCContainerInfo.plist")[@"appIdentifier"]];
+            }) || containerInUse(identity))) return NO;
         if (deleting || clearing) {
             NSString *key = LCMContainerReferenceKey(identity);
-            if ([key hasPrefix:LCMRemovedContainerPrefix] || records[index][@"bookmarkData"] ||
+            if ([key hasPrefix:LCMRemovedContainerPrefix] || (deleting && record[@"bookmarkData"]) ||
                 !LCMNoOtherContainerReference(request, hostHome, hostGroup, identity) || containerInUse(identity)) {
                 return NO;
             }
@@ -1156,6 +1183,12 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
                     return NO;
                 }
             }
+        }
+        if (clearing && record[@"bookmarkData"]) {
+            return LCMWithExternalContainer(record, hostHome, hostGroup, ^BOOL(int container) {
+                return !containerInUse(identity) && [original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")] &&
+                    LCMClearContainerDirectory(container, identifier, cleanupPending);
+            });
         }
         if (!clearing) {
             [records removeObjectAtIndex:index];
@@ -1172,10 +1205,14 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
             if (dataRoot < 0) {
                 return NO;
             }
-            BOOL removed = clearing
-                ? LCMClearLocalContainerData(dataRoot, identity, entry[@"bundleIdentifier"], cleanupPending)
-                : LCMDeleteLocalContainer(directory, dataRoot, identity, entry[@"bundleIdentifier"],
-                                          original, updated, cleanupPending);
+            BOOL removed;
+            if (clearing) {
+                int container = openat(dataRoot, identity.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+                removed = container >= 0 && LCMClearContainerDirectory(container, identifier, cleanupPending);
+                if (container >= 0) close(container);
+            } else {
+                removed = LCMDeleteLocalContainer(directory, dataRoot, identity, identifier, original, updated, cleanupPending);
+            }
             close(dataRoot);
             return removed;
         }
@@ -1223,6 +1260,7 @@ static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostH
                                                         @"protectedRemark": @YES,
                                                         @"containerLifecycle": @YES, @"rebindContainers": @YES,
                                                         @"deleteLocalContainer": @YES, @"containerPreferences": @YES,
+                                                        @"externalContainerPreferences": @YES,
                                                         @"clearContainerKeychain": clearKeychain ? @YES : @NO,
                                                         @"clearLocalContainerData": @YES}
                                               options:0 error:NULL];

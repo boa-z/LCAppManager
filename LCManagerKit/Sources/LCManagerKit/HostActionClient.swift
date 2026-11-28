@@ -712,15 +712,23 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?["containerPreferences"] == true
     }
 
+    public var canManageExternalContainerDetails: Bool {
+        appSettings(["operation": "capabilities"])?["externalContainerPreferences"] == true
+    }
+
     public func containerPreferences(for container: LCAppContainer, in app: LCManagedApp) -> HostContainerPreferences? {
-        guard container.isExternal != true else { return nil }
-        return readContainerPreferences(containerRequest("containerPreferences", value: container.id, for: app))
+        guard container.isExternal != true || canManageExternalContainerDetails else { return nil }
+        var fields = containerRequest("containerPreferences", value: container.id, for: app)
+        fields["expectedExternal"] = container.isExternal == true
+        return readContainerPreferences(fields)
     }
 
     public func saveContainerPreferences(_ preferences: HostContainerPreferences, expected: HostContainerPreferences,
                                          for container: LCAppContainer, in app: LCManagedApp) -> HostContainerPreferences? {
-        guard container.isExternal != true else { return nil }
+        guard expected.externalUnavailable != true,
+              container.isExternal != true || canManageExternalContainerDetails else { return nil }
         var fields = containerRequest("saveContainerPreferences", value: container.id, for: app)
+        fields["expectedExternal"] = container.isExternal == true
         fields["preferences"] = preferences.bridgeValues
         fields["expectedPreferences"] = expected.bridgeValues
         return readContainerPreferences(fields)
@@ -750,11 +758,18 @@ public struct HostActionClient: Sendable {
     }
 
     public func deleteContainer(_ container: LCAppContainer, from app: LCManagedApp) -> HostContainerDeletion {
-        removeLocalContainerData("deleteContainer", container: container, app: app)
+        guard container.isExternal != true else { return .refused }
+        return containerDeletion("deleteContainer", container: container, app: app)
     }
 
     public func clearContainerData(_ container: LCAppContainer, in app: LCManagedApp) -> HostContainerDeletion {
-        removeLocalContainerData("clearContainerData", container: container, app: app)
+        guard container.isExternal != true || canManageExternalContainerDetails else { return .refused }
+        return containerDeletion("clearContainerData", container: container, app: app)
+    }
+
+    public func removeUnavailableExternalContainer(_ container: LCAppContainer, from app: LCManagedApp) -> Bool {
+        container.isExternal == true && canManageExternalContainerDetails &&
+            changeContainers("removeUnavailableExternalContainer", value: container.id, for: app)
     }
 
     public func preferences() -> [String: Bool]? {
@@ -1288,10 +1303,11 @@ public struct HostActionClient: Sendable {
         appSettings(containerRequest(operation, value: value, for: app))?["success"] == true
     }
 
-    private func removeLocalContainerData(_ operation: String, container: LCAppContainer,
-                                          app: LCManagedApp) -> HostContainerDeletion {
-        let fields = containerRequest(operation, value: container.id, for: app)
-        guard container.isExternal != true, let result = appSettings(fields), result["success"] == true else {
+    private func containerDeletion(_ operation: String, container: LCAppContainer,
+                                   app: LCManagedApp) -> HostContainerDeletion {
+        var fields = containerRequest(operation, value: container.id, for: app)
+        fields["expectedExternal"] = container.isExternal == true
+        guard let result = appSettings(fields), result["success"] == true else {
             return .refused
         }
         return result["cleanupPending"] == true ? .cleanupPending : .deleted
