@@ -61,11 +61,9 @@ final class HostAboutGuestSmokeTests: XCTestCase {
             XCTAssertTrue(export.isHittable, host.debugDescription)
             XCTAssertFalse(host.buttons["Show FLEX Overlay"].isEnabled)
             export.tap()
-            let success = host.alerts["Export Complete"]
-            XCTAssertTrue(success.waitForExistence(timeout: 10), host.debugDescription)
+            waitForExport(at: bundle.path)
             let info = try NSDictionary(contentsOf: bundle.appendingPathComponent("Info.plist"), error: ())
             XCTAssertEqual(info["CFBundleIdentifier"] as? String, hostID)
-            success.buttons["OK"].tap()
             export.tap()
             let duplicate = host.alerts["Export Unavailable"]
             XCTAssertTrue(duplicate.staticTexts["A file with this name already exists in LiveContainer’s Documents folder."]
@@ -78,11 +76,16 @@ final class HostAboutGuestSmokeTests: XCTestCase {
             XCTAssertTrue(export.isHittable, host.debugDescription)
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination))
             export.tap()
-            let success = host.alerts["Export Complete"]
-            XCTAssertTrue(success.waitForExistence(timeout: 10), host.debugDescription)
+            waitForExport(at: destination)
             let bytes = try Data(contentsOf: URL(fileURLWithPath: destination))
             XCTAssertGreaterThan(bytes.count, 32)
-            success.buttons["OK"].tap()
         }
+    }
+
+    private func waitForExport(at path: String) {
+        let published = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            FileManager.default.fileExists(atPath: path)
+        }, object: nil)
+        wait(for: [published], timeout: 10)
     }
 }

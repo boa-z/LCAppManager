@@ -36,15 +36,14 @@ struct HostDeveloperSettingsSection: View {
             Text("Place your tweaks into the global “Tweaks” folder and LiveContainer will pick them up.")
         }
         .task { canShowFLEX = host.canShowDeveloperFLEX() }
-        .alert(exportResult == .exported ? Text("Export Complete") : Text("Export Unavailable"),
+        .alert("Export Unavailable",
                isPresented: Binding(get: { exportResult != nil }, set: { if !$0 { exportResult = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             switch exportResult {
-            case .exported: Text("Saved in LiveContainer’s Documents folder.")
             case .exists: Text("A file with this name already exists in LiveContainer’s Documents folder.")
             case .unavailable: Text("The source file or LiveContainer’s Documents folder is unavailable.")
-            case .failed, nil: Text("LiveContainer couldn’t copy the file.")
+            case .exported, .failed, nil: Text("LiveContainer couldn’t copy the file.")
             }
         }
     }
@@ -52,9 +51,10 @@ struct HostDeveloperSettingsSection: View {
     private func export(_ file: HostActionClient.DeveloperExport) {
         exporting = true
         Task {
-            exportResult = await Task.detached(priority: .userInitiated) {
+            let result = await Task.detached(priority: .userInitiated) {
                 HostActionClient().exportDeveloperFile(file)
             }.value
+            exportResult = result == .exported ? nil : result
             exporting = false
         }
     }
