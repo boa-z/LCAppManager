@@ -1,0 +1,236 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 7a311cb..14a97b5 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -28,2 +28,3 @@
+ #include "LCManagerWorkspace.inc"
++#include "LCManagerAppSigning.inc"
+ #include "LCManagerDataMigration.inc"
+@@ -39,2 +40,3 @@
+ static NSString *lcmActiveInstallID;
++static BOOL lcmAppSigning;
+ static LAContext *lcmProtectionContext;
+@@ -81,2 +83,3 @@ + (BOOL)discardReview;
+ @protocol LCMMultitaskLaunch
+++ (BOOL)isStartingGuest;
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+@@ -99,2 +102,7 @@ + (void)signFolder:(NSURL *)folder completion:(void (^)(BOOL))completion;
+
++@protocol LCMAppSigner <NSObject>
+++ (void)signBundle:(NSURL *)bundle shared:(BOOL)shared documents:(NSURL *)documents unsignedApp:(BOOL)unsignedApp
++          progress:(void (^)(double))progress completion:(void (^)(NSString *))completion;
++@end
++
+ extern char **environ;
+@@ -369,3 +377,3 @@ +(NSData *)lcManagerHomeScreenV1:(NSData *)request {
+ +(NSData *)lcManagerAppSettingsV1:(NSData *)request {
+-    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
++    if (isLiveProcess || lcmAppSigning || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+@@ -412,3 +420,3 @@ +(NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
+     @synchronized (lcUserDefaults) {
+-        return lcmActiveInstallID ? nil : LCMLaunchPreferencesRequest(
++        return lcmActiveInstallID || lcmAppSigning ? nil : LCMLaunchPreferencesRequest(
+             request, lcmHostHome, lcAppGroupPath, [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"],
+@@ -420,3 +428,3 @@ +(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+     if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+-        lcmActiveInstallID || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
++        lcmActiveInstallID || lcmAppSigning || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+         return nil;
+@@ -445,3 +453,3 @@ +(NSDictionary *)lcManagerAppCompatibilityV1:(NSData *)data {
+     @synchronized (lcUserDefaults) {
+-        return lcmActiveInstallID ? nil : LCMAppCompatibilityRequest(request, lcmHostHome, lcAppGroupPath,
++        return lcmActiveInstallID || lcmAppSigning ? nil : LCMAppCompatibilityRequest(request, lcmHostHome, lcAppGroupPath,
+             [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"], protectedApp, lcMainBundle.bundleIdentifier, probe);
+@@ -450,2 +458,69 @@ +(NSDictionary *)lcManagerAppCompatibilityV1:(NSData *)data {
+
++static NSDictionary *LCMAppSigningRequest(NSData *data, NSURL **bundle) {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![data isKindOfClass:NSData.class] || data.length > 8192) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    BOOL protectedApp = [request[@"expectedLocked"] isEqual:@YES];
++    if (protectedApp && (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground ||
++        (!LCMHasProtectionSession() && !LCMMatchesNewlyLockedSettings(request)))) return nil;
++    return LCMAppSigningTarget(request, lcmHostHome, lcAppGroupPath,
++        [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"], protectedApp, ^BOOL(NSString *container) {
++            return [LCMContainerReferenceKey(container) isEqual:LCMContainerReferenceKey(lcmCurrentContainer)] ||
++                [LCSharedUtils getContainerUsingLCSchemeWithFolderName:container] != nil;
++        }, bundle);
++}
++
+++(NSDictionary *)lcManagerAppSigningStateV1:(NSData *)data {
++    return LCMAppSigningRequest(data, NULL);
++}
++
+++(void)lcManagerForceSignV1:(NSData *)data progress:(void (^)(double))progress completion:(void (^)(NSString *))completion {
++    if (!completion) return;
++    NSURL *bundle = nil;
++    NSDictionary *state = LCMAppSigningRequest(data, &bundle);
++    if (!state || !bundle) {
++        completion(@"unavailable");
++        return;
++    }
++    LCMHostAppInfoClass();
++    Class<LCMAppSigner> signer = NSClassFromString(@"LCManagerAppSigner");
++    if (![signer respondsToSelector:@selector(signBundle:shared:documents:unsignedApp:progress:completion:)]) {
++        completion(@"unavailable");
++        return;
++    }
++    NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    NSNumber *confirmed = request[@"confirmedUnsigned"];
++    if (!LCMIsBoolean(confirmed) || ![state[@"requiresConfirmation"] isEqual:confirmed]) {
++        completion(@"changed");
++        return;
++    }
++    @synchronized (lcUserDefaults) {
++        @synchronized (NSUserDefaults.class) {
++            Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
++            if ([state[@"busy"] boolValue] || lcmActiveInstallID || lcmAppSigning ||
++                [launcher isStartingGuest] ||
++                [lcUserDefaults boolForKey:@"SigningInProgress"] || LCMWorkspaceTweakSigning || LCMWorkspaceTweakWriters ||
++                LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++                completion(@"busy");
++                return;
++            }
++            lcmAppSigning = YES;
++            LCMWorkspaceTweakSigning = YES;
++        }
++    }
++    NSURL *documents = [[NSURL fileURLWithPath:lcmHostHome isDirectory:YES] URLByAppendingPathComponent:@"Documents"
++                                                                                         isDirectory:YES];
++    [signer signBundle:bundle shared:[request[@"scope"] isEqual:@"shared"] documents:documents
++        unsignedApp:confirmed.boolValue progress:progress completion:^(NSString *result) {
++        @synchronized (lcUserDefaults) {
++            @synchronized (NSUserDefaults.class) {
++                lcmAppSigning = NO;
++                LCMWorkspaceTweakSigning = NO;
++            }
++        }
++        completion(result);
++    }];
++}
++
+ +(NSData *)lcManagerWorkspaceV1:(NSData *)request {
+@@ -661,3 +736,3 @@ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if ([operation isEqual:@"handlesURL"]) return @{};
+-    if ([operation isEqual:@"openStock"] && !lcmActiveInstallID) {
++    if ([operation isEqual:@"openStock"] && !lcmActiveInstallID && !lcmAppSigning) {
+         NSURLComponents *route = [NSURLComponents new];
+@@ -707,3 +782,3 @@ +(NSDictionary *)lcManagerResolveRedirectedURLV1:(NSData *)data {
+ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+-    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID) {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID || lcmAppSigning) {
+         return nil;
+@@ -734,3 +809,3 @@ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+     if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+-        !LCMHasProtectionSession()) {
++        lcmAppSigning || !LCMHasProtectionSession()) {
+         return @NO;
+@@ -756,3 +831,3 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+     if (!completion) return;
+-    if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
++    if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID || lcmAppSigning ||
+         ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+@@ -805,3 +880,3 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                     validate:^BOOL(NSString *container) {
+-                        if (lcmActiveInstallID || (protectedLaunch && (!LCMHasProtectionSession() ||
++                        if (lcmActiveInstallID || lcmAppSigning || (protectedLaunch && (!LCMHasProtectionSession() ||
+                             protectionGeneration != lcmProtectionGeneration))) return NO;
+@@ -856,3 +931,3 @@ +(NSDictionary *)lcManagerUninstallV1:(NSData *)request {
+     @synchronized (lcUserDefaults) {
+-        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++        if (lcmActiveInstallID || lcmAppSigning || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
+             return nil;
+@@ -937,3 +1012,3 @@ +(NSDictionary *)lcManagerAppStorageV1:(NSData *)data {
+     @synchronized (lcUserDefaults) {
+-        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++        if (lcmActiveInstallID || lcmAppSigning || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
+             return nil;
+@@ -957,3 +1032,3 @@ +(NSNumber *)lcQueueManagerRequestV1:(NSData *)request {
+     @synchronized (lcUserDefaults) {
+-        return @(!lcmActiveInstallID && LCMQueueManagerRequest(lcUserDefaults, request, lcmHostHome, lcAppGroupPath));
++        return @(!lcmActiveInstallID && !lcmAppSigning && LCMQueueManagerRequest(lcUserDefaults, request, lcmHostHome, lcAppGroupPath));
+     }
+@@ -977,3 +1052,3 @@ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+         @synchronized (lcUserDefaults) {
+-            return @(!lcmActiveInstallID && LCMStageManagerInstall(lcUserDefaults, request, lcmHostHome));
++            return @(!lcmActiveInstallID && !lcmAppSigning && LCMStageManagerInstall(lcUserDefaults, request, lcmHostHome));
+         }
+@@ -981,3 +1056,3 @@ +(NSNumber *)lcManagerLocalInstallV1:(NSData *)data {
+     if ([operation isEqual:@"open"] && NSThread.isMainThread) {
+-        if (lcmActiveInstallID) {
++        if (lcmActiveInstallID || lcmAppSigning) {
+             return @NO;
+@@ -1007,2 +1082,3 @@ +(NSDictionary *)lcManagerInPlaceInstallV1:(NSString *)operation {
+     @synchronized (lcUserDefaults) {
++        if (lcmAppSigning) return @{@"state": @"busy"};
+         NSDictionary *pending = [lcUserDefaults dictionaryForKey:LCMPendingRequestKey];
+diff --git a/LiveContainerSwiftUI/Models/LCAppInfo.m b/LiveContainerSwiftUI/Models/LCAppInfo.m
+index 2427e0f..0b2ab4a 100644
+--- a/LiveContainerSwiftUI/Models/LCAppInfo.m
++++ b/LiveContainerSwiftUI/Models/LCAppInfo.m
+@@ -334,8 +334,12 @@ - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSStr
+     if (needPatch || forceSign) {
+-        // copy-delete-move to avoid EXC_BAD_ACCESS (SIGKILL - CODESIGNING)
+-        NSString *backupPath = [NSString stringWithFormat:@"%@/%@_LiveContainerPatchBackUp", appPath, _infoPlist[@"CFBundleExecutable"]];
+-        NSError *err;
+-        [fm copyItemAtPath:execPath toPath:backupPath error:&err];
+-        [fm removeItemAtPath:execPath error:&err];
+-        [fm moveItemAtPath:backupPath toPath:execPath error:&err];
++        NSString *replacement = [appPath stringByAppendingPathComponent:
++                                 [@".lc-executable-" stringByAppendingString:NSUUID.UUID.UUIDString]];
++        NSError *error = nil;
++        if (![fm copyItemAtPath:execPath toPath:replacement error:&error] ||
++            rename(replacement.fileSystemRepresentation, execPath.fileSystemRepresentation) != 0) {
++            [fm removeItemAtPath:replacement error:NULL];
++            [hostDefaults removeObjectForKey:@"SigningInProgress"];
++            completetionHandler(NO, error.localizedDescription ?: @"Could not prepare the app executable for signing.");
++            return;
++        }
+     }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index aa4f232..890a4c8 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -8,2 +8,4 @@ final class LCManagerMultitask: NSObject {
+
++    @objc static var isStartingGuest: Bool { launchInProgress }
++
+     @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:progress:completion:)
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index 2cfbc1d..ab224c6 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -9,2 +9,31 @@ import LocalAuthentication
+
++@objc(LCManagerAppSigner)
++final class LCManagerAppSigner: NSObject {
++    @MainActor
++    @objc(signBundle:shared:documents:unsignedApp:progress:completion:)
++    static func signBundle(_ bundle: URL, shared: Bool, documents: URL, unsignedApp: Bool,
++                           progress: ((Double) -> Void)?, completion: @escaping (String) -> Void) {
++        Task { @MainActor in
++            guard let app = LCAppInfo(bundlePath: bundle.path), app.dontSign == unsignedApp else {
++                completion("changed")
++                return
++            }
++            app.relativeBundlePath = bundle.lastPathComponent
++            app.isShared = shared
++            let globalTweaks = documents.appendingPathComponent("Tweaks", isDirectory: true)
++            let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
++                .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
++            let hasSigningConfiguration = LCSharedUtils.certificatePassword() != nil
++            if unsignedApp { app.dontSign = false }
++            do {
++                try await LCAppModel(appInfo: app).signApp(force: true, appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
++                                                         signingProgress: progress)
++                completion(hasSigningConfiguration && !app.is32bit ? "signed" : "skipped")
++            } catch {
++                completion("failed")
++            }
++        }
++    }
++}
++
+ @objc(LCManagerAppStorageMover)

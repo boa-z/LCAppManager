@@ -2,6 +2,29 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testForceSignUsesNativeHostWithoutCertificate() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_FORCE_SIGN_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_FORCE_SIGN_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_FORCE_SIGN_APP"])
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let sign = host.buttons["Force Sign"]
+        reveal(sign, in: host)
+        sign.tap()
+        host.alerts.buttons["Cancel"].tap()
+        sign.tap()
+        host.alerts.buttons["OK"].tap()
+        let skipped = host.alerts.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
+            .firstMatch
+        XCTAssertTrue(skipped.waitForExistence(timeout: 10), host.debugDescription)
+        host.alerts.buttons["OK"].tap()
+        XCTAssertTrue(host.navigationBars[fixture].exists)
+    }
+
+    @MainActor
     func testCompatibilitySettingsUseNativeHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_APP_SETTINGS_HOST"] != nil)

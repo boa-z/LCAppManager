@@ -4,6 +4,7 @@
 #include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerAppSigning.inc"
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include "LCManagerDataFolders.inc"
@@ -29,6 +30,43 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static void TestAppSigningTarget(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"ForceSign"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *bundle = [root URLByAppendingPathComponent:@"Sign.app"];
+    NSDictionary *metadata = @{@"LCPatchRevision": @7, @"dontSign": @YES, @"LCDataUUID": @"container"};
+    MakeApp(root, @"Sign", metadata);
+    NSURL *manifest = [bundle URLByAppendingPathComponent:@"Info.plist"];
+    NSMutableDictionary *info = [[NSDictionary dictionaryWithContentsOfURL:manifest] mutableCopy];
+    info[@"CFBundleExecutable"] = @"Binary";
+    Check([info writeToURL:manifest error:NULL], @"Could not create signing manifest");
+    NSURL *binary = [bundle URLByAppendingPathComponent:@"Binary"];
+    Check([[@"fixture" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:binary atomically:YES],
+          @"Could not create signing executable");
+    NSMutableDictionary *request = [@{@"scope": @"private", @"directory": @"Sign.app",
+                                      @"bundleIdentifier": @"test.reader"} mutableCopy];
+    BOOL (^inUse)(NSString *) = ^BOOL(NSString *name) { return [name isEqual:@"container"]; };
+    NSURL *found = nil;
+    NSDictionary *state = LCMAppSigningTarget(request, home.path, nil, YES, NO, inUse, &found);
+    Check([state[@"busy"] isEqual:@YES] && [state[@"requiresConfirmation"] isEqual:@YES] &&
+          [found.lastPathComponent isEqual:@"Sign.app"], @"Signing lost busy or unsigned state");
+    request[@"bundleIdentifier"] = @"test.other";
+    Check(!LCMAppSigningTarget(request, home.path, nil, YES, NO, inUse, NULL), @"Wrong signing identity accepted");
+    request[@"bundleIdentifier"] = @"test.reader";
+    NSURL *settings = [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"];
+    NSMutableDictionary *locked = [metadata mutableCopy];
+    locked[@"isLocked"] = @YES;
+    Check([locked writeToURL:settings error:NULL], @"Could not lock signing fixture");
+    request[@"expectedLocked"] = @YES;
+    request[@"expectedHidden"] = @NO;
+    Check(!LCMAppSigningTarget(request, home.path, nil, YES, NO, inUse, NULL) &&
+          LCMAppSigningTarget(request, home.path, nil, YES, YES, inUse, NULL), @"Signing bypassed protection");
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([files removeItemAtURL:binary error:NULL] &&
+          [files createSymbolicLinkAtURL:binary withDestinationURL:manifest error:NULL] &&
+          !LCMAppSigningTarget(request, home.path, nil, YES, YES, inUse, NULL), @"Signing accepted a symlink");
 }
 
 static void TestAppCompatibility(NSURL *base) {
@@ -1915,6 +1953,7 @@ int main(int argc, char *argv[]) {
         TestAppGroupTransfer(base);
         TestAppStorageMove(base);
         TestAppCompatibility(base);
+        TestAppSigningTarget(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

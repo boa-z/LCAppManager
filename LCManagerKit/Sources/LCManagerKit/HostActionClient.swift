@@ -752,6 +752,57 @@ public struct HostActionClient: Sendable {
         case signed, failed, busy, unavailable
     }
 
+    public struct AppSigningState: Sendable {
+        public let requiresConfirmation: Bool
+        public let busy: Bool
+    }
+
+    public enum AppSigningResult: String, Sendable {
+        case signed, skipped, changed, busy, failed, unavailable
+    }
+
+    @MainActor
+    public func appSigningState(for app: LCManagedApp) -> AppSigningState? {
+        guard let reply = invoke(appSigningFields(for: app), using: "lcManagerAppSigningStateV1:") as? [String: Bool],
+              let requiresConfirmation = reply["requiresConfirmation"], let busy = reply["busy"] else { return nil }
+        return AppSigningState(requiresConfirmation: requiresConfirmation, busy: busy)
+    }
+
+    @MainActor
+    public func forceSign(_ app: LCManagedApp, confirmedUnsigned: Bool,
+                          progress: @escaping @MainActor @Sendable (Double) -> Void) async -> AppSigningResult {
+        #if os(iOS)
+        var fields = appSigningFields(for: app)
+        fields["confirmedUnsigned"] = confirmedUnsigned
+        guard let (method, selector) = bridgeMethod(named: "lcManagerForceSignV1:progress:completion:",
+                                                    resultType: "v", argumentTypes: ["@", "@?", "@?"]),
+              let data = try? JSONSerialization.data(withJSONObject: fields) else { return .unavailable }
+        typealias Completion = @convention(block) (NSString) -> Void
+        typealias Progress = @convention(block) (Double) -> Void
+        typealias Sign = @convention(c) (AnyClass, Selector, NSData, @escaping Progress, @escaping Completion) -> Void
+        let sign = unsafeBitCast(method_getImplementation(method), to: Sign.self)
+        return await withCheckedContinuation { continuation in
+            sign(UserDefaults.self, selector, data as NSData, { fraction in
+                guard fraction.isFinite, (0...1).contains(fraction) else { return }
+                Task { @MainActor in progress(fraction) }
+            }, { reply in
+                continuation.resume(returning: AppSigningResult(rawValue: reply as String) ?? .failed)
+            })
+        }
+        #else
+        return .unavailable
+        #endif
+    }
+
+    private func appSigningFields(for app: LCManagedApp) -> [String: Any] {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        if app.isLocked || app.isHidden {
+            fields["expectedHidden"] = app.isHidden
+            fields["expectedLocked"] = app.isLocked
+        }
+        return fields
+    }
+
     @MainActor
     public func signTweaks(in path: [String]) async -> TweakSigningResult {
         #if os(iOS)

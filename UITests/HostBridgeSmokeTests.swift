@@ -2,6 +2,48 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testForceSignConfirmsUnsignedAndShowsProgress() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"]))
+            .appendingPathComponent("SigningUI-\(UUID().uuidString)")
+        let bundle = fixture.appendingPathComponent("Home/Documents/Applications/Signing Fixture.app")
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        let info = ["CFBundleName": "Signing Fixture", "CFBundleIdentifier": "test.signing",
+                    "CFBundleVersion": "1", "CFBundleExecutable": "Fixture"]
+        for (name, values) in [("Info", info as [String: Any]), ("LCAppInfo", ["LCPatchRevision": 7, "dontSign": true])] {
+            let data = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
+            try data.write(to: bundle.appendingPathComponent("\(name).plist"))
+        }
+        try Data("fixture".utf8).write(to: bundle.appendingPathComponent("Fixture"))
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture.path
+        app.launchEnvironment["LCM_FORCE_SIGN_FIXTURE"] = fixture.path
+        app.launch()
+        let card = app.staticTexts["Signing Fixture"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        let sign = app.buttons["Force Sign"]
+        for _ in 0..<4 where !sign.isHittable { app.swipeUp() }
+        XCTAssertTrue(sign.isHittable, app.debugDescription)
+
+        sign.tap()
+        app.alerts.buttons["Cancel"].tap()
+        let progress = app.descendants(matching: .any)["app-signing-progress"].firstMatch
+        XCTAssertFalse(progress.exists)
+        sign.tap()
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 3), app.debugDescription)
+        let result = app.alerts.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "LiveContainer skipped signing"))
+            .firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 6), app.debugDescription)
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.navigationBars["Signing Fixture"].exists)
+    }
+
+    @MainActor
     func testAppCompatibilitySettingsPersistAndRestore() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

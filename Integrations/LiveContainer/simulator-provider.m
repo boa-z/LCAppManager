@@ -3,6 +3,7 @@
 #include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
+#include "LCManagerAppSigning.inc"
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include "LCManagerDataFolders.inc"
@@ -325,6 +326,28 @@ static BOOL fixtureProtectionSession;
     return LCMAppCompatibilityRequest(fields, [root stringByAppendingPathComponent:@"Home"],
         [root stringByAppendingPathComponent:@"Group"], YES, protectedApp, @"test.host",
         ^NSNumber *(__unused NSURL *url, __unused BOOL is32Bit) { return @0x1a0000; });
+}
+
++ (NSDictionary *)lcManagerAppSigningStateV1:(NSData *)data {
+    const char *fixture = getenv("LCM_FORCE_SIGN_FIXTURE");
+    if (!fixture) return nil;
+    id fields = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![fields isKindOfClass:NSDictionary.class]) return nil;
+    NSString *home = [[NSString stringWithUTF8String:fixture] stringByAppendingPathComponent:@"Home"];
+    return LCMAppSigningTarget(fields, home, nil, YES, NO, ^BOOL(__unused NSString *name) { return NO; }, NULL);
+}
+
++ (void)lcManagerForceSignV1:(NSData *)data progress:(void (^)(double))progress completion:(void (^)(NSString *))completion {
+    NSDictionary *state = [self lcManagerAppSigningStateV1:data];
+    NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![state[@"requiresConfirmation"] isEqual:fields[@"confirmedUnsigned"]]) {
+        completion(@"changed");
+        return;
+    }
+    progress(0.42);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        completion(@"skipped");
+    });
 }
 
 + (NSData *)lcManagerAppSettingsV1:(NSData *)request {
