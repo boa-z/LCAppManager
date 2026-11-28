@@ -5,6 +5,7 @@ import UIKit
 struct AppsView: View {
     let repository: AppRepository
     @Binding var sourceInstallURL: URL?
+    @Binding var redirectedURL: URL?
     let strictHiding: Bool?
     let isSelected: Bool
     let switchMode: () -> Void
@@ -97,8 +98,10 @@ struct AppsView: View {
             if phase == .background { closeProtection() }
         }
         .onChange(of: isSelected) { selected in
-            if !selected { closeProtection() }
+            if selected { openRedirectedURL() } else { closeProtection() }
         }
+        .onChange(of: redirectedURL) { _ in openRedirectedURL() }
+        .onAppear { openRedirectedURL() }
         .onDisappear {
             closeProtection()
         }
@@ -913,16 +916,42 @@ struct AppsView: View {
         let container = selectedContainer(for: app)
         Task {
             defer { launchInProgress = false }
-            switch await HostActionClient().launchGuest(app, container: container,
-                                                        supportsNativeWindows: openNativeGuestWindow != nil) {
-            case .nativeWindow(let ticket):
-                openNativeGuestWindow?(ticket)
-            case .refused(let error):
-                launchError = error
-                failedSwitch = true
-            case .opened:
-                break
+            acceptLaunch(await HostActionClient().launchGuest(app, container: container,
+                                                              supportsNativeWindows: openNativeGuestWindow != nil))
+            openRedirectedURLAfterLaunch()
+        }
+    }
+
+    @MainActor
+    private func openRedirectedURL() {
+        guard isSelected, !launchInProgress, let url = redirectedURL else { return }
+        redirectedURL = nil
+        launchInProgress = true
+        Task {
+            if let result = await HostActionClient().launchRedirectedGuest(url,
+                                                                          supportsNativeWindows: openNativeGuestWindow != nil) {
+                acceptLaunch(result)
             }
+            openRedirectedURLAfterLaunch()
+        }
+    }
+
+    @MainActor
+    private func openRedirectedURLAfterLaunch() {
+        launchInProgress = false
+        openRedirectedURL()
+    }
+
+    @MainActor
+    private func acceptLaunch(_ result: HostActionClient.GuestLaunchResult) {
+        switch result {
+        case .nativeWindow(let ticket):
+            openNativeGuestWindow?(ticket)
+        case .refused(let error):
+            launchError = error
+            failedSwitch = true
+        case .opened:
+            break
         }
     }
 

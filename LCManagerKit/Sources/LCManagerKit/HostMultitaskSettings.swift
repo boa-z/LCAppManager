@@ -5,7 +5,8 @@ public struct HostMultitaskSettings: Decodable, Sendable {
     }
 
     public enum Toggle: String, Sendable {
-        case autoLaunch, maximized, bottomWindowBar, autoEndPiP, skipTerminatedScreen, restartTerminatedApp, oneAppOnStage, hideCollapsedDock
+        case autoLaunch, maximized, bottomWindowBar, autoEndPiP, skipTerminatedScreen, restartTerminatedApp
+        case oneAppOnStage, hideCollapsedDock, redirectURLToHost
     }
 
     public let mode: Mode?

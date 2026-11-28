@@ -731,6 +731,53 @@ static void TestContainerLifecycle(NSURL *privateRoot, NSURL *sharedRoot, NSURL 
                             home, group, YES), @"An external binding selected local data for reset");
 }
 
+static void TestRedirectedURL(NSURL *home, NSURL *group) {
+    NSString *suite = [@"LCM.Redirect." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSArray *names = @[@"Redirect Visible", @"Redirect Locked", @"Redirect Hidden"];
+    NSArray *schemes = @[@"fixture-visible", @"fixture-locked", @"fixture-hidden"];
+    for (NSUInteger index = 0; index < names.count; index++) {
+        MakeApp(root, names[index], @{@"LCPatchRevision": @7, @"LCDataUUID": @"redirect-container",
+                                      @"isLocked": index == 1 ? @YES : @NO, @"isHidden": index == 2 ? @YES : @NO});
+        NSURL *plist = [root URLByAppendingPathComponent:[names[index] stringByAppendingString:@".app/Info.plist"]];
+        NSMutableDictionary *info = [NSMutableDictionary dictionaryWithContentsOfURL:plist];
+        info[@"CFBundleURLTypes"] = @[@{@"CFBundleURLSchemes": @[schemes[index]]}];
+        Check([info writeToURL:plist error:NULL], @"Could not register URL fixture");
+    }
+    [shared setObject:[schemes arrayByAddingObjectsFromArray:@[@"fixture-stale", @"livecontainer", @"https"]]
+               forKey:@"LCGuestURLSchemes"];
+    NSString *link = @"fixture-visible://open?token=a%2Bb&name=two";
+    Check(!LCMRedirectedApp(link, home.path, group.path, shared, NO), @"Redirected URL ignored disabled preference");
+    [shared setBool:YES forKey:@"LCRedirectURLToHost"];
+    NSDictionary *visible = LCMRedirectedApp(link, home.path, group.path, shared, NO);
+    Check([visible[@"state"] isEqual:@"ready"] &&
+          [visible[@"catalog"][@"apps"][0][@"directory"] isEqual:@"Redirect Visible.app"], @"Visible URL did not resolve");
+    NSDictionary *locked = LCMRedirectedApp(@"fixture-locked://open", home.path, group.path, shared, NO);
+    Check([locked[@"state"] isEqual:@"authenticate"] && !locked[@"catalog"], @"Locked URL disclosed app metadata");
+    Check([LCMRedirectedApp(@"fixture-locked://open", home.path, group.path, shared, YES)[@"state"] isEqual:@"ready"],
+          @"Authenticated URL did not resolve");
+    [shared setBool:YES forKey:@"LCStrictHiding"];
+    Check([LCMRedirectedApp(@"fixture-hidden://open", home.path, group.path, shared, NO)[@"state"] isEqual:@"notFound"] &&
+          [LCMRedirectedApp(@"fixture-stale://open", home.path, group.path, shared, NO)[@"state"] isEqual:@"notFound"] &&
+          !LCMRedirectedApp(@"https://example.com/", home.path, group.path, shared, YES) &&
+          !LCMRedirectedApp(@"livecontainer://open-url", home.path, group.path, shared, YES),
+          @"Hidden, stale or reserved scheme escaped URL filtering");
+    NSMutableDictionary *fields = [@{@"scope": @"private", @"directory": @"Redirect Visible.app",
+        @"bundleIdentifier": @"test.reader", @"container": @"redirect-container", @"openURL": link} mutableCopy];
+    NSURL *(^route)(void) = ^NSURL *{
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:NULL];
+        return LCMGuestSwitchURL(data, home.path, group.path, @"livecontainer");
+    };
+    NSURLQueryItem *item = [NSURLComponents componentsWithURL:route() resolvingAgainstBaseURL:NO].queryItems.lastObject;
+    NSData *payload = [[NSData alloc] initWithBase64EncodedString:item.value ?: @"" options:0];
+    Check([item.name isEqual:@"open-url"] && [payload isEqual:[link dataUsingEncoding:NSUTF8StringEncoding]],
+          @"Native route lost or changed the forwarded URL");
+    fields[@"openURL"] = @"fixture-locked://open";
+    Check(!route(), @"Native route accepted a URL for a different app");
+    [shared removePersistentDomainForName:suite];
+}
+
 static void TestMultitaskSettings(NSUserDefaults *host) {
     NSString *suite = [@"LCM.Multitask.Shared." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1609,6 +1656,7 @@ int main(int argc, char *argv[]) {
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);
+        TestRedirectedURL(home, group);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];
         [NSFileHandle.fileHandleWithStandardOutput writeData:result];

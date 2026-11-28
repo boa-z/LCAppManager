@@ -173,7 +173,33 @@ typedef NS_ENUM(NSInteger, LCMCatalogMode) {
     LCMCatalogAppList,
 };
 
-static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, LCMCatalogMode mode) {
+static BOOL LCMManifestHandlesScheme(NSDictionary *manifest, NSString *scheme) {
+    id types = manifest[@"CFBundleURLTypes"];
+    if (![types isKindOfClass:NSArray.class]) return NO;
+    for (id type in types) {
+        id schemes = [type isKindOfClass:NSDictionary.class] ? type[@"CFBundleURLSchemes"] : nil;
+        if (![schemes isKindOfClass:NSArray.class]) continue;
+        for (id value in schemes) {
+            if ([value isKindOfClass:NSString.class] && [value caseInsensitiveCompare:scheme] == NSOrderedSame) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static NSURL *LCMRedirectedURL(id value) {
+    if (![value isKindOfClass:NSString.class] || [value length] > 4096) return nil;
+    NSURL *url = [NSURL URLWithString:value];
+    NSString *scheme = url.scheme.lowercaseString;
+    if (!scheme.length || [scheme hasPrefix:@"livecontainer"] ||
+        [@[@"http", @"https", @"file", @"data", @"javascript", @"itms-services", @"liveprocess"]
+            containsObject:scheme]) return nil;
+    return url;
+}
+
+static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, LCMCatalogMode mode,
+                          NSString *targetScheme) {
     if (!root) {
         return YES;
     }
@@ -194,9 +220,12 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, LC
         if (appDescriptor < 0) {
             continue;
         }
-        NSDictionary *entry = LCMAppEntryWithProtection(appDescriptor, directory, scope, NULL, mode != LCMCatalogVisible);
+        NSDictionary *manifest = nil;
+        NSDictionary *entry = LCMAppEntryWithProtection(appDescriptor, directory, scope,
+            targetScheme ? &manifest : NULL, mode != LCMCatalogVisible);
         close(appDescriptor);
-        if (!entry) {
+        if (!entry || (targetScheme && ([entry[@"bundleIdentifier"] isEqual:@"com.boa-z.LCAppManager"] ||
+            !LCMManifestHandlesScheme(manifest, targetScheme)))) {
             continue;
         }
         BOOL hidden = [entry[@"isHidden"] boolValue];
@@ -204,7 +233,7 @@ static BOOL LCMAppendApps(NSURL *root, NSString *scope, NSMutableArray *apps, LC
         if ((mode == LCMCatalogProtected && !hidden && !locked) || (mode == LCMCatalogAppList && hidden)) {
             continue;
         }
-        if (mode == LCMCatalogAppList && locked) {
+        if (mode == LCMCatalogAppList && locked && !targetScheme) {
             NSMutableDictionary *preview = [entry mutableCopy];
             [preview removeObjectsForKeys:@[@"containers", @"defaultContainerID"]];
             entry = preview;
@@ -1082,8 +1111,8 @@ static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, LCMCatalog
         sharedRoot = nil;
     }
     NSMutableArray *apps = [NSMutableArray array];
-    if (!LCMAppendApps(privateRoot, @"private", apps, mode) ||
-        !LCMAppendApps(sharedRoot, @"shared", apps, mode)) {
+    if (!LCMAppendApps(privateRoot, @"private", apps, mode, nil) ||
+        !LCMAppendApps(sharedRoot, @"shared", apps, mode, nil)) {
         return nil;
     }
     NSData *catalog = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"apps": apps}
@@ -1095,6 +1124,39 @@ static NSData *LCMVisibleAppCatalog(NSString *hostHome, NSString *hostGroup) {
     return LCMAppCatalog(hostHome, hostGroup, LCMCatalogVisible);
 }
 
+static NSDictionary *LCMRedirectedApp(id value, NSString *hostHome, NSString *hostGroup,
+                                      NSUserDefaults *shared, BOOL authorized) {
+    NSString *scheme = LCMRedirectedURL(value).scheme.lowercaseString;
+    if (!scheme.length || ![shared boolForKey:@"LCRedirectURLToHost"]) return nil;
+    BOOL indexed = NO;
+    for (NSString *registered in [shared stringArrayForKey:@"LCGuestURLSchemes"]) {
+        if ([registered caseInsensitiveCompare:scheme] == NSOrderedSame) {
+            indexed = YES;
+            break;
+        }
+    }
+    if (!indexed) return nil;
+
+    NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+    if (!privateRoot) return nil;
+    if ([privateRoot.path isEqualToString:sharedRoot.path]) sharedRoot = nil;
+    NSMutableArray *matches = [NSMutableArray array];
+    if (!LCMAppendApps(privateRoot, @"private", matches, LCMCatalogAppList, scheme) ||
+        !LCMAppendApps(sharedRoot, @"shared", matches, LCMCatalogAppList, scheme)) return nil;
+    NSDictionary *app = matches.firstObject;
+    if (!app && (authorized || ![shared boolForKey:@"LCStrictHiding"])) {
+        if (!LCMAppendApps(privateRoot, @"private", matches, LCMCatalogProtected, scheme) ||
+            !LCMAppendApps(sharedRoot, @"shared", matches, LCMCatalogProtected, scheme)) return nil;
+        app = matches.firstObject;
+    }
+    if (!app) return @{@"state": @"notFound"};
+    if (([app[@"isLocked"] boolValue] || [app[@"isHidden"] boolValue]) && !authorized) {
+        return @{@"state": @"authenticate"};
+    }
+    return @{@"state": @"ready", @"catalog": @{@"version": @1, @"apps": @[app]}};
+}
+
 static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, NSString *hostGroup,
                                              NSString *scheme, BOOL prepareContainer, BOOL protectedLaunch) {
     if (!scheme.length || ![data isKindOfClass:NSData.class] || data.length > 8192) {
@@ -1104,6 +1166,8 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
     if (![request isKindOfClass:NSDictionary.class]) {
         return nil;
     }
+    NSURL *openURL = LCMRedirectedURL(request[@"openURL"]);
+    if (request[@"openURL"] && !openURL) return nil;
     NSData *catalog = LCMAppCatalog(hostHome, hostGroup, protectedLaunch ? LCMCatalogProtected : LCMCatalogVisible);
     NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
     for (NSDictionary *app in response[@"apps"]) {
@@ -1126,6 +1190,16 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
             if (lstat(otherCopy.fileSystemRepresentation, &attributes) == 0 || errno != ENOENT) {
                 return nil;
             }
+        }
+        if (openURL) {
+            int descriptor = LCMOpenRequestedApp(request, hostHome, hostGroup);
+            if (descriptor < 0) return nil;
+            NSDictionary *manifest = nil;
+            NSDictionary *current = LCMAppEntryWithProtection(descriptor, directory, scope, &manifest, protectedLaunch);
+            close(descriptor);
+            if (![current[@"bundleIdentifier"] isEqual:app[@"bundleIdentifier"]] ||
+                (protectedLaunch && !LCMMatchesProtectedLaunch(current, request)) ||
+                !LCMManifestHandlesScheme(manifest, openURL.scheme)) return nil;
         }
         NSURLComponents *route = [[NSURLComponents alloc] init];
         route.scheme = scheme;
@@ -1158,6 +1232,11 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
                     return nil;
                 }
             }
+        }
+        if (openURL) {
+            NSData *payload = [openURL.absoluteString dataUsingEncoding:NSUTF8StringEncoding];
+            [queryItems addObject:[NSURLQueryItem queryItemWithName:@"open-url"
+                value:[payload base64EncodedStringWithOptions:0]]];
         }
         route.queryItems = queryItems;
         return route.URL;

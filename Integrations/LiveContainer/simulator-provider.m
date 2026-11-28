@@ -239,6 +239,17 @@ static BOOL fixtureProtectionSession;
     return LCMMultitaskSettingsRequest(request, host, shared);
 }
 
++ (NSDictionary *)lcManagerResolveRedirectedURLV1:(NSData *)request {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    if (!path) return nil;
+    NSString *root = [NSString stringWithUTF8String:path];
+    NSString *fixture = root.stringByDeletingLastPathComponent.lastPathComponent;
+    NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[@"LCM.Multitask.Shared." stringByAppendingString:fixture]];
+    NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    return LCMRedirectedApp(fields[@"url"], [root stringByAppendingPathComponent:@"Home"],
+                            [root stringByAppendingPathComponent:@"Group"], shared, fixtureProtectionSession);
+}
+
 + (void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))completion {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
     id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];

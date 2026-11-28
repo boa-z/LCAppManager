@@ -622,10 +622,31 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
+    public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool) async -> GuestLaunchResult? {
+        let fields = ["url": url.absoluteString]
+        guard var resolved = invoke(fields, using: "lcManagerResolveRedirectedURLV1:") as? [String: Any] else { return nil }
+        if resolved["state"] as? String == "authenticate" {
+            guard let response = await protectionRequest(["operation": "resolveURL", "url": url.absoluteString]),
+                  let authorized = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else { return nil }
+            resolved = authorized
+        }
+        guard resolved["state"] as? String == "ready",
+              let catalog = resolved["catalog"],
+              let data = try? JSONSerialization.data(withJSONObject: catalog),
+              let apps = (try? VisibleAppCatalog.decode(data)) ?? (try? VisibleAppCatalog.decode(data, mode: .protected)),
+              apps.count == 1, let app = apps.first else {
+            return .refused("No available app can open this link.")
+        }
+        let container = app.containers.first { $0.id == app.defaultContainerID }
+        return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url)
+    }
+
+    @MainActor
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
-                            supportsNativeWindows: Bool = false) async -> GuestLaunchResult {
+                            supportsNativeWindows: Bool = false, openURL: URL? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
+        fields["openURL"] = openURL?.absoluteString
         if protectedLaunch {
             guard canLaunchProtectedApps else { return .refused(nil) }
             fields["expectedHidden"] = app.isHidden
@@ -659,7 +680,7 @@ public struct HostActionClient: Sendable {
         if protectedLaunch {
             return request(fields, using: "lcManagerSwitchProtectedGuestV1:") ? .opened : .refused(nil)
         }
-        return switchGuest(to: app, container: container) ? .opened : .refused(nil)
+        return request(fields, using: "lcSwitchManagerGuestV1:") ? .opened : .refused(nil)
     }
 
     #if os(iOS)

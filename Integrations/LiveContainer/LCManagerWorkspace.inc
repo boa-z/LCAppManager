@@ -121,7 +121,8 @@ static NSData *LCMMultitaskSettingsRequest(NSData *data, NSUserDefaults *host, N
     NSDictionary *sharedKeys = @{@"bottomWindowBar": @"LCMultitaskBottomWindowBar", @"autoEndPiP": @"LCAutoEndPiP",
                                   @"skipTerminatedScreen": @"LCSkipTerminatedScreen",
                                   @"restartTerminatedApp": @"LCRestartTerminatedApp", @"oneAppOnStage": @"LCMaxOneAppOnStage",
-                                  @"hideCollapsedDock": @"LCHideCollapsedDock"};
+                                  @"hideCollapsedDock": @"LCHideCollapsedDock",
+                                  @"redirectURLToHost": @"LCRedirectURLToHost"};
     NSString *modeKey = @"LCMultitaskMode";
     NSString *widthKey = @"LCDockWidth";
     id operation = request[@"operation"];

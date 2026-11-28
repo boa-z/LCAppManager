@@ -1,0 +1,410 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index df3cda9..b7ba1ed 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -64,6 +64,7 @@ @protocol LCMMultitaskLaunch
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
+               nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
++                 openURL:(NSString *)openURL
+                 validate:(BOOL (^)(NSString *))validate completion:(void (^)(NSDictionary *))completion;
+ @end
+ 
+@@ -338,6 +339,12 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+         return;
+     }
+     void (^reply)(void) = ^{
++        if ([request[@"operation"] isEqual:@"resolveURL"]) {
++            NSDictionary *resolved = LCMHasProtectionSession()
++                ? LCMRedirectedApp(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES) : nil;
++            completion(resolved ? [NSJSONSerialization dataWithJSONObject:resolved options:0 error:NULL] : nil);
++            return;
++        }
+         completion(LCMProtectedAppsRequest(request, lcmProtectionAuthorized && !lcmActiveInstallID,
+                                            lcmHostHome, lcAppGroupPath, lcSharedDefaults));
+     };
+@@ -390,6 +397,16 @@ +(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+     return nil;
+ }
+ 
+++(NSDictionary *)lcManagerResolveRedirectedURLV1:(NSData *)data {
++    if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
++        ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        ![data isKindOfClass:NSData.class] || data.length > 8192) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++    return LCMRedirectedApp(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, LCMHasProtectionSession());
++}
++
+ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] || lcmActiveInstallID) {
+         return nil;
+@@ -403,6 +420,8 @@ +(NSURL *)lcManagerGuestSwitchURLV1:(NSData *)request {
+         }
+         return LCMDataManagementFilzaRoute(fields[@"folder"], lcmHostHome, lcAppGroupPath, lcMainBundle.bundleURL, lcAppUrlScheme);
+     }
++    if ([fields isKindOfClass:NSDictionary.class] && fields[@"openURL"] &&
++        ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"]) return nil;
+     return LCMGuestSwitchURL(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme);
+ }
+ 
+@@ -419,6 +438,10 @@ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+         !LCMHasProtectionSession()) {
+         return @NO;
+     }
++    id fields = [request isKindOfClass:NSData.class] && request.length <= 8192
++        ? [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL] : nil;
++    if (![fields isKindOfClass:NSDictionary.class] ||
++        (fields[@"openURL"] && ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"])) return @NO;
+     NSURL *url = LCMGuestLaunchURLWithProtection(request, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, YES);
+     return @(url && [LCSharedUtils launchToGuestAppWithURL:url]);
+ }
+@@ -440,7 +463,8 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+             }
+             BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
+             NSUInteger protectionGeneration = lcmProtectionGeneration;
+-            if ((protectedLaunch && !LCMHasProtectionSession()) ||
++            if ((request[@"openURL"] && ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"]) ||
++                (protectedLaunch && !LCMHasProtectionSession()) ||
+                 !LCMGuestLaunchURLWithProtection(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, YES, protectedLaunch)) {
+                 completion(@{@"state": @"failed"});
+                 return;
+@@ -465,7 +489,7 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+                     hostDocuments:documents defaultMultitask:[lcUserDefaults boolForKey:@"LCLaunchInMultitaskMode"]
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+-                    authorizedProtection:protectedLaunch
++                    authorizedProtection:protectedLaunch openURL:LCMRedirectedURL(request[@"openURL"]).absoluteString
+                     validate:^BOOL(NSString *container) {
+                         if (lcmActiveInstallID || (protectedLaunch && (!LCMHasProtectionSession() ||
+                             protectionGeneration != lcmProtectionGeneration))) return NO;
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.h b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.h
+index f106de7..9c7b33f 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.h
++++ b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.h
+@@ -36,6 +36,9 @@ API_AVAILABLE(ios(16.0))
+ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID delegate:(id<AppSceneViewControllerDelegate>)delegate;
+ - (instancetype)initWithBundleId:(NSString *)bundleId dataUUID:(NSString *)dataUUID
+                         delegate:(id<AppSceneViewControllerDelegate>)delegate nativeWindow:(BOOL)nativeWindow;
++- (instancetype)initWithBundleId:(NSString *)bundleId dataUUID:(NSString *)dataUUID
++                        delegate:(id<AppSceneViewControllerDelegate>)delegate nativeWindow:(BOOL)nativeWindow
++                       launchURL:(NSString * _Nullable)launchURL;
+ - (void)setBackgroundNotificationEnabled:(bool)enabled;
+ - (void)updateFrameWithSettingsBlock:(void (^)(UIMutableApplicationSceneSettings *settings))block;
+ - (void)updateSettingsWithBlock:(void(^)(UIMutableApplicationSceneSettings *settings))block;
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+index b1e52e7..9db7642 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m
+@@ -58,6 +58,12 @@ - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUI
+ 
+ - (instancetype)initWithBundleId:(NSString *)bundleId dataUUID:(NSString *)dataUUID
+                         delegate:(id<AppSceneViewControllerDelegate>)delegate nativeWindow:(BOOL)nativeWindow {
++    return [self initWithBundleId:bundleId dataUUID:dataUUID delegate:delegate nativeWindow:nativeWindow launchURL:nil];
++}
++
++- (instancetype)initWithBundleId:(NSString *)bundleId dataUUID:(NSString *)dataUUID
++                        delegate:(id<AppSceneViewControllerDelegate>)delegate nativeWindow:(BOOL)nativeWindow
++                       launchURL:(NSString *)launchURL {
+     self = [super initWithNibName:nil bundle:nil];
+     self.delegate = delegate;
+     self.dataUUID = dataUUID;
+@@ -96,8 +102,11 @@ - (instancetype)initWithBundleId:(NSString *)bundleId dataUUID:(NSString *)dataU
+         @"lcHomePath": hostHome,
+     }.mutableCopy;
+     
+-    NSString* launchAppUrlScheme = [hostDefaults stringForKey:@"launchAppUrlScheme"];
+-    [hostDefaults removeObjectForKey:@"launchAppUrlScheme"];
++    NSString *launchAppUrlScheme = launchURL;
++    if (!launchAppUrlScheme) {
++        launchAppUrlScheme = [hostDefaults stringForKey:@"launchAppUrlScheme"];
++        [hostDefaults removeObjectForKey:@"launchAppUrlScheme"];
++    }
+     if(launchAppUrlScheme) {
+         [userInfo setValue:launchAppUrlScheme forKey:@"launchAppUrlScheme"];
+     }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+index 806c76f..8857ab6 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.h
+@@ -17,6 +17,9 @@ API_AVAILABLE(ios(16.0))
+ - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
+ - (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
+                       dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo;
++- (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
++                      dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo
++                     launchURL:(NSString * _Nullable)launchURL;
+ - (void)minimizeWindow;
+ - (void)minimizeWindowPiP;
+ - (void)unminimizeWindowPiP;
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+index 3963853..2e79486 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+@@ -24,6 +24,12 @@ - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleI
+ 
+ - (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
+                       dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo {
++    return [self initWindowName:windowName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:appInfo launchURL:nil];
++}
++
++- (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundleId
++                      dataUUID:(NSString *)dataUUID rootVC:(UIViewController *)rootVC appInfo:(LCAppInfo *)appInfo
++                     launchURL:(NSString *)launchURL {
+     self = [super initWithNibName:nil bundle:nil];
+     self.view = [[UIStackView alloc] initWithFrame:self.view.frame];
+     [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
+@@ -32,7 +38,8 @@ - (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundl
+     _dataUUID = dataUUID;
+     _scaleRatio = 1.0;
+     _isMaximized = [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
+-    _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self];
++    _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self
++                                                    nativeWindow:NO launchURL:launchURL];
+     self.title = windowName;
+     [self setupDecoratedView];
+     
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index 2ae233c..f94e022 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -6,21 +6,21 @@ import UIKit
+ final class LCManagerMultitask: NSObject {
+     private static var launchInProgress = false
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:nativeMode:canOpenNative:authorizedProtection:validate:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:nativeMode:canOpenNative:authorizedProtection:openURL:validate:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+-                       authorizedProtection: Bool,
++                       authorizedProtection: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
+                        completion: @escaping (NSDictionary) -> Void) {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+                canOpenNative: canOpenNative, authorizedProtection: authorizedProtection,
+-               forceMultitask: false, validate: validate, completion: completion)
++               forceMultitask: false, openURL: openURL, validate: validate, completion: completion)
+     }
+ 
+     private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                                hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+-                               authorizedProtection: Bool, forceMultitask: Bool,
++                               authorizedProtection: Bool, forceMultitask: Bool, openURL: String?,
+                                validate: @escaping (String) -> Bool,
+                                completion: @escaping (NSDictionary) -> Void) {
+         guard !launchInProgress else {
+@@ -37,12 +37,12 @@ final class LCManagerMultitask: NSObject {
+         if let container = requestedContainer ?? app.dataUUID,
+            app.containers.contains(where: { $0.folderName == container }) {
+             if #available(iOS 16.1, *), canOpenNative,
+-               let ticket = LCManagerNativeWindow.ticket(directory: directory, container: container) {
++               let ticket = LCManagerNativeWindow.ticket(directory: directory, container: container, openURL: openURL) {
+                 completion(["state": "native", "ticket": ticket])
+                 return
+             }
+             if MultitaskManager.isUsing(container: container),
+-               MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: container) {
++               MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: container, launchURL: openURL) {
+                 completion(["state": "opened"])
+                 return
+             }
+@@ -90,19 +90,19 @@ final class LCManagerMultitask: NSObject {
+                 }
+                 if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes, nativeMode {
+                     let ticket = LCManagerNativeWindow.prepare(directory: directory, container: container,
+-                                                              title: app.displayName(), bundle: bundle,
++                                                              title: app.displayName(), bundle: bundle, openURL: openURL,
+                                                               validate: { validate(container) })
+                     completion(["state": "native", "ticket": ticket])
+                     return
+                 }
+                 let pid = try await LCUtils.launchVirtualMultitaskGuestApp(
+-                    app.displayName(), bundleId: directory, dataUUID: container, appInfo: app,
++                    app.displayName(), bundleId: directory, dataUUID: container, appInfo: app, launchURL: openURL,
+                     onRestart: {
+                         guard app.lastLaunched.distance(to: .now) > 2, validate(container) else { return }
+                         launch(bundle: bundle, directory: directory, container: container, shared: shared,
+                                hostDocuments: hostDocuments, defaultMultitask: false,
+                                nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
+-                               forceMultitask: true, validate: validate) { result in
++                               forceMultitask: true, openURL: nil, validate: validate) { result in
+                             if let message = result["message"] as? String {
+                                 print("Failed to restart \(directory): \(message)")
+                             }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+index d3181df..e175cf3 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+@@ -12,14 +12,17 @@ final class LCManagerNativeWindow: NSObject {
+         let validate: () -> Bool
+         let expiry = Date.now.addingTimeInterval(30)
+         var mounted = false
++        var openURL: String?
+         var controller: AppSceneViewController?
+         var attachment: SceneAttachment?
+ 
+-        init(directory: String, container: String, title: String, bundle: URL, validate: @escaping () -> Bool) {
++        init(directory: String, container: String, title: String, bundle: URL, openURL: String?,
++             validate: @escaping () -> Bool) {
+             self.directory = directory
+             self.container = container
+             self.title = title
+             self.bundle = bundle
++            self.openURL = openURL
+             self.validate = validate
+         }
+     }
+@@ -57,15 +60,26 @@ final class LCManagerNativeWindow: NSObject {
+ 
+     private static var windows: [String: Window] = [:]
+ 
+-    static func ticket(directory: String, container: String) -> String? {
++    static func ticket(directory: String, container: String, openURL: String?) -> String? {
+         windows = windows.filter { $0.value.mounted || $0.value.expiry > .now }
+-        return windows.first { $0.value.directory == directory && $0.value.container == container }?.key
++        guard let (ticket, window) = windows.first(where: {
++            $0.value.directory == directory && $0.value.container == container
++        }) else { return nil }
++        if let openURL {
++            if let controller = window.controller, controller.isAppRunning {
++                controller.openURLScheme(openURL)
++            } else {
++                window.openURL = openURL
++            }
++        }
++        return ticket
+     }
+ 
+-    static func prepare(directory: String, container: String, title: String, bundle: URL,
++    static func prepare(directory: String, container: String, title: String, bundle: URL, openURL: String?,
+                         validate: @escaping () -> Bool) -> String {
+         let ticket = UUID().uuidString
+-        windows[ticket] = Window(directory: directory, container: container, title: title, bundle: bundle, validate: validate)
++        windows[ticket] = Window(directory: directory, container: container, title: title, bundle: bundle,
++                                 openURL: openURL, validate: validate)
+         return ticket
+     }
+ 
+@@ -84,6 +98,10 @@ final class LCManagerNativeWindow: NSObject {
+                 } else if pid > 0, window.validate(), let info = LCAppInfo(bundlePath: window.bundle.path) {
+                     info.lastLaunched = Date()
+                     info.save()
++                    if let openURL = window.openURL {
++                        window.openURL = nil
++                        window.controller?.openURLScheme(openURL)
++                    }
+                 }
+             }
+         }, onExit: {
+@@ -91,8 +109,10 @@ final class LCManagerNativeWindow: NSObject {
+                 status("The guest app has terminated.")
+             }
+         })
++        let openURL = window.openURL
++        window.openURL = nil
+         guard let controller = AppSceneViewController(bundleId: window.directory, dataUUID: window.container,
+-                                                      delegate: coordinator, nativeWindow: true) else {
++                                                      delegate: coordinator, nativeWindow: true, launchURL: openURL) else {
+             windows.removeValue(forKey: ticket)
+             return nil
+         }
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift b/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
+index 50b1e18..48b484c 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
+@@ -588,14 +588,18 @@ class AppInfoProvider {
+     }
+     
+     // Find and bring corresponding multitask view to front
+-    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
++    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil, launchURL: String? = nil) -> Bool {
+         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+             return false
+         }
+ 
+         for window in windowScene.windows {
+             if let targetView = findMultitaskView(in: window, withUUID: uuid) {
+-                passURLSchemeToView(targetView)
++                if let launchURL, let decorated = targetView._viewDelegate() as? DecoratedAppSceneViewController {
++                    decorated.appSceneVC.openURLScheme(launchURL)
++                } else {
++                    passURLSchemeToView(targetView)
++                }
+                 animateViewAppearance(targetView, from: center, in: window)
+                 return true
+             }
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.h b/LiveContainerSwiftUI/Utilities/LCUtils.h
+index f698d8f..cba21e1 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.h
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.h
+@@ -39,10 +39,11 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
+     NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:)) API_AVAILABLE(ios(16.0));
+ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
+                              dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            launchURL:(NSString * _Nullable)launchURL
+                             onRestart:(void (^)(void))onRestart
+                     completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler
+-    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:onRestart:completion:))
+-    NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:onRestart:)) API_AVAILABLE(ios(16.0));
++    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:launchURL:onRestart:completion:))
++    NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:launchURL:onRestart:)) API_AVAILABLE(ios(16.0));
+ 
+ 
+ + (NSProgress *)signAppBundleWithZSign:(NSURL *)path completionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index f177677..9d30164 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -94,11 +94,12 @@ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSStrin
+                              dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
+                     completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
+     [self launchVirtualMultitaskGuestApp:displayName bundleId:bundleId dataUUID:dataUUID appInfo:appInfo
+-                               onRestart:nil completionHandler:completionHandler];
++                              launchURL:nil onRestart:nil completionHandler:completionHandler];
+ }
+ 
+ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
+                              dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            launchURL:(NSString *)launchURL
+                             onRestart:(void (^)(void))onRestart
+                     completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
+     UIViewController *rootVC = nil;
+@@ -116,7 +117,7 @@ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSStrin
+         return;
+     }
+     DecoratedAppSceneViewController *launcher = [[DecoratedAppSceneViewController alloc]
+-        initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:appInfo];
++        initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC appInfo:appInfo launchURL:launchURL];
+     launcher.pidAvailableHandler = completionHandler;
+     launcher.automaticRelaunchHandler = onRestart;
+     launcher.view.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin |
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+index ea0fd74..a93881a 100644
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -308,8 +308,21 @@ void handleLiveContainerLaunch(NSString* bundleName, NSString* containerFolderNa
+             if([runningLC hasSuffix:@"liveprocess"]) {
+                 runningLC = runningLC.stringByDeletingPathExtension;
+             }
+-            NSString* urlStr = [NSString stringWithFormat:@"%@://livecontainer-launch?bundle-name=%@&container-folder-name=%@", runningLC, bundleName, containerFolderName];
+-            [UIApplication.sharedApplication openURL:[NSURL URLWithString:urlStr] options:@{} completionHandler:nil];
++            NSURLComponents *route = [[NSURLComponents alloc] init];
++            route.scheme = runningLC;
++            route.host = @"livecontainer-launch";
++            NSMutableArray<NSURLQueryItem *> *items = [@[
++                [NSURLQueryItem queryItemWithName:@"bundle-name" value:bundleName],
++                [NSURLQueryItem queryItemWithName:@"container-folder-name" value:containerFolderName]
++            ] mutableCopy];
++            for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
++                if ([item.name isEqual:@"open-url"]) {
++                    [items addObject:item];
++                    break;
++                }
++            }
++            route.queryItems = items;
++            if (route.URL) [UIApplication.sharedApplication openURL:route.URL options:@{} completionHandler:nil];
+             return;
+         }
+         

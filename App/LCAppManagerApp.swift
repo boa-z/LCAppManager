@@ -10,6 +10,7 @@ struct LCAppManagerApp: App {
     @State private var isDemo: Bool
     @State private var tab = Tab.apps
     @State private var sourceInstallURL: URL?
+    @State private var redirectedURL: URL?
     @State private var hostPreferences: [String: Bool]?
     @State private var artworkRevision = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -46,7 +47,7 @@ struct LCAppManagerApp: App {
             .tabItem { Label("Sources", systemImage: "books.vertical") }
             .tag(Tab.sources)
 
-            AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL,
+            AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL, redirectedURL: $redirectedURL,
                      strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue], isSelected: tab == .apps) {
                 isDemo.toggle()
             }
@@ -73,6 +74,11 @@ struct LCAppManagerApp: App {
             .tag(Tab.settings)
         }
         .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences, artworkRevision: artworkRevision))
+        .onOpenURL { url in
+            guard !isDemo else { return }
+            redirectedURL = url
+            tab = .apps
+        }
         .task { reloadHostPreferences() }
         .onChange(of: scenePhase) { phase in
             if phase == .active {

@@ -28,7 +28,7 @@ struct MultitaskSettingsView: View {
                         .accessibilityIdentifier("host-multitask-mode")
                     }
                     toggle(.autoLaunch, title: "Auto Launch in Multitask Mode")
-                    if !supportsNativeWindows || settings.mode != .nativeWindow {
+                    if settings.mode != .nativeWindow {
                         toggle(.maximized, title: "Launch Multitask Maximized")
                         if settings[.maximized] == true {
                             toggle(.oneAppOnStage, title: "Only One App on Stage")
@@ -39,6 +39,7 @@ struct MultitaskSettingsView: View {
                             toggle(.restartTerminatedApp, title: "Restart app automatically after termination")
                         }
                         toggle(.bottomWindowBar, title: "Bottom Window Bar")
+                        toggle(.redirectURLToHost, title: "Redirect URL Schemes to Host LiveContainer")
                     }
                 }
                 if let width = settings.dockWidth {
