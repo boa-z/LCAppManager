@@ -13,7 +13,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         if FileManager.default.fileExists(atPath: record.path) { try FileManager.default.removeItem(at: record) }
         app.launch()
 
-        let card = app.staticTexts["app-Private-Launch & Read.app"].firstMatch
+        let card = app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         card.press(forDuration: 1)
         app.buttons["Lock App"].firstMatch.tap()
@@ -45,7 +45,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
         app.launch()
 
-        let card = app.staticTexts["app-Private-Launch & Read.app"].firstMatch
+        let card = app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         card.press(forDuration: 1)
         app.buttons["Hide App"].firstMatch.tap()
@@ -227,9 +227,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
         app.launch()
 
-        let target = app.staticTexts["Container Test"]
+        let target = app.descendants(matching: .any)["Container Test"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
-        target.tap()
+        target.doubleTap()
         app.buttons["Create Data Container"].tap()
         let name = app.textFields["container-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -295,17 +295,22 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
         app.launch()
 
-        let target = app.staticTexts["Launch & Read"]
+        let target = app.descendants(matching: .any)["Launch & Read"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.tap()
         let remark = app.textFields["app-remark"]
+        XCTAssertFalse(remark.exists)
+        target.doubleTap()
         XCTAssertTrue(remark.waitForExistence(timeout: 5))
         remark.tap()
         remark.typeText("Fixture remark")
         app.buttons["Save Remark"].tap()
         XCTAssertTrue(app.navigationBars.buttons["My Apps"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["My Apps"].tap()
-        XCTAssertTrue(app.staticTexts["Fixture remark"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["Fixture remark"].firstMatch.waitForExistence(timeout: 5))
+        target.press(forDuration: 1)
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(remark.waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -321,10 +326,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_EXPECT_CONTAINER"] = "sandbox"
         app.launch()
         XCTAssertTrue(app.staticTexts["Connected to LiveContainer"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Private · 2"].exists)
-        XCTAssertTrue(app.staticTexts["Shared · 2"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["app-Shared-Reader.app"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Hidden"].exists)
-        XCTAssertTrue(app.buttons["run-locked-Shared-Locked.app"].exists)
         app.buttons["host-diagnostics"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Read only"))
             .firstMatch.waitForExistence(timeout: 5))
@@ -332,8 +336,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.buttons["run-Shared-Reader.app"].tap()
         XCTAssertTrue(app.alerts["Couldn’t Open App"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
-        app.staticTexts["Launch & Read"].press(forDuration: 1)
-        app.buttons["Containers"].tap()
+        app.descendants(matching: .any)["Launch & Read"].firstMatch.press(forDuration: 1)
         app.buttons["Sandbox"].tap()
         XCTAssertTrue(app.staticTexts["Sandbox"].exists)
         let run = app.buttons["run-Private-Launch & Read.app"]
@@ -341,6 +344,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         run.tap()
         XCTAssertTrue(app.navigationBars["My Apps"].exists)
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        let lockedRun = app.buttons["run-locked-Shared-Locked.app"]
+        if !lockedRun.exists { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(lockedRun.waitForExistence(timeout: 5), app.debugDescription)
     }
 
     @MainActor

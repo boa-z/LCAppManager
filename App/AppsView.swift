@@ -33,7 +33,10 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var launchInProgress = false
+    @State private var launchingAppID: LCAppID?
     @State private var launchError: String?
+    @State private var appDetailsPath: [LCManagedApp] = []
+    @State private var legacyAppDetails: LCManagedApp?
     @State private var protectedApps: [LCManagedApp]?
     @State private var lockedPreviews: [LCManagedApp]?
     @State private var protectionSessionID: UUID?
@@ -85,13 +88,27 @@ struct AppsView: View {
     var body: some View {
         Group {
             if #available(iOS 16, *) {
-                NavigationStack {
+                NavigationStack(path: $appDetailsPath) {
                     screen.navigationDestination(for: LCManagedApp.self) { app in
                         details(for: app, isDemo: snapshot?.host.connection == .demo)
                     }
                 }
             } else {
-                NavigationView { screen }
+                NavigationView {
+                    screen.background {
+                        NavigationLink(isActive: Binding(
+                            get: { legacyAppDetails != nil },
+                            set: { if !$0 { legacyAppDetails = nil } }
+                        )) {
+                            if let app = legacyAppDetails {
+                                details(for: app, isDemo: false)
+                            }
+                        } label: {
+                            EmptyView()
+                        }
+                        .hidden()
+                    }
+                }
                     .navigationViewStyle(.stack)
             }
         }
@@ -472,18 +489,23 @@ struct AppsView: View {
     private func visibleAppCard(_ app: LCManagedApp, connection: HostInfo.Connection, supportsProtection: Bool) -> some View {
             AppArtworkLoader(app: app) { image, tint in
                 HStack(spacing: 12) {
-                    detailsLink(app, image: image, isDemo: connection == .demo)
+                    if connection == .connected {
+                        appLabel(app, image: image)
+                            .onTapGesture(count: 2) { openAppDetails(app) }
+                            .accessibilityRemoveTraits(.isButton)
+                            .accessibilityAction(named: Text("Settings")) { openAppDetails(app) }
+                    } else {
+                        detailsLink(app, image: image, isDemo: connection == .demo)
+                    }
                     if connection == .connected,
                        app.bundleIdentifier != Bundle.main.bundleIdentifier,
                        HostActionClient().canSwitchGuest {
                         Button {
                             run(app)
                         } label: {
-                            Image(systemName: "play.fill")
-                                .frame(width: 28, height: 28)
+                            runLabel(tint: tint, busy: launchingAppID == app.id)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .clipShape(Circle())
+                        .buttonStyle(.plain)
                         .disabled(installFraction != nil || launchInProgress)
                         .accessibilityLabel("Run \(app.name)")
                         .accessibilityIdentifier("run-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
@@ -503,7 +525,7 @@ struct AppsView: View {
                     }
                 }
                 if app.containers.count > 1 {
-                    Menu("Containers") {
+                    Section("Containers") {
                         ForEach(app.containers) { container in
                             Button {
                                 chosenContainers[app.id] = container.id
@@ -517,11 +539,30 @@ struct AppsView: View {
                         }
                     }
                 }
-                if connection == .connected, let container = selectedContainer(for: app) {
+                if connection == .connected, app.id.scope == .private, let container = selectedContainer(for: app) {
                     OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
                 }
                 if connection == .connected {
+                    if app.bundleIdentifier != Bundle.main.bundleIdentifier,
+                       HostActionClient().canSwitchGuest,
+                       let alternate = HostActionClient().alternateLaunchUsesMultitask(for: app) {
+                        Button {
+                            run(app, multitaskOverride: alternate)
+                        } label: {
+                            if alternate {
+                                Label("Multitask", systemImage: "macwindow.badge.plus")
+                            } else {
+                                Label("Run", systemImage: "play.fill")
+                            }
+                        }
+                        .disabled(installFraction != nil || launchInProgress)
+                    }
                     homeScreenMenu(for: app)
+                    Button {
+                        openAppDetails(app)
+                    } label: {
+                        Label("Settings", systemImage: "gear")
+                    }
                 }
                 if connection == .connected, app.id.scope == .private,
                    app.bundleIdentifier != Bundle.main.bundleIdentifier, HostActionClient().canUninstallApps {
@@ -538,16 +579,17 @@ struct AppsView: View {
     private func lockedPreviewCard(_ app: LCManagedApp) -> some View {
         AppArtworkLoader(app: app) { image, tint in
             HStack(spacing: 12) {
-                Button(action: showProtectedApps) { appLabel(app, image: image) }
-                    .buttonStyle(.plain)
+                appLabel(app, image: image)
+                    .onTapGesture(count: 2) { openProtection(for: app) }
+                    .accessibilityRemoveTraits(.isButton)
+                    .accessibilityAction(named: Text("Settings")) { openProtection(for: app) }
                 if HostActionClient().canLaunchProtectedApps {
                     Button {
-                        openProtection(launching: app)
+                        openProtection(for: app, launch: true)
                     } label: {
-                        Image(systemName: "play.fill").frame(width: 28, height: 28)
+                        runLabel(tint: tint, busy: launchingAppID == app.id)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .clipShape(Circle())
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Run \(app.name)")
                     .accessibilityIdentifier("run-locked-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
@@ -556,6 +598,13 @@ struct AppsView: View {
             .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
             .disabled(updatingProtection || launchInProgress || closingProtection)
+        }
+        .contextMenu {
+            Button {
+                openProtection(for: app)
+            } label: {
+                Label("Settings", systemImage: "gear")
+            }
         }
     }
 
@@ -615,7 +664,12 @@ struct AppsView: View {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     if actions.canLaunchProtectedApps {
-                        Button("Run") { run(app) }
+                        Button {
+                            run(app)
+                        } label: {
+                            runLabel(tint: tint, busy: launchingAppID == app.id)
+                        }
+                        .buttonStyle(.plain)
                         if app.containers.count > 1 {
                             Menu("Run in Data Container") {
                                 ForEach(app.containers) { container in
@@ -684,14 +738,14 @@ struct AppsView: View {
         openProtection()
     }
 
-    private func openProtection(launching app: LCManagedApp? = nil) {
+    private func openProtection(for app: LCManagedApp? = nil, launch: Bool = false) {
         guard !updatingProtection, !closingProtection, isSelected else { return }
         if let session = protectionSessionID {
             guard protectedApps != nil, app != nil || protectionTarget != nil else { return }
             Task {
                 let apps = await HostActionClient().protectedApps(authenticate: false)
                 guard protectionSessionID == session else { return }
-                await acceptProtection(apps, launching: app)
+                await acceptProtection(apps, target: app, launch: launch)
             }
             return
         }
@@ -701,11 +755,11 @@ struct AppsView: View {
         Task {
             let apps = await HostActionClient().protectedApps()
             guard protectionSessionID == session else { return }
-            await acceptProtection(apps, launching: app)
+            await acceptProtection(apps, target: app, launch: launch)
         }
     }
 
-    private func acceptProtection(_ apps: [LCManagedApp]?, launching app: LCManagedApp?) async {
+    private func acceptProtection(_ apps: [LCManagedApp]?, target app: LCManagedApp?, launch: Bool) async {
         guard let apps else {
             closeProtection()
             return
@@ -720,7 +774,11 @@ struct AppsView: View {
                 return
             }
             protectedApps = [authorized]
-            run(authorized)
+            if launch {
+                run(authorized)
+            } else if HostActionClient().canEditProtectedLaunchPreferences {
+                protectedSettingsApp = authorized
+            }
         } else {
             protectedApps = apps
         }
@@ -866,22 +924,39 @@ struct AppsView: View {
         return AppDetailView(app: current ?? app, isDemo: isDemo, reload: refresh)
     }
 
+    private func openAppDetails(_ app: LCManagedApp) {
+        if #available(iOS 16, *) {
+            appDetailsPath.append(app)
+        } else {
+            legacyAppDetails = app
+        }
+    }
+
     private func appLabel(_ app: LCManagedApp, image: UIImage?) -> some View {
         HStack(spacing: 12) {
             AppArtworkView(image: image)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(app.name).font(.headline)
-                    if app.isLocked && !app.isHidden {
-                        Image(systemName: "lock.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("Locked")
+                        .lineLimit(1)
+                    if app.id.scope == .shared {
+                        badge("Shared App", color: Color(red: 242.0 / 255, green: 153.0 / 255, blue: 16.0 / 255)) {
+                            Image(systemName: "arrowshape.turn.up.left.fill")
+                        }
                     }
                     if app.is32Bit {
-                        badge("32-bit", color: .blue)
+                        badge("32-bit", color: Color(red: 0.4, green: 0.8, blue: 1)) {
+                            Text("32")
+                        }
                     } else if app.needsJIT {
-                        badge("JIT", color: .purple)
+                        badge("Requires JIT", color: Color(red: 130.0 / 255, green: 82.0 / 255, blue: 190.0 / 255)) {
+                            Image(systemName: "bolt.fill")
+                        }
+                    }
+                    if app.isLocked && !app.isHidden {
+                        badge("Locked", color: Color(red: 242.0 / 255, green: 153.0 / 255, blue: 16.0 / 255)) {
+                            Image(systemName: "lock.fill")
+                        }
                     }
                 }
                 if let remark = app.remark {
@@ -889,9 +964,10 @@ struct AppsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Text("\(app.id.scope.rawValue) · \(app.version)")
-                    .font(.subheadline)
+                Text("\(app.version) - \(app.bundleIdentifier)")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 if let container = selectedContainer(for: app) {
                     Text(container.name)
                         .font(.footnote)
@@ -904,24 +980,47 @@ struct AppsView: View {
         .accessibilityIdentifier("\(app.isHidden || app.isLocked ? "protected-app" : "app")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
     }
 
-    private func badge(_ title: LocalizedStringKey, color: Color) -> some View {
-        Text(title)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+    private func runLabel(tint: Color?, busy: Bool) -> some View {
+        Group {
+            if busy {
+                ProgressView().tint(.white)
+            } else {
+                Text("Run")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 8)
+            }
+        }
+        .frame(width: 70, height: 32)
+        .background(tint ?? Color(red: 0.4, green: 177.0 / 255, blue: 1), in: Capsule())
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+
+    private func badge<Content: View>(_ label: LocalizedStringKey, color: Color,
+                                      @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 8))
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .background(color, in: Circle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(label))
     }
 
     @MainActor
-    private func run(_ app: LCManagedApp) {
+    private func run(_ app: LCManagedApp, multitaskOverride: Bool? = nil) {
         guard !launchInProgress else { return }
         launchInProgress = true
+        launchingAppID = app.id
         let container = selectedContainer(for: app)
         Task {
-            defer { launchInProgress = false }
             acceptLaunch(await HostActionClient().launchGuest(app, container: container,
-                                                              supportsNativeWindows: openNativeGuestWindow != nil))
+                                                              supportsNativeWindows: openNativeGuestWindow != nil,
+                                                              multitaskOverride: multitaskOverride))
+            launchingAppID = nil
             openRedirectedURLAfterLaunch()
         }
     }

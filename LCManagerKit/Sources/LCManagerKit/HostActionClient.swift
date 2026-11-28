@@ -416,10 +416,10 @@ public struct HostActionClient: Sendable {
         #endif
     }
 
-    public func launchPreferences(for app: LCManagedApp) -> HostLaunchPreferences? {
+    public func launchPreferences(for app: LCManagedApp, includeLanguages: Bool = true) -> HostLaunchPreferences? {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"
-        fields["includeLanguages"] = true
+        fields["includeLanguages"] = includeLanguages
         return readLaunchPreferences(fields)
     }
 
@@ -760,8 +760,26 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
+    public func alternateLaunchUsesMultitask(for app: LCManagedApp) -> Bool? {
+        #if os(iOS)
+        guard #available(iOS 16, *),
+              bridgeMethod(named: "lcManagerLaunchInModeV1:completion:", resultType: "v",
+                           argumentTypes: ["@", "@?"]) != nil,
+              let preferences = launchPreferences(for: app, includeLanguages: false) else { return nil }
+        switch preferences.multitask {
+        case .enabled: return false
+        case .disabled: return true
+        case .automatic: return multitaskSettings()?[.autoLaunch].map { !$0 }
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    @MainActor
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
-                            supportsNativeWindows: Bool = false, openURL: URL? = nil) async -> GuestLaunchResult {
+                            supportsNativeWindows: Bool = false, openURL: URL? = nil,
+                            multitaskOverride: Bool? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
         fields["openURL"] = openURL?.absoluteString
@@ -772,8 +790,11 @@ public struct HostActionClient: Sendable {
         }
         #if os(iOS)
         fields["nativeWindow"] = supportsNativeWindows
-        if let (method, selector) = bridgeMethod(named: "lcManagerLaunchMultitaskV1:completion:",
-                                                 resultType: "v", argumentTypes: ["@", "@?"]),
+        fields["multitaskOverride"] = multitaskOverride
+        let methodName = multitaskOverride == nil ? "lcManagerLaunchMultitaskV1:completion:" : "lcManagerLaunchInModeV1:completion:"
+        let launchMethod = bridgeMethod(named: methodName, resultType: "v", argumentTypes: ["@", "@?"])
+        if multitaskOverride != nil && launchMethod == nil { return .refused(nil) }
+        if let (method, selector) = launchMethod,
            let data = try? JSONSerialization.data(withJSONObject: fields) {
             typealias Completion = @convention(block) (NSDictionary) -> Void
             typealias Launch = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void

@@ -112,6 +112,10 @@ The Host writes a pending marker before starting the Manager. The Manager clears
 
 **Settings → Default 32-bit emulator** and the **32-bit emulator** picker in a 32-bit app’s launch settings write LiveContainer’s existing `LCSelected32BitEmulator` and `selected32BitEmulator` keys. Resetting the per-app override removes the key so bootstrap inherits the Host default. The bridge offers installed, visible translation layers with the native manifest marker and a regular executable. Private paths take precedence over shared copies. The bootstrap can look up a shared translation layer for a private Guest using the Host’s App Group path. Execution still depends on LiveContainer’s native 32-bit and JIT support.
 
+## App card actions
+
+In Host mode, tap **Run** to use the app's configured launch behavior. The Host can foreground an existing window for the selected container. Double-tap a visible app card or choose **Settings** from its context menu to open the app's settings. The context menu also selects a container and offers a one-time alternate **Run** or **Multitask** action on Hosts that expose `lcManagerLaunchInModeV1:completion:`. The override applies to that request. The Host still enforces Classic Mode, protection, and runtime requirements.
+
 ## Signing diagnostics and notifications
 
 The **JITLess** section imports a user-selected PKCS#12 file using LiveContainer’s native ZSign certificate parser. The primary Host stores the imported data, password and update date in its existing signing preferences. **Remove Certificate** clears those preferences after confirmation. The status response contains presence flags, identifiers and dates. Certificate and password values stay with the Host after import.

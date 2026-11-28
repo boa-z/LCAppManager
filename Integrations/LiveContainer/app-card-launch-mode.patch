@@ -1,0 +1,94 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index e3018d4..a99c254 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -66,6 +66,7 @@ + (BOOL)discardReview;
+ @protocol LCMMultitaskLaunch
+ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory container:(NSString *)container
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
++           multitaskOverride:(NSNumber *)multitaskOverride
+               nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
+                  openURL:(NSString *)openURL
+                 validate:(BOOL (^)(NSString *))validate completion:(void (^)(NSDictionary *))completion;
+@@ -623,6 +624,10 @@ +(NSNumber *)lcManagerSwitchProtectedGuestV1:(NSData *)request {
+ }
+ 
+ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
++    [self lcManagerLaunchInModeV1:data completion:completion];
++}
++
+++(void)lcManagerLaunchInModeV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
+     if (!completion) return;
+     if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
+         ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+@@ -637,6 +642,11 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+                 completion(@{@"state": @"failed"});
+                 return;
+             }
++            NSNumber *mode = request[@"multitaskOverride"];
++            if (mode && CFGetTypeID((__bridge CFTypeRef)mode) != CFBooleanGetTypeID()) {
++                completion(@{@"state": @"failed"});
++                return;
++            }
+             BOOL protectedLaunch = request[@"expectedHidden"] || request[@"expectedLocked"];
+             NSUInteger protectionGeneration = lcmProtectionGeneration;
+             if ((request[@"openURL"] && ![lcSharedDefaults boolForKey:@"LCRedirectURLToHost"]) ||
+@@ -663,6 +673,7 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+             if (bundle && launcher) {
+                 [launcher launchWithBundle:bundle directory:directory container:request[@"container"] shared:shared
+                     hostDocuments:documents defaultMultitask:[lcUserDefaults boolForKey:@"LCLaunchInMultitaskMode"]
++                    multitaskOverride:mode
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+                     authorizedProtection:protectedLaunch openURL:LCMRedirectedURL(request[@"openURL"]).absoluteString
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index f94e022..eeb8abe 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -6,21 +6,22 @@ import UIKit
+ final class LCManagerMultitask: NSObject {
+     private static var launchInProgress = false
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:nativeMode:canOpenNative:authorizedProtection:openURL:validate:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+-                       hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
++                       hostDocuments: URL, defaultMultitask: Bool, multitaskOverride: NSNumber?,
++                       nativeMode: Bool, canOpenNative: Bool,
+                        authorizedProtection: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
+                        completion: @escaping (NSDictionary) -> Void) {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+                canOpenNative: canOpenNative, authorizedProtection: authorizedProtection,
+-               forceMultitask: false, openURL: openURL, validate: validate, completion: completion)
++               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate, completion: completion)
+     }
+ 
+     private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                                hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+-                               authorizedProtection: Bool, forceMultitask: Bool, openURL: String?,
++                               authorizedProtection: Bool, multitaskOverride: Bool?, openURL: String?,
+                                validate: @escaping (String) -> Bool,
+                                completion: @escaping (NSDictionary) -> Void) {
+         guard !launchInProgress else {
+@@ -47,8 +48,8 @@ final class LCManagerMultitask: NSObject {
+                 return
+             }
+         }
+-        let prefersMultitask = forceMultitask || app.multitaskSpecified == .yes ||
+-            (app.multitaskSpecified == .default && defaultMultitask)
++        let prefersMultitask = multitaskOverride ?? (app.multitaskSpecified == .yes ||
++            (app.multitaskSpecified == .default && defaultMultitask))
+         guard prefersMultitask, app.defaultClassicMode == 0 else {
+             completion(["state": "classic"])
+             return
+@@ -102,7 +103,7 @@ final class LCManagerMultitask: NSObject {
+                         launch(bundle: bundle, directory: directory, container: container, shared: shared,
+                                hostDocuments: hostDocuments, defaultMultitask: false,
+                                nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
+-                               forceMultitask: true, openURL: nil, validate: validate) { result in
++                               multitaskOverride: true, openURL: nil, validate: validate) { result in
+                             if let message = result["message"] as? String {
+                                 print("Failed to restart \(directory): \(message)")
+                             }
