@@ -1411,9 +1411,66 @@ static NSDictionary *LCMRedirectedApp(id value, NSString *hostHome, NSString *ho
     return LCMAppForLink(value, hostHome, hostGroup, shared, authorized, NO);
 }
 
+static NSArray<NSString *> *LCMWebsiteBundleIDs(id value) {
+    if (![value isKindOfClass:NSArray.class] || [value count] == 0 || [value count] > 12) return nil;
+    for (id item in value) {
+        if (!LCMString(item) || [item lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 255) return nil;
+    }
+    return value;
+}
+
+static NSURL *LCMWebsiteURL(id value) {
+    if (![value isKindOfClass:NSString.class] || [value length] > 4096) return nil;
+    NSURL *url = [NSURL URLWithString:value];
+    return [url.scheme.lowercaseString isEqual:@"https"] && url.host.length && !url.user && !url.password &&
+        (!url.port || [url.port isEqual:@443]) ? url : nil;
+}
+
+static NSURL *LCMLaunchRequestLink(NSDictionary *request) {
+    if (request[@"associatedBundleIDs"]) {
+        if (!LCMIsBoolean(request[@"manualLink"]) || ![request[@"manualLink"] boolValue] ||
+            !LCMWebsiteBundleIDs(request[@"associatedBundleIDs"])) return nil;
+        return LCMWebsiteURL(request[@"openURL"]);
+    }
+    return LCMRedirectedURL(request[@"openURL"]);
+}
+
+static NSDictionary *LCMAppForWebsite(id value, id bundleIDs, NSString *hostHome, NSString *hostGroup,
+                                      NSUserDefaults *shared, BOOL authorized) {
+    NSArray<NSString *> *identifiers = LCMWebsiteBundleIDs(bundleIDs);
+    if (!identifiers || !LCMWebsiteURL(value)) return nil;
+    NSURL *privateRoot = LCMApplicationsRoot(hostHome, @"Documents");
+    NSURL *sharedRoot = LCMApplicationsRoot(hostGroup, @"LiveContainer");
+    if (!privateRoot) return nil;
+    if ([privateRoot.path isEqualToString:sharedRoot.path]) sharedRoot = nil;
+    NSMutableArray *apps = [NSMutableArray array];
+    if (!LCMAppendApps(privateRoot, @"private", apps, LCMCatalogVisible, nil) ||
+        !LCMAppendApps(sharedRoot, @"shared", apps, LCMCatalogVisible, nil)) return nil;
+    NSMutableArray *protected = [NSMutableArray array];
+    if (!LCMAppendApps(privateRoot, @"private", protected, LCMCatalogProtected, nil) ||
+        !LCMAppendApps(sharedRoot, @"shared", protected, LCMCatalogProtected, nil)) return nil;
+    BOOL strict = [shared boolForKey:@"LCStrictHiding"];
+    for (NSString *identifier in identifiers) {
+        if ([identifier isEqual:@"com.boa-z.LCAppManager"]) continue;
+        for (NSDictionary *app in apps) {
+            if ([app[@"bundleIdentifier"] isEqual:identifier]) {
+                return @{@"state": @"ready", @"catalog": @{@"version": @1, @"apps": @[app]}};
+            }
+        }
+        for (NSDictionary *app in protected) {
+            if (![app[@"bundleIdentifier"] isEqual:identifier] ||
+                (strict && !authorized && [app[@"isHidden"] boolValue])) continue;
+            if (!authorized) return @{@"state": @"authenticate"};
+            return @{@"state": @"ready", @"catalog": @{@"version": @1, @"apps": @[app]}};
+        }
+    }
+    return @{@"state": @"notFound"};
+}
+
 static BOOL LCMCanLaunchWithLink(NSDictionary *request, NSUserDefaults *shared) {
     id manual = request[@"manualLink"];
     if (manual && (!LCMIsBoolean(manual) || !request[@"openURL"])) return NO;
+    if (request[@"associatedBundleIDs"] && !LCMLaunchRequestLink(request)) return NO;
     return !request[@"openURL"] || [manual isEqual:@YES] || [shared boolForKey:@"LCRedirectURLToHost"];
 }
 
@@ -1426,7 +1483,7 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
     if (![request isKindOfClass:NSDictionary.class]) {
         return nil;
     }
-    NSURL *openURL = LCMRedirectedURL(request[@"openURL"]);
+    NSURL *openURL = LCMLaunchRequestLink(request);
     if (request[@"openURL"] && !openURL) return nil;
     NSData *catalog = LCMAppCatalog(hostHome, hostGroup, protectedLaunch ? LCMCatalogProtected : LCMCatalogVisible);
     NSDictionary *response = catalog ? [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL] : nil;
@@ -1457,9 +1514,12 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
             NSDictionary *manifest = nil;
             NSDictionary *current = LCMAppEntryWithProtection(descriptor, directory, scope, &manifest, protectedLaunch);
             close(descriptor);
+            NSArray *websiteBundleIDs = request[@"associatedBundleIDs"];
             if (![current[@"bundleIdentifier"] isEqual:app[@"bundleIdentifier"]] ||
                 (protectedLaunch && !LCMMatchesProtectedLaunch(current, request)) ||
-                !LCMManifestHandlesScheme(manifest, openURL.scheme)) return nil;
+                (websiteBundleIDs
+                    ? ![websiteBundleIDs containsObject:current[@"bundleIdentifier"]]
+                    : !LCMManifestHandlesScheme(manifest, openURL.scheme))) return nil;
         }
         NSURLComponents *route = [[NSURLComponents alloc] init];
         route.scheme = scheme;

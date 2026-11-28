@@ -1199,6 +1199,24 @@ static void TestRedirectedURL(NSURL *home, NSURL *group) {
           @"Native route lost or changed the forwarded URL");
     fields[@"openURL"] = @"fixture-locked://open";
     Check(!route(), @"Native route accepted a URL for a different app");
+    NSString *website = @"https://example.com/videos?id=a%2Bb";
+    NSDictionary *associated = LCMAppForWebsite(website, @[@"test.reader"], home.path, group.path, shared, NO);
+    Check([associated[@"state"] isEqual:@"ready"] &&
+          [LCMAppForWebsite(website, @[@"test.absent"], home.path, group.path, shared, NO)[@"state"] isEqual:@"notFound"] &&
+          !LCMAppForWebsite(@"http://example.com/videos", @[@"test.reader"], home.path, group.path, shared, NO),
+          @"Website association resolved an invalid URL or an unrelated bundle identifier");
+    fields[@"openURL"] = website;
+    fields[@"manualLink"] = @YES;
+    fields[@"associatedBundleIDs"] = @[@"test.reader"];
+    item = [NSURLComponents componentsWithURL:route() resolvingAgainstBaseURL:NO].queryItems.lastObject;
+    payload = [[NSData alloc] initWithBase64EncodedString:item.value ?: @"" options:0];
+    Check([item.name isEqual:@"open-url"] && [payload isEqual:[website dataUsingEncoding:NSUTF8StringEncoding]],
+          @"HTTPS association lost query encoding");
+    fields[@"associatedBundleIDs"] = @[@"test.absent"];
+    Check(!route(), @"HTTPS association opened a different app");
+    fields[@"associatedBundleIDs"] = @[@"test.reader"];
+    [fields removeObjectForKey:@"manualLink"];
+    Check(!route(), @"HTTPS association accepted an automatic launch request");
     [shared removePersistentDomainForName:suite];
 }
 

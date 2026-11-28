@@ -1,3 +1,4 @@
+import LCManagerKit
 import SwiftUI
 @preconcurrency import WebKit
 
@@ -7,10 +8,20 @@ struct GuestLinkBrowser: View {
         var id: URL { url }
     }
 
+    struct Link {
+        let url: URL
+        var bundleIdentifiers: [String]? = nil
+        var appName: String? = nil
+
+        var isInstallation: Bool { url.scheme?.lowercased() == "itms-services" }
+    }
+
     let address: Address
-    let followLink: (URL) -> Void
+    let followLink: (Link) -> Void
     @StateObject private var page = Page()
-    @State private var pendingLink: URL?
+    @State private var associationClient = WebsiteAssociationClient()
+    @State private var offeredWebsite: URL?
+    @State private var pendingLink: Link?
     @State private var confirmsLink = false
     @State private var sharesPage = false
     @Environment(\.dismiss) private var dismiss
@@ -71,23 +82,44 @@ struct GuestLinkBrowser: View {
         .accessibilityIdentifier("guest-link-browser")
         .task(id: address.id) {
             page.onLink = { url in
-                pendingLink = url
+                pendingLink = Link(url: url)
                 confirmsLink = true
             }
             page.webView.load(URLRequest(url: address.url))
         }
-        .alert(pendingLink?.scheme?.lowercased() == "itms-services" ? Text("Install App") : Text("Run App"),
+        .task(id: page.loadedURL) { await offerAssociatedGuest(page.loadedURL) }
+        .alert(pendingLink?.isInstallation == true ? Text("Install App") : Text("Run App"),
                isPresented: $confirmsLink, presenting: pendingLink) { link in
-            Button(link.scheme?.lowercased() == "itms-services" ? LocalizedStringKey("Install") : "Run") {
+            Button(link.isInstallation ? LocalizedStringKey("Install") : "Run") {
                 followLink(link)
             }
             Button("Cancel", role: .cancel) { pendingLink = nil }
         } message: { link in
-            Text(verbatim: link.absoluteString)
+            if let name = link.appName {
+                Text("This web page can be opened in \"\(name)\",  continue?")
+            } else {
+                Text(verbatim: link.url.absoluteString)
+            }
         }
         .sheet(isPresented: $sharesPage) {
             SharePage(url: currentURL)
         }
+    }
+
+    @MainActor
+    private func offerAssociatedGuest(_ url: URL?) async {
+        guard let url, url != offeredWebsite, url.scheme?.lowercased() == "https" else { return }
+        let identifiers = await associationClient.bundleIdentifiers(for: url)
+        guard !Task.isCancelled, page.loadedURL == url, !confirmsLink, !identifiers.isEmpty,
+              let match = HostActionClient().associatedGuestLink(url, bundleIdentifiers: identifiers) else { return }
+        offeredWebsite = url
+        switch match {
+        case .ready(let name, let identifier):
+            pendingLink = Link(url: url, bundleIdentifiers: [identifier], appName: name)
+        case .authenticationRequired:
+            pendingLink = Link(url: url, bundleIdentifiers: identifiers)
+        }
+        confirmsLink = true
     }
 
     private func control(_ title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
@@ -123,6 +155,7 @@ struct GuestLinkBrowser: View {
         let webView = WKWebView()
         var onLink: ((URL) -> Void)?
         @Published private(set) var url: URL?
+        @Published private(set) var loadedURL: URL?
         @Published private(set) var title: String?
         @Published private(set) var loading = false
         @Published private(set) var progress = 0.0
@@ -151,6 +184,14 @@ struct GuestLinkBrowser: View {
             progress = webView.estimatedProgress
             canGoBack = webView.canGoBack
             canGoForward = webView.canGoForward
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            loadedURL = nil
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loadedURL = webView.url
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async

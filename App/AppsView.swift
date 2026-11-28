@@ -34,7 +34,7 @@ struct AppsView: View {
     @State private var showsOpenLink = false
     @State private var invalidOpenLink = false
     @State private var browserAddress: GuestLinkBrowser.Address?
-    @State private var pendingBrowserLink: URL?
+    @State private var pendingBrowserLink: GuestLinkBrowser.Link?
     @State private var failedSwitch = false
     @State private var launchInProgress = false
     @State private var showsClassicJIT = false
@@ -293,8 +293,8 @@ struct AppsView: View {
             Text("The input url is invalid. Please check and try again")
         }
         .fullScreenCover(item: $browserAddress, onDismiss: followBrowserLink) { address in
-            GuestLinkBrowser(address: address) { url in
-                pendingBrowserLink = url
+            GuestLinkBrowser(address: address) { link in
+                pendingBrowserLink = link
                 browserAddress = nil
             }
         }
@@ -1165,24 +1165,34 @@ struct AppsView: View {
             }
             sourceInstallURL = url
         } else {
-            guard !launchInProgress else { return }
-            launchInProgress = true
-            Task {
-                if let result = await HostActionClient().launchRedirectedGuest(
-                    url, supportsNativeWindows: openNativeGuestWindow != nil, manual: true
-                ) {
-                    acceptLaunch(result)
-                }
-                openRedirectedURLAfterLaunch()
-            }
+            launchManualLink(url)
         }
     }
 
     @MainActor
     private func followBrowserLink() {
-        guard let url = pendingBrowserLink else { return }
+        guard let link = pendingBrowserLink else { return }
         pendingBrowserLink = nil
-        openLink(url.absoluteString)
+        if let identifiers = link.bundleIdentifiers {
+            launchManualLink(link.url, bundleIdentifiers: identifiers)
+        } else {
+            openLink(link.url.absoluteString)
+        }
+    }
+
+    @MainActor
+    private func launchManualLink(_ url: URL, bundleIdentifiers: [String]? = nil) {
+        guard !launchInProgress else { return }
+        launchInProgress = true
+        Task {
+            if let result = await HostActionClient().launchRedirectedGuest(
+                url, supportsNativeWindows: openNativeGuestWindow != nil, manual: true,
+                associatedBundleIdentifiers: bundleIdentifiers
+            ) {
+                acceptLaunch(result)
+            }
+            openRedirectedURLAfterLaunch()
+        }
     }
 
     @MainActor

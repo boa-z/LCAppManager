@@ -1,0 +1,97 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 6555dd2..c20a711 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -722,9 +722,16 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+     BOOL unlock = [operation isEqual:@"unlock"];
+     void (^reply)(BOOL) = ^(BOOL authorized) {
+         if ([operation isEqual:@"resolveURL"] || [operation isEqual:@"resolveManualURL"]) {
+-            NSDictionary *resolved = LCMHasProtectionSession()
+-                ? LCMAppForLink(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES,
+-                                [operation isEqual:@"resolveManualURL"]) : nil;
++            NSDictionary *resolved = nil;
++            if (LCMHasProtectionSession()) {
++                BOOL manual = [operation isEqual:@"resolveManualURL"];
++                if (manual && request[@"associatedBundleIDs"]) {
++                    resolved = LCMAppForWebsite(request[@"url"], request[@"associatedBundleIDs"], lcmHostHome,
++                                                lcAppGroupPath, lcSharedDefaults, YES);
++                } else {
++                    resolved = LCMAppForLink(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES, manual);
++                }
++            }
+             completion(resolved ? [NSJSONSerialization dataWithJSONObject:resolved options:0 error:NULL] : nil);
+             return;
+         }
+@@ -875,6 +882,10 @@ +(NSDictionary *)lcManagerResolveManualURLV1:(NSData *)data {
+         ![data isKindOfClass:NSData.class] || data.length > 8192) return nil;
+     id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+     if (![request isKindOfClass:NSDictionary.class]) return nil;
++    if (request[@"associatedBundleIDs"]) {
++        return LCMAppForWebsite(request[@"url"], request[@"associatedBundleIDs"], lcmHostHome, lcAppGroupPath,
++                                lcSharedDefaults, LCMHasProtectionSession());
++    }
+     return LCMAppForLink(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults,
+                          LCMHasProtectionSession(), YES);
+ }
+@@ -990,7 +1001,7 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                     multitaskOverride:mode
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+-                    authorizedProtection:protectedLaunch openURL:LCMRedirectedURL(request[@"openURL"]).absoluteString
++                    authorizedProtection:protectedLaunch openURL:LCMLaunchRequestLink(request).absoluteString
+                     validate:^BOOL(NSString *container) {
+                         if (lcmActiveInstallID || lcmAppSigning || (protectedLaunch && (!LCMHasProtectionSession() ||
+                             protectionGeneration != lcmProtectionGeneration))) return NO;
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+index a22dacd..88a4496 100644
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -185,6 +185,15 @@ void openUniversalLink(NSString* decodedUrl) {
+     [uacm handleActivityContinuation:dict isSuspended:nil];
+ }
+ 
++static BOOL LCContinueWebsiteInScene(NSURL *url, UIScene *scene) {
++    id<UISceneDelegate> delegate = scene.delegate;
++    if (![delegate respondsToSelector:@selector(scene:continueUserActivity:)]) return NO;
++    NSUserActivity *activity = [[NSUserActivity alloc] initWithActivityType:NSUserActivityTypeBrowsingWeb];
++    activity.webpageURL = url;
++    [delegate scene:scene continueUserActivity:activity];
++    return YES;
++}
++
+ void LCOpenWebPage(NSString* webPageUrlString, NSString* originalUrl) {
+     if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCOpenWebPageWithoutAsking"]) {
+         openUniversalLink(webPageUrlString);
+@@ -610,6 +619,18 @@ - (void)hook__connectUISceneFromFBSScene:(id)scene transitionContext:(UIApplicat
+         } while (0);
+     }
+     
++    NSURL *universalLink = decodedUrlStr ? [NSURL URLWithString:decodedUrlStr] : nil;
++    if ([universalLink.scheme.lowercaseString isEqual:@"https"]) {
++        [self hook__connectUISceneFromFBSScene:scene transitionContext:context];
++        dispatch_async(dispatch_get_main_queue(), ^{
++            for (UIScene *connected in self.connectedScenes) {
++                if ([connected isKindOfClass:UIWindowScene.class] && LCContinueWebsiteInScene(universalLink, connected)) return;
++            }
++            openUniversalLink(decodedUrlStr);
++        });
++        return;
++    }
++
+     do {
+         if(!decodedUrlStr) break;
+         NSURL* decodedUrl = [NSURL URLWithString:decodedUrlStr];
+@@ -730,6 +751,13 @@ - (void)hook_scene:(id)scene didReceiveActions:(NSSet *)actions fromTransitionCo
+         [self hook_scene:scene didReceiveActions:actions fromTransitionContext:context];
+         return;
+     }
++    if (NSUserDefaults.isLiveProcess && [urlAction.url.scheme.lowercaseString isEqual:@"https"]) {
++        NSMutableSet *remainingActions = [actions mutableCopy];
++        [remainingActions removeObject:urlAction];
++        if (remainingActions.count) [self hook_scene:scene didReceiveActions:remainingActions fromTransitionContext:context];
++        if (!LCContinueWebsiteInScene(urlAction.url, self)) openUniversalLink(urlAction.url.absoluteString);
++        return;
++    }
+     NSString* replacementURLString = nil;
+     LCControlAppURLHandling decision = LCHandleControlAppURL(urlAction.url, &replacementURLString);
+     if(decision == LCControlAppURLHandlingStop) {

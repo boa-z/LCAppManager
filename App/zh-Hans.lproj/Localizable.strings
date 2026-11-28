@@ -70,3 +70,4 @@
 "The input url is invalid. Please check and try again" = "输入的链接无效，请检查后重试。";
 "Run App" = "启动App";
 "Install App" = "安装App";
+"This web page can be opened in \"%@\",  continue?" = "此页面可以在“%@”中打开，要继续吗？";

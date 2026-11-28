@@ -1064,28 +1064,48 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool, manual: Bool = false) async -> GuestLaunchResult? {
-        let fields = ["url": url.absoluteString]
+    public func associatedGuestLink(_ url: URL, bundleIdentifiers: [String]) -> AssociatedGuestLink? {
+        let fields: [String: Any] = ["url": url.absoluteString, "associatedBundleIDs": bundleIdentifiers]
+        guard let resolved = invoke(fields, using: "lcManagerResolveManualURLV1:") as? [String: Any] else { return nil }
+        if resolved["state"] as? String == "authenticate" { return .authenticationRequired }
+        return resolvedGuestLink(resolved).map { .ready(appName: $0.name, bundleIdentifier: $0.bundleIdentifier) }
+    }
+
+    public enum AssociatedGuestLink {
+        case ready(appName: String, bundleIdentifier: String)
+        case authenticationRequired
+    }
+
+    @MainActor
+    public func launchRedirectedGuest(_ url: URL, supportsNativeWindows: Bool, manual: Bool = false,
+                                      associatedBundleIdentifiers: [String]? = nil) async -> GuestLaunchResult? {
+        var fields: [String: Any] = ["url": url.absoluteString]
+        fields["associatedBundleIDs"] = associatedBundleIdentifiers
         let selector = manual ? "lcManagerResolveManualURLV1:" : "lcManagerResolveRedirectedURLV1:"
         guard var resolved = invoke(fields, using: selector) as? [String: Any] else {
             return manual ? .refused("No available app can open this link.") : nil
         }
         if resolved["state"] as? String == "authenticate" {
-            let operation = manual ? "resolveManualURL" : "resolveURL"
-            guard let response = await protectionRequest(["operation": operation, "url": url.absoluteString]),
+            fields["operation"] = manual ? "resolveManualURL" : "resolveURL"
+            guard let response = await protectionRequest(fields),
                   let authorized = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else { return nil }
             resolved = authorized
         }
+        guard let app = resolvedGuestLink(resolved) else { return .refused("No available app can open this link.") }
+        let container = app.containers.first { $0.id == app.defaultContainerID }
+        return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url,
+                                 manualLink: manual, associatedBundleIdentifiers: associatedBundleIdentifiers)
+    }
+
+    private func resolvedGuestLink(_ resolved: [String: Any]) -> LCManagedApp? {
         guard resolved["state"] as? String == "ready",
               let catalog = resolved["catalog"],
               let data = try? JSONSerialization.data(withJSONObject: catalog),
               let apps = (try? VisibleAppCatalog.decode(data)) ?? (try? VisibleAppCatalog.decode(data, mode: .protected)),
               apps.count == 1, let app = apps.first else {
-            return .refused("No available app can open this link.")
+            return nil
         }
-        let container = app.containers.first { $0.id == app.defaultContainerID }
-        return await launchGuest(app, container: container, supportsNativeWindows: supportsNativeWindows, openURL: url,
-                                 manualLink: manual)
+        return app
     }
 
     @MainActor
@@ -1109,12 +1129,14 @@ public struct HostActionClient: Sendable {
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
                             supportsNativeWindows: Bool = false, openURL: URL? = nil,
                             manualLink: Bool = false,
+                            associatedBundleIdentifiers: [String]? = nil,
                             multitaskOverride: Bool? = nil,
                             signingProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
         fields["openURL"] = openURL?.absoluteString
         if manualLink { fields["manualLink"] = true }
+        fields["associatedBundleIDs"] = associatedBundleIdentifiers
         if protectedLaunch {
             guard canLaunchProtectedApps else { return .refused(nil) }
             fields["expectedHidden"] = app.isHidden

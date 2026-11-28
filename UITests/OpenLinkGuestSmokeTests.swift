@@ -36,6 +36,24 @@ final class OpenLinkGuestSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testAssociatedWebsiteContinuesInGuest() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_OPEN_LINK_ASSOCIATED_URL"] != nil)
+        let host = try openManager(environment)
+        let url = try XCTUnwrap(environment["LCM_OPEN_LINK_ASSOCIATED_URL"])
+        let guestName = try XCTUnwrap(environment["LCM_OPEN_LINK_ASSOCIATED_APP"])
+        submit(url, in: host)
+        let confirmation = host.alerts["Run App"]
+        guard confirmation.waitForExistence(timeout: 25) else {
+            XCTFail(host.debugDescription)
+            return
+        }
+        XCTAssertTrue(confirmation.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", guestName)).firstMatch.exists)
+        confirmation.buttons["Run"].tap()
+        expectReceipt(url, in: host)
+    }
+
+    @MainActor
     private func openManager(_ environment: [String: String]) throws -> XCUIApplication {
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_OPEN_LINK_HOST"]))
         let guest = try XCTUnwrap(environment["LCM_OPEN_LINK_MANAGER"])
