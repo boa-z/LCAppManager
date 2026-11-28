@@ -40,7 +40,13 @@ final class HostBridgeSmokeTests: XCTestCase {
         let card = app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         card.press(forDuration: 1)
-        app.buttons["Lock App"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["Lock App"].exists)
+        XCTAssertFalse(app.buttons["Hide App"].exists)
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertFalse(app.switches["app-hide"].exists)
+        toggleSetting("app-lock", in: app)
+        XCTAssertTrue(app.switches["app-hide"].waitForExistence(timeout: 6))
+        app.navigationBars.buttons["My Apps"].tap()
         let play = app.buttons["run-locked-Private-Launch & Read.app"]
         XCTAssertTrue(play.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
@@ -53,8 +59,9 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Hidden Policy"].exists)
         XCTAssertTrue(play.waitForNonExistence(timeout: 6))
         let target = app.descendants(matching: .any)["protected-app-Private-Launch & Read.app"].firstMatch
-        target.tap()
-        app.buttons["Unlock App"].firstMatch.tap()
+        target.doubleTap()
+        toggleSetting("app-lock", in: app)
+        app.navigationBars.buttons["My Apps"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         try FileManager.default.removeItem(at: record)
     }
@@ -71,8 +78,9 @@ final class HostBridgeSmokeTests: XCTestCase {
 
         let card = app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
-        card.press(forDuration: 1)
-        app.buttons["Hide App"].firstMatch.tap()
+        card.doubleTap()
+        toggleSetting("app-lock", in: app)
+        toggleSetting("app-hide", in: app)
         XCTAssertTrue(card.waitForNonExistence(timeout: 8), app.debugDescription)
 
         let protection = app.buttons["Unlock Hidden Apps"].firstMatch
@@ -103,19 +111,16 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
         XCTAssertFalse(card.exists)
 
-        let settings = app.buttons["Launch Settings"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5), app.debugDescription)
         settings.tap()
         let tweakFolder = app.descendants(matching: .any)["app-tweak-folder"].firstMatch
         XCTAssertTrue(tweakFolder.waitForExistence(timeout: 5), app.debugDescription)
         tweakFolder.tap()
         app.buttons["Guest Tweaks"].firstMatch.tap()
-        let helperProcesses = app.switches["Allow Helper Processes"]
+        let helperProcesses = app.switches["Helper Process Support"]
         XCTAssertTrue(helperProcesses.waitForExistence(timeout: 5), app.debugDescription)
         helperProcesses.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        let filePicker = app.switches["Fix File Picker"]
-        XCTAssertTrue(filePicker.waitForExistence(timeout: 5), app.debugDescription)
-        filePicker.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let language = app.descendants(matching: .any)["app-language-picker"].firstMatch
         for _ in 0..<3 where !language.isHittable {
             app.swipeUp()
@@ -125,15 +130,11 @@ final class HostBridgeSmokeTests: XCTestCase {
         let traditionalChinese = app.descendants(matching: .any)["app-language-zh-Hant"].firstMatch
         XCTAssertTrue(traditionalChinese.waitForExistence(timeout: 5), app.debugDescription)
         traditionalChinese.tap()
-        app.navigationBars["Language"].buttons["Launch Settings"].tap()
-        XCTAssertFalse(language.label.contains("Automatic"), app.debugDescription)
-        let save = app.buttons["Save Launch Settings"]
-        for _ in 0..<3 where !save.isHittable {
-            app.swipeUp()
-        }
-        XCTAssertTrue(save.isHittable, app.debugDescription)
-        XCTAssertTrue(save.isEnabled, app.debugDescription)
-        save.tap()
+        app.navigationBars.buttons["Launch & Read"].tap()
+        let filePicker = app.switches["Fix File Picker"]
+        for _ in 0..<3 where !filePicker.isHittable { app.swipeUp() }
+        XCTAssertTrue(filePicker.isHittable, app.debugDescription)
+        filePicker.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         let metadataURL = URL(fileURLWithPath: fixture)
             .appendingPathComponent("Home/Documents/Applications/Launch & Read.app/LCAppInfo.plist")
         let metadata = NSPredicate { _, _ in
@@ -148,19 +149,15 @@ final class HostBridgeSmokeTests: XCTestCase {
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: metadata, object: nil)],
                                       timeout: 5), .completed)
-        app.navigationBars["Launch Settings"].buttons["Done"].tap()
-        let unhide = app.buttons["Unhide App"].firstMatch
-        XCTAssertTrue(unhide.waitForExistence(timeout: 5), app.debugDescription)
-        unhide.tap()
-        XCTAssertTrue(unhide.waitForNonExistence(timeout: 6), app.debugDescription)
+        toggleSetting("app-hide", in: app)
+        XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 6))
         for _ in 0..<6 where !target.isHittable {
             app.swipeDown()
         }
         XCTAssertTrue(target.isHittable, app.debugDescription)
-        target.tap()
-        let unlock = app.buttons["Unlock App"].firstMatch
-        XCTAssertTrue(unlock.waitForExistence(timeout: 5), app.debugDescription)
-        unlock.tap()
+        target.doubleTap()
+        toggleSetting("app-lock", in: app)
+        app.navigationBars.buttons["My Apps"].tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)
         let conceal = app.buttons["Conceal Protected Apps"]
         for _ in 0..<3 where !conceal.isHittable {
@@ -171,6 +168,15 @@ final class HostBridgeSmokeTests: XCTestCase {
             app.swipeDown()
         }
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+    }
+
+    @MainActor
+    private func toggleSetting(_ identifier: String, in app: XCUIApplication) {
+        let toggle = app.switches[identifier]
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !toggle.isHittable { app.swipeDown() }
+        XCTAssertTrue(toggle.isHittable, app.debugDescription)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
     }
 
     @MainActor
@@ -254,26 +260,26 @@ final class HostBridgeSmokeTests: XCTestCase {
         let target = app.descendants(matching: .any)["Container Test"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.doubleTap()
-        app.buttons["Create Data Container"].tap()
-        let name = app.textFields["container-name"]
+        app.buttons["New Data Folder"].tap()
+        let name = app.alerts.firstMatch.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("UI Test Container")
-        app.buttons["Create"].tap()
+        app.alerts.firstMatch.buttons["OK"].tap()
 
         let created = app.staticTexts["UI Test Container"]
         XCTAssertTrue(created.waitForExistence(timeout: 5))
         created.tap()
         app.buttons["Unbind Container"].tap()
         app.buttons["Unbind"].tap()
-        XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New Data Folder"].waitForExistence(timeout: 5))
         XCTAssertFalse(created.exists)
 
         app.buttons["Select Unused Containers"].tap()
         XCTAssertTrue(created.waitForExistence(timeout: 5))
         created.tap()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New Data Folder"].waitForExistence(timeout: 5))
         XCTAssertTrue(created.exists)
 
         created.tap()
@@ -306,7 +312,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove Container"].exists)
         app.buttons["Remove Container"].tap()
         confirmation.buttons["Delete"].tap()
-        XCTAssertTrue(app.buttons["Create Data Container"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["New Data Folder"].waitForExistence(timeout: 5))
         XCTAssertFalse(created.exists)
     }
 
@@ -328,7 +334,6 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(remark.waitForExistence(timeout: 5))
         remark.tap()
         remark.typeText("Fixture remark")
-        app.buttons["Save Remark"].tap()
         XCTAssertTrue(app.navigationBars.buttons["My Apps"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["My Apps"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["Fixture remark"].firstMatch.waitForExistence(timeout: 5))

@@ -5,122 +5,71 @@ struct AppDetailView: View {
     let app: LCManagedApp
     let isDemo: Bool
     let reload: () async -> Void
+    let updatingProtection: Bool
+    let canProtect: Bool
+    let updateProtection: (HostProtectionAction, LCManagedApp) -> Void
     @State private var remark = ""
+    @State private var savedRemark = ""
     @State private var isSaving = false
     @State private var saveFailed = false
     @State private var showsNewContainer = false
     @State private var showsUnusedContainers = false
     @State private var tweakFolder: HostAppTweakFolder?
+    @State private var newContainerName = ""
+    private let host = HostActionClient()
 
-    private var canEdit: Bool {
-        !isDemo && HostActionClient().canEditSettings(for: app.id.scope)
+    private var canEditData: Bool {
+        !isDemo && !app.isLocked && !app.isHidden && host.canEditSettings(for: app.id.scope)
+    }
+
+    private var canEditRuntime: Bool {
+        app.isLocked || app.isHidden ? host.canEditProtectedLaunchPreferences : canEditData
     }
 
     private var canManageContainers: Bool {
-        !isDemo && HostActionClient().canManageContainers(for: app.id.scope)
+        !isDemo && !app.isLocked && !app.isHidden && host.canManageContainers(for: app.id.scope)
     }
 
     var body: some View {
         Form {
-            Section(isDemo ? "Sample app details" : "App details") {
-                DetailField(label: "Bundle identifier", value: app.bundleIdentifier)
-                DetailField(label: "Version", value: app.version)
-                DetailField(label: "Storage", value: app.id.scope.rawValue)
-                DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
-                if let lastLaunched = app.lastLaunched {
-                    DetailField(label: "Last Opened", value: lastLaunched.formatted())
+            if isDemo {
+                Section("Sample app details") {
+                    DetailField(label: "Bundle identifier", value: app.bundleIdentifier)
+                    DetailField(label: "Version", value: app.version)
+                    DetailField(label: "Storage", value: app.id.scope.rawValue)
+                    DetailField(label: "Bundle directory", value: app.id.relativeBundleDirectory)
                 }
-                if let installationDate = app.installationDate {
-                    DetailField(label: "Installation Date", value: installationDate.formatted())
+            } else {
+                dataSection
+                containersSection
+                AppRuntimeSettingsRows(app: app, canEdit: canEditRuntime, failed: $saveFailed) {
+                    protectionSection
                 }
-                if canEdit {
-                    TextField("Remark", text: $remark)
-                        .accessibilityIdentifier("app-remark")
-                    if remark != (app.remark ?? "") {
-                        Button("Save Remark") {
-                            let value = remark
-                            save { [app] in HostActionClient().setRemark(value, for: app) }
-                        }
-                        .disabled(remark.utf16.count > 1024)
-                    }
-                } else if let remark = app.remark {
-                    DetailField(label: "Remark", value: remark)
-                }
-                if tweakFolder != nil {
-                    AppTweakFolderRow(app: app, canEdit: canEdit, setting: $tweakFolder)
-                }
-            }
-            if app.is32Bit || app.needsJIT {
-                Section("Runtime") {
-                    if app.is32Bit {
-                        DetailField(label: "Architecture", value: "32-bit")
-                    }
-                    DetailField(label: "Requires JIT", value: app.needsJIT ? "Yes" : "No")
-                }
-            }
-            if !isDemo && HostActionClient().canReadLaunchPreferences {
-                Section {
-                    NavigationLink {
-                        AppLaunchSettingsView(app: app, canEdit: canEdit)
-                    } label: {
-                        Text("Launch Settings")
-                    }
-                }
-            }
-            if !app.containers.isEmpty || canManageContainers {
-                Section("Containers") {
-                    ForEach(app.containers) { container in
-                        if canManageContainers {
-                            NavigationLink {
-                                ContainerDetailView(app: app, container: container, reload: reload)
-                            } label: {
-                                if container.id == app.defaultContainerID {
-                                    Label(container.name, systemImage: "checkmark.circle")
-                                        .accessibilityValue("Default")
-                                } else {
-                                    Text(container.name)
-                                }
-                            }
-                        } else if container.id == app.defaultContainerID {
-                            Label(container.name, systemImage: "checkmark.circle")
-                                .accessibilityValue("Default")
-                        } else if canEdit {
-                            Menu {
-                                Button("Set as Default") {
-                                    save { [app] in HostActionClient().setDefaultContainer(container, for: app) }
-                                }
-                            } label: {
-                                Label(container.name, systemImage: "folder")
-                            }
-                        } else {
-                            Text(container.name)
-                        }
-                    }
-                    if canManageContainers && app.containers.count < 128 {
-                        Button("Create Data Container") {
-                            showsNewContainer = true
-                        }
-                        if app.id.scope == .private && HostActionClient().canRebindPrivateContainers {
-                            Button("Select Unused Containers") {
-                                showsUnusedContainers = true
-                            }
-                        }
-                    }
-                }
+                statisticsSection
             }
         }
+        .modifier(NewDataFolderPresentation(isPresented: $showsNewContainer, name: $newContainerName,
+                                            create: createContainer, app: app, reload: reload))
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
-        .disabled(isSaving)
-        .onAppear { remark = app.remark ?? "" }
-        .onChange(of: app.remark) { updated in remark = updated ?? "" }
-        .task {
+        .disabled(isSaving || updatingProtection)
+        .onAppear {
+            savedRemark = app.remark ?? ""
+            remark = savedRemark
+        }
+        .onDisappear {
             if !isDemo {
-                tweakFolder = HostActionClient().appTweakFolder(for: app)
+                Task { await reload() }
             }
         }
-        .sheet(isPresented: $showsNewContainer) {
-            NewContainerView(app: app, reload: reload)
+        .onChange(of: app.remark) { updated in
+            savedRemark = updated ?? ""
+            remark = savedRemark
+        }
+        .task(id: app.isLocked) {
+            if !isDemo {
+                tweakFolder = host.appTweakFolder(for: app)
+            }
         }
         .sheet(isPresented: $showsUnusedContainers) {
             UnusedContainersView(app: app, reload: reload)
@@ -132,6 +81,117 @@ struct AppDetailView: View {
         }
     }
 
+    private var dataSection: some View {
+        Section("Data") {
+            HStack {
+                Text("Bundle Folder")
+                Spacer()
+                Text(app.id.relativeBundleDirectory)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+            }
+            HStack {
+                Text("Remark")
+                Spacer()
+                if canEditData {
+                    TextField("Enter remark...", text: Binding(get: { remark }, set: setRemark))
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("app-remark")
+                } else {
+                    Text(app.remark ?? "").foregroundStyle(.secondary)
+                }
+            }
+            AppTweakFolderRow(app: app, canEdit: canEditRuntime && app.id.scope == .private, setting: $tweakFolder)
+        }
+    }
+
+    private var containersSection: some View {
+        Section("Containers") {
+            ForEach(app.containers) { container in
+                if canManageContainers {
+                    NavigationLink {
+                        ContainerDetailView(app: app, container: container, reload: reload)
+                    } label: {
+                        Text(container.name)
+                    }
+                } else {
+                    Text(container.name)
+                }
+            }
+            if canManageContainers && app.containers.count < 128 {
+                Button("New Data Folder") {
+                    newContainerName = ""
+                    showsNewContainer = true
+                }
+                if app.id.scope == .private && host.canRebindPrivateContainers {
+                    Button("Select Unused Containers") { showsUnusedContainers = true }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var protectionSection: some View {
+        if canProtect {
+            Section {
+                Toggle("Lock App", isOn: Binding(get: { app.isLocked }, set: { locked in
+                    updateProtection(locked ? .lock : .unlock, app)
+                }))
+                .accessibilityIdentifier("app-lock")
+                if app.isLocked {
+                    Toggle("Hide App", isOn: Binding(get: { app.isHidden }, set: { hidden in
+                        updateProtection(hidden ? .hide : .unhide, app)
+                    }))
+                    .accessibilityIdentifier("app-hide")
+                    .transition(.opacity.combined(with: .slide))
+                }
+            } footer: {
+                if app.isLocked {
+                    Text("To completely hide apps, enable Strict Hiding mode in settings.")
+                }
+            }
+            .animation(.default, value: app.isLocked)
+        }
+    }
+
+    private var statisticsSection: some View {
+        Section("Statistics") {
+            statistic("Last Launched", date: app.lastLaunched)
+            statistic("Installation Date", date: app.installationDate)
+        }
+    }
+
+    private func statistic(_ title: LocalizedStringKey, date: Date?) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if let date {
+                Text(date.formatted(date: .numeric, time: .standard))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Unknown").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func setRemark(_ value: String) {
+        guard value != savedRemark, value.utf16.count <= 1024 else { return }
+        if host.setRemark(value, expected: savedRemark, for: app) {
+            savedRemark = value
+            remark = value
+        } else {
+            saveFailed = true
+            Task { await reload() }
+        }
+    }
+
+    private func createContainer() {
+        let name = newContainerName
+        save { [app] in HostActionClient().createContainer(named: name, for: app) }
+    }
+
     private func save(_ update: @escaping @Sendable () -> Bool) {
         isSaving = true
         Task {
@@ -139,6 +199,29 @@ struct AppDetailView: View {
             await reload()
             isSaving = false
             saveFailed = !saved
+        }
+    }
+}
+
+private struct NewDataFolderPresentation: ViewModifier {
+    @Binding var isPresented: Bool
+    @Binding var name: String
+    let create: () -> Void
+    let app: LCManagedApp
+    let reload: () async -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16, *) {
+            content.alert("Enter a Name for the Data Folder", isPresented: $isPresented) {
+                TextField("", text: $name).accessibilityIdentifier("container-name")
+                Button("OK", action: create)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf16.count > 1024)
+                Button("Cancel", role: .cancel) {}
+            }
+        } else {
+            content.sheet(isPresented: $isPresented) {
+                NewContainerView(app: app, reload: reload)
+            }
         }
     }
 }
@@ -169,7 +252,12 @@ struct AppTweakFolderRow: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("app-tweak-folder")
                 } else {
-                    DetailField(label: "Tweak Folder", value: setting.selected.isEmpty ? "None" : setting.selected)
+                    HStack {
+                        Text("Tweak Folder")
+                        Spacer()
+                        Text(setting.selected.isEmpty ? "None" : setting.selected)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .alert("Couldn’t Change Tweak Folder", isPresented: $saveFailed) {

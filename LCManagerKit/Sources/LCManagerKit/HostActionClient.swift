@@ -346,15 +346,43 @@ public struct HostActionClient: Sendable {
         return try? VisibleAppCatalog.decode(data, mode: .protected)
     }
 
+    public enum ProtectionChange: Equatable, Sendable {
+        case changed, authenticationDeclined, refused
+    }
+
     @MainActor
     public func updateProtection(_ action: HostProtectionAction, for app: LCManagedApp) async -> Bool {
+        await changeProtection(action, for: app) == .changed
+    }
+
+    @MainActor
+    public func changeProtection(_ action: HostProtectionAction, for app: LCManagedApp) async -> ProtectionChange {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = action.rawValue
         fields["expectedHidden"] = app.isHidden
         fields["expectedLocked"] = app.isLocked
         guard let data = await protectionRequest(fields),
-              let result = try? JSONDecoder().decode([String: Bool].self, from: data) else { return false }
-        return result["success"] == true
+              let result = try? JSONDecoder().decode([String: Bool].self, from: data) else { return .refused }
+        if result["success"] == true { return .changed }
+        return result["authenticationDeclined"] == true ? .authenticationDeclined : .refused
+    }
+
+    @MainActor
+    public func newlyLockedAppSettings(for app: LCManagedApp) async -> LCManagedApp? {
+        var fields = launchFields(for: app, container: nil)
+        fields["operation"] = "readSettingsTarget"
+        guard let data = await protectionRequest(fields),
+              let apps = try? VisibleAppCatalog.decode(data, mode: .protected), apps.count == 1,
+              let updated = apps.first, updated.id == app.id, updated.bundleIdentifier == app.bundleIdentifier,
+              updated.isLocked, !updated.isHidden else { return nil }
+        return updated
+    }
+
+    @MainActor
+    public func closeNewlyLockedAppSettings(for app: LCManagedApp) async {
+        var fields = launchFields(for: app, container: nil)
+        fields["operation"] = "closeSettingsTarget"
+        _ = await protectionRequest(fields)
     }
 
     @MainActor
@@ -497,7 +525,11 @@ public struct HostActionClient: Sendable {
     }
 
     public func setRemark(_ remark: String, for app: LCManagedApp) -> Bool {
-        updateAppSettings("setRemark", value: remark, expected: app.remark ?? "", app: app)
+        setRemark(remark, expected: app.remark ?? "", for: app)
+    }
+
+    public func setRemark(_ remark: String, expected: String, for app: LCManagedApp) -> Bool {
+        updateAppSettings("setRemark", value: remark, expected: expected, app: app)
     }
 
     public func setDefaultContainer(_ container: LCAppContainer, for app: LCManagedApp) -> Bool {

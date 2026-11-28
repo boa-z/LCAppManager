@@ -1,0 +1,275 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 3076e98..42a4b30 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -38,16 +38,26 @@
+ static NSString *lcmActiveInstallID;
+ static LAContext *lcmProtectionContext;
+ static BOOL lcmProtectionAuthorized;
++static NSDictionary *lcmNewlyLockedAppSettings;
+ static NSUInteger lcmProtectionGeneration;
+
+ static void LCMCloseProtectionSession(void) {
+     LAContext *context = lcmProtectionContext;
+     lcmProtectionContext = nil;
+     lcmProtectionAuthorized = NO;
++    lcmNewlyLockedAppSettings = nil;
+     lcmProtectionGeneration++;
+     [context invalidate];
+ }
+
++static BOOL LCMMatchesNewlyLockedSettings(id request) {
++    if (![request isKindOfClass:NSDictionary.class] || !lcmNewlyLockedAppSettings) return NO;
++    for (NSString *key in lcmNewlyLockedAppSettings) {
++        if (![lcmNewlyLockedAppSettings[key] isEqual:request[key]]) return NO;
++    }
++    return YES;
++}
++
+ @protocol LCMHomeScreenIconSource <NSObject>
+ + (UIImage *)shortcutIconForBundleURL:(NSURL *)url style:(NSInteger)style hostBundle:(NSBundle *)hostBundle
+                                framed:(BOOL)framed;
+@@ -398,9 +408,12 @@ +(NSData *)lcManagerLaunchPreferencesV1:(NSData *)request {
+
+ +(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+     if (isLiveProcess || !NSThread.isMainThread || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+-        !LCMHasProtectionSession()) {
++        lcmActiveInstallID || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+         return nil;
+     }
++    if (!LCMHasProtectionSession() &&
++        (![request isKindOfClass:NSData.class] || request.length > 8192 ||
++         !LCMMatchesNewlyLockedSettings([NSJSONSerialization JSONObjectWithData:request options:0 error:NULL]))) return nil;
+     return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath, YES, YES, LCMGetClassicModeProbe());
+ }
+
+@@ -471,41 +484,77 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+         completion(nil);
+         return;
+     }
++    if ([request[@"operation"] isEqual:@"closeSettingsTarget"]) {
++        if (LCMMatchesNewlyLockedSettings(request)) lcmNewlyLockedAppSettings = nil;
++        completion(nil);
++        return;
++    }
+     if (lcmActiveInstallID || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+         completion(nil);
+         return;
+     }
+-    void (^reply)(void) = ^{
++    static dispatch_once_t observer;
++    dispatch_once(&observer, ^{
++        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
++                                                        object:nil queue:NSOperationQueue.mainQueue
++                                                    usingBlock:^(NSNotification *notification) {
++            LCMCloseProtectionSession();
++        }];
++    });
++    id operation = request[@"operation"];
++    if ([operation isEqual:@"readSettingsTarget"]) {
++        completion(LCMMatchesNewlyLockedSettings(request) ?
++                   LCMNewlyLockedSettingsEntry(request, lcmHostHome, lcAppGroupPath) : nil);
++        return;
++    }
++    if ([operation isEqual:@"lock"] && [request[@"expectedLocked"] isEqual:@NO] &&
++        [request[@"expectedHidden"] isEqual:@NO]) {
++        NSData *result = LCMProtectedAppsRequest(request, YES, lcmHostHome, lcAppGroupPath, lcSharedDefaults);
++        if (result) {
++            lcmNewlyLockedAppSettings = @{@"scope": request[@"scope"], @"directory": request[@"directory"],
++                                        @"bundleIdentifier": request[@"bundleIdentifier"]};
++        }
++        completion(result);
++        return;
++    }
++    if ([operation isEqual:@"hide"] && LCMMatchesNewlyLockedSettings(request) &&
++        [request[@"expectedLocked"] isEqual:@YES] && [request[@"expectedHidden"] isEqual:@NO]) {
++        NSData *result = LCMProtectedAppsRequest(request, YES, lcmHostHome, lcAppGroupPath, lcSharedDefaults);
++        if (result) lcmNewlyLockedAppSettings = nil;
++        completion(result);
++        return;
++    }
++    BOOL unlock = [operation isEqual:@"unlock"];
++    void (^reply)(BOOL) = ^(BOOL authorized) {
+         if ([request[@"operation"] isEqual:@"resolveURL"]) {
+             NSDictionary *resolved = LCMHasProtectionSession()
+                 ? LCMRedirectedApp(request[@"url"], lcmHostHome, lcAppGroupPath, lcSharedDefaults, YES) : nil;
+             completion(resolved ? [NSJSONSerialization dataWithJSONObject:resolved options:0 error:NULL] : nil);
+             return;
+         }
+-        completion(LCMProtectedAppsRequest(request, lcmProtectionAuthorized && !lcmActiveInstallID,
+-                                           lcmHostHome, lcAppGroupPath, lcSharedDefaults));
++        if (unlock && !authorized) {
++            completion([@"{\"authenticationDeclined\":true}" dataUsingEncoding:NSUTF8StringEncoding]);
++            return;
++        }
++        NSData *result = LCMProtectedAppsRequest(request, authorized && !lcmActiveInstallID,
++                                                lcmHostHome, lcAppGroupPath, lcSharedDefaults);
++        if (unlock && result && LCMMatchesNewlyLockedSettings(request)) lcmNewlyLockedAppSettings = nil;
++        completion(result);
+     };
+-    if (lcmProtectionAuthorized) {
+-        reply();
++    if (lcmProtectionAuthorized && !unlock) {
++        reply(YES);
+         return;
+     }
+     if (lcmProtectionContext || [request[@"operation"] isEqual:@"listActive"]) {
+         completion(nil);
+         return;
+     }
+-    static dispatch_once_t observer;
+-    dispatch_once(&observer, ^{
+-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
+-                                                        object:nil queue:NSOperationQueue.mainQueue
+-                                                    usingBlock:^(NSNotification *notification) {
+-            LCMCloseProtectionSession();
+-        }];
+-    });
+     LAContext *context = [LAContext new];
+     NSError *error = nil;
+     if (![context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error]) {
+-        lcmProtectionAuthorized = [error.domain isEqual:LAErrorDomain] && error.code == LAErrorPasscodeNotSet;
+-        reply();
++        BOOL allowed = [error.domain isEqual:LAErrorDomain] && error.code == LAErrorPasscodeNotSet;
++        if (!unlock) lcmProtectionAuthorized = allowed;
++        reply(allowed);
+         return;
+     }
+     lcmProtectionContext = context;
+@@ -514,8 +563,8 @@ +(void)lcManagerProtectedAppsV1:(NSData *)data completion:(void (^)(NSData *))co
+         dispatch_async(dispatch_get_main_queue(), ^{
+             if (lcmProtectionContext == context) {
+                 lcmProtectionContext = nil;
+-                lcmProtectionAuthorized = success;
+-                reply();
++                if (!unlock) lcmProtectionAuthorized = success;
++                reply(success);
+             } else {
+                 completion(nil);
+             }
+diff --git a/LiveContainer/LCManagerLaunchPreferences.inc b/LiveContainer/LCManagerLaunchPreferences.inc
+index f29078b..2c1bba3 100644
+--- a/LiveContainer/LCManagerLaunchPreferences.inc
++++ b/LiveContainer/LCManagerLaunchPreferences.inc
+@@ -6,6 +6,19 @@ static NSArray<NSString *> *LCMLaunchFixKeys(void) {
+     return @[@"fixFilePickerNew", @"fixLocalNotification", @"fixBackgroundTaskIdentifiers", @"doSymlinkInbox"];
+ }
+
++static NSArray<NSString *> *LCMRuntimeOptionKeys(void) {
++    return @[@"isJITNeeded", @"hideLiveContainer", @"dontInjectTweakLoader", @"dontLoadTweakLoader"];
++}
++
++static NSDictionary *LCMRuntimeOptions(NSDictionary *metadata) {
++    NSMutableDictionary *options = [NSMutableDictionary dictionary];
++    for (NSString *key in LCMRuntimeOptionKeys()) {
++        id value = metadata[key];
++        options[key] = @((BOOL)([value isKindOfClass:NSNumber.class] && [value boolValue]));
++    }
++    return options;
++}
++
+ typedef NSNumber * (^LCMClassicModeProbe)(NSURL *bundle);
+
+ static NSString *LCMAppLanguage(id value) {
+@@ -69,13 +82,12 @@ static BOOL LCMValidLaunchChoice(id value) {
+            ([value isEqual:@0] || [value isEqual:@1] || [value isEqual:@2]);
+ }
+
+-static BOOL LCMValidLaunchFixes(id fixes) {
+-    NSArray<NSString *> *keys = LCMLaunchFixKeys();
+-    if (![fixes isKindOfClass:NSDictionary.class] || [fixes count] != keys.count) {
++static BOOL LCMValidBooleanFields(id fields, NSArray<NSString *> *keys) {
++    if (![fields isKindOfClass:NSDictionary.class] || [fields count] != keys.count) {
+         return NO;
+     }
+     for (NSString *key in keys) {
+-        if (!LCMIsBoolean(fixes[key])) {
++        if (!LCMIsBoolean(fields[key])) {
+             return NO;
+         }
+     }
+@@ -281,6 +293,8 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
+                 }
+             } else if (!save) {
+                 NSMutableDictionary *values = LCMLaunchPreferences(original, YES, probe != nil);
++                values[@"runtime"] = LCMRuntimeOptions(original);
++                values[@"tweakLoaderInjectionFailed"] = @([original[@"LCTweakLoaderCantInject"] isEqual:@YES]);
+                 if (LCMIsBoolean(request[@"includeLanguages"]) && [request[@"includeLanguages"] boolValue]) {
+                     NSArray *languages = LCMAppLanguages(descriptor);
+                     if (languages) {
+@@ -292,16 +306,27 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
+             } else if ([request[@"preferences"] isKindOfClass:NSDictionary.class]) {
+                 NSDictionary *next = request[@"preferences"];
+                 id fixes = next[@"fixes"];
++                id runtime = next[@"runtime"];
+                 id classicMode = next[@"classicMode"];
+                 id requestedLanguage = next[@"selectedLanguage"];
+                 NSArray *languages = requestedLanguage ? LCMAppLanguages(descriptor) : nil;
+                 NSString *language = LCMAppLanguage(requestedLanguage);
+                 NSMutableDictionary *current = LCMLaunchPreferences(original, fixes != nil, classicMode != nil);
++                if (runtime) {
++                    current[@"runtime"] = LCMRuntimeOptions(original);
++                }
+                 if (requestedLanguage) {
+                     current[@"selectedLanguage"] = currentLanguage;
+                 }
+-                NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil) + (requestedLanguage != nil);
+-                if (next.count == fieldCount && (!fixes || LCMValidLaunchFixes(fixes)) &&
++                NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil) + (requestedLanguage != nil) +
++                                        (runtime != nil);
++                BOOL validRuntime = !runtime || (LCMValidBooleanFields(runtime, LCMRuntimeOptionKeys()) &&
++                    (!([entry[@"is32bit"] boolValue]) ||
++                        [runtime[@"isJITNeeded"] isEqual:current[@"runtime"][@"isJITNeeded"]]) &&
++                    (![original[@"LCTweakLoaderCantInject"] isEqual:@YES] ||
++                        [runtime[@"dontInjectTweakLoader"] isEqual:current[@"runtime"][@"dontInjectTweakLoader"]]));
++                if (next.count == fieldCount && (!fixes || LCMValidBooleanFields(fixes, LCMLaunchFixKeys())) &&
++                    validRuntime &&
+                     (!classicMode || (probe && LCMIsBoolean(classicMode))) &&
+                     (!requestedLanguage || (languages && language && (!language.length ||
+                         [language isEqualToString:currentLanguage] || [languages containsObject:language]))) &&
+@@ -323,6 +348,16 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
+                             }
+                         }
+                     }
++                    if (runtime) {
++                        for (NSString *key in LCMRuntimeOptionKeys()) {
++                            if (![runtime[key] isEqual:current[@"runtime"][key]]) {
++                                updated[key] = runtime[key];
++                                if ([key isEqual:@"dontInjectTweakLoader"]) {
++                                    updated[@"LCPatchRevision"] = @(-1);
++                                }
++                            }
++                        }
++                    }
+                     if (language && ![language isEqualToString:currentLanguage]) {
+                         updated[@"LCSelectedLanguage"] = language.length ? language : nil;
+                     }
+@@ -330,6 +365,10 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
+                     if ((!classicModeChanged || LCMSetClassicMode(descriptor, manifest, updated, [classicMode boolValue], probe)) &&
+                         LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
+                         NSMutableDictionary *values = LCMLaunchPreferences(updated, fixes != nil, classicMode != nil);
++                        if (runtime) {
++                            values[@"runtime"] = LCMRuntimeOptions(updated);
++                            values[@"tweakLoaderInjectionFailed"] = @([updated[@"LCTweakLoaderCantInject"] isEqual:@YES]);
++                        }
+                         if (language) {
+                             values[@"selectedLanguage"] = language;
+                             values[@"availableLanguages"] = languages;
+diff --git a/LiveContainer/LCManagerProtection.inc b/LiveContainer/LCManagerProtection.inc
+index c6c141b..a01b761 100644
+--- a/LiveContainer/LCManagerProtection.inc
++++ b/LiveContainer/LCManagerProtection.inc
+@@ -80,3 +80,13 @@ static NSData *LCMProtectedAppsRequest(NSDictionary *request, BOOL authorized, N
+         close(descriptor);
+     }
+ }
++
++static NSData *LCMNewlyLockedSettingsEntry(NSDictionary *request, NSString *home, NSString *group) {
++    int descriptor = LCMOpenRequestedApp(request, home, group);
++    if (descriptor < 0) return nil;
++    NSDictionary *entry = LCMAppEntryWithProtection(descriptor, request[@"directory"], request[@"scope"], NULL, YES);
++    close(descriptor);
++    if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
++        ![entry[@"isLocked"] boolValue] || [entry[@"isHidden"] boolValue]) return nil;
++    return [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"apps": @[entry]} options:0 error:NULL];
++}

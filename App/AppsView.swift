@@ -41,8 +41,8 @@ struct AppsView: View {
     @State private var lockedPreviews: [LCManagedApp]?
     @State private var protectionSessionID: UUID?
     @State private var protectionTarget: LCAppID?
+    @State private var newlyLockedSettingsApp: LCManagedApp?
     @State private var closingProtection = false
-    @State private var protectedSettingsApp: LCManagedApp?
     @State private var hiddenPlaceholderCount: Int?
     @State private var hiddenPresentationRequest = UUID()
     @State private var updatingProtection = false
@@ -128,6 +128,12 @@ struct AppsView: View {
             if selected { openRedirectedURL() } else { closeProtection() }
         }
         .onChange(of: redirectedURL) { _ in openRedirectedURL() }
+        .onChange(of: appDetailsPath.isEmpty && legacyAppDetails == nil) { closed in
+            if closed {
+                closeNewlyLockedSettings()
+                if protectionTarget != nil { closeProtection() }
+            }
+        }
         .onAppear { openRedirectedURL() }
         .onDisappear {
             closeProtection()
@@ -362,18 +368,6 @@ struct AppsView: View {
                 }
             }
         }
-        .sheet(item: $protectedSettingsApp) { app in
-            NavigationView {
-                AppLaunchSettingsView(app: app, canEdit: true)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { protectedSettingsApp = nil }
-                        }
-                    }
-            }
-            .navigationViewStyle(.stack)
-            .privacySensitive()
-        }
         .alert("Couldn’t Update Protection", isPresented: $protectionFailed) {
             Button("OK", role: .cancel) {}
         }
@@ -474,7 +468,7 @@ struct AppsView: View {
                     lockedPreviewCard(app)
                 }
             } else {
-                visibleAppCard(app, connection: snapshot.host.connection, supportsProtection: supportsProtection)
+                visibleAppCard(app, connection: snapshot.host.connection)
             }
         }
         if supportsProtection {
@@ -492,7 +486,7 @@ struct AppsView: View {
         }
     }
 
-    private func visibleAppCard(_ app: LCManagedApp, connection: HostInfo.Connection, supportsProtection: Bool) -> some View {
+    private func visibleAppCard(_ app: LCManagedApp, connection: HostInfo.Connection) -> some View {
             AppArtworkLoader(app: app) { image, tint in
                 HStack(spacing: 12) {
                     if connection == .connected {
@@ -522,14 +516,6 @@ struct AppsView: View {
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
             }
             .contextMenu {
-                if supportsProtection && app.bundleIdentifier != Bundle.main.bundleIdentifier {
-                    Button { protect(.lock, app: app) } label: {
-                        Label("Lock App", systemImage: "lock")
-                    }
-                    Button { protect(.hide, app: app) } label: {
-                        Label("Hide App", systemImage: "eye.slash")
-                    }
-                }
                 if app.containers.count > 1 {
                     Section("Containers") {
                         ForEach(app.containers) { container in
@@ -687,15 +673,11 @@ struct AppsView: View {
                             }
                         }
                     }
-                    if actions.canEditProtectedLaunchPreferences {
-                        Button("Launch Settings") { protectedSettingsApp = app }
+                    Button {
+                        openAppDetails(app)
+                    } label: {
+                        Label("Settings", systemImage: "gear")
                     }
-                    if app.isHidden {
-                        Button("Unhide App") { protect(.unhide, app: app) }
-                    } else {
-                        Button("Hide App") { protect(.hide, app: app) }
-                    }
-                    Button("Unlock App") { protect(.unlock, app: app) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .buttonStyle(.borderless)
@@ -703,10 +685,19 @@ struct AppsView: View {
                 .disabled(updatingProtection || launchInProgress)
             } label: {
                 appLabel(app, image: image)
+                    .onTapGesture(count: 2) { openAppDetails(app) }
+                    .accessibilityAction(named: Text("Settings")) { openAppDetails(app) }
             }
             .padding(12)
             .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        }
+        .contextMenu {
+            Button {
+                openAppDetails(app)
+            } label: {
+                Label("Settings", systemImage: "gear")
+            }
         }
         .privacySensitive()
     }
@@ -782,8 +773,8 @@ struct AppsView: View {
             protectedApps = [authorized]
             if launch {
                 run(authorized)
-            } else if HostActionClient().canEditProtectedLaunchPreferences {
-                protectedSettingsApp = authorized
+            } else {
+                openAppDetails(authorized)
             }
         } else {
             protectedApps = apps
@@ -791,19 +782,33 @@ struct AppsView: View {
     }
 
     private func closeProtection() {
+        if newlyLockedSettingsApp != nil {
+            closeNewlyLockedSettings()
+            closeAppDetails()
+        }
         guard protectionSessionID != nil else { return }
+        let protectedIDs = Set((protectedApps ?? []).map(\.id))
+        if appDetailsPath.contains(where: { $0.isLocked || protectedIDs.contains($0.id) }) ||
+            legacyAppDetails.map({ $0.isLocked || protectedIDs.contains($0.id) }) == true {
+            closeAppDetails()
+        }
         protectionSessionID = nil
         protectionTarget = nil
         for app in protectedApps ?? [] {
             chosenContainers.removeValue(forKey: app.id)
         }
         protectedApps = nil
-        protectedSettingsApp = nil
         closingProtection = true
         Task {
             await HostActionClient().closeProtectionSession()
             closingProtection = false
         }
+    }
+
+    private func closeNewlyLockedSettings() {
+        guard let app = newlyLockedSettingsApp else { return }
+        newlyLockedSettingsApp = nil
+        Task { await HostActionClient().closeNewlyLockedAppSettings(for: app) }
     }
 
     private func protect(_ action: HostProtectionAction, app: LCManagedApp) {
@@ -812,16 +817,36 @@ struct AppsView: View {
         Task {
             defer { updatingProtection = false }
             let actions = HostActionClient()
-            let changed = await actions.updateProtection(action, for: app)
-            if protectedApps == nil {
+            let result = await actions.changeProtection(action, for: app)
+            if result == .changed && action == .lock && protectionSessionID == nil {
+                if let updated = await actions.newlyLockedAppSettings(for: app),
+                   scenePhase != .background, isSelected, !appDetailsPath.isEmpty || legacyAppDetails != nil {
+                    newlyLockedSettingsApp = updated
+                } else if let apps = await actions.protectedApps(authenticate: false),
+                          let updated = apps.first(where: { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }),
+                          scenePhase != .background, isSelected, !appDetailsPath.isEmpty || legacyAppDetails != nil {
+                    protectionSessionID = UUID()
+                    protectionTarget = app.id
+                    protectedApps = [updated]
+                } else {
+                    closeAppDetails()
+                }
+            }
+            if protectionSessionID == nil && newlyLockedSettingsApp == nil {
                 await actions.closeProtectionSession()
             }
-            protectionFailed = !changed
-            if changed {
+            protectionFailed = result == .refused
+            if result == .changed {
+                if action == .hide || action == .unhide || (action == .unlock && app.isHidden) {
+                    closeAppDetails()
+                }
                 if action == .hide {
                     lockedPreviews?.removeAll { $0.id == app.id }
                 }
                 await refresh()
+                if action == .unlock || action == .hide {
+                    closeNewlyLockedSettings()
+                }
             }
         }
     }
@@ -925,9 +950,19 @@ struct AppsView: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
     private func details(for app: LCManagedApp, isDemo: Bool) -> some View {
-        let current = snapshot?.apps.first { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }
-        return AppDetailView(app: current ?? app, isDemo: isDemo, reload: refresh)
+        let matches: (LCManagedApp) -> Bool = { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }
+        let scoped = newlyLockedSettingsApp.flatMap { matches($0) ? $0 : nil }
+        let current = scoped ?? protectedApps?.first(where: matches) ??
+            snapshot?.apps.first(where: { !$0.isLocked && matches($0) })
+        if let displayed = current ?? (snapshot == nil || isDemo ? app : nil) {
+            AppDetailView(app: displayed, isDemo: isDemo, reload: refresh, updatingProtection: updatingProtection,
+                          canProtect: !isDemo && displayed.bundleIdentifier != Bundle.main.bundleIdentifier &&
+                            HostActionClient().canManageProtectedApps,
+                          updateProtection: protect)
+                .privacySensitive(displayed.isHidden || displayed.isLocked)
+        }
     }
 
     private func openAppDetails(_ app: LCManagedApp) {
@@ -936,6 +971,11 @@ struct AppsView: View {
         } else {
             legacyAppDetails = app
         }
+    }
+
+    private func closeAppDetails() {
+        appDetailsPath.removeAll()
+        legacyAppDetails = nil
     }
 
     private func appLabel(_ app: LCManagedApp, image: UIImage?) -> some View {
