@@ -102,7 +102,7 @@ struct GuestLinkBrowser: View {
             }
         }
         .sheet(isPresented: $sharesPage) {
-            SharePage(url: currentURL)
+            ShareURLSheet(url: currentURL)
         }
     }
 
@@ -138,16 +138,6 @@ struct GuestLinkBrowser: View {
         func makeUIView(context: Context) -> WKWebView { webView }
 
         func updateUIView(_ uiView: WKWebView, context: Context) {}
-    }
-
-    private struct SharePage: UIViewControllerRepresentable {
-        let url: URL
-
-        func makeUIViewController(context: Context) -> UIActivityViewController {
-            UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        }
-
-        func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
     }
 
     @MainActor

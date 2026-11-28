@@ -1,0 +1,219 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index c20a711..9162c61 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -160,6 +160,15 @@ @protocol LCMAppStorageMover
+ + (NSString *)moveSources:(NSArray<NSURL *> *)sources toDestinations:(NSArray<NSURL *> *)destinations;
+ @end
+ 
++@protocol LCMMultipleHostUtility
+++ (NSInteger)store;
+++ (BOOL)isAppGroupAltStoreLike;
+++ (NSString *)getStoreName;
+++ (NSURL *)archiveIPAWithBundleName:(NSString *)name includingExtraInfoDict:(NSDictionary *)info
++                         fromBundle:(NSBundle *)bundle temporaryDirectory:(NSURL *)temporaryDirectory
++                              error:(NSError **)error;
++@end
++
+ @interface UNUserNotificationCenter (LCMHostNotifications)
+ @property(nonatomic, copy) NSString *bundleIdentifier;
+ @end
+@@ -168,6 +177,28 @@ static BOOL LCMCanUseHostSettings(void) {
+     return !isLiveProcess && !isSideStore && [lcGuestAppId isEqual:@"com.boa-z.LCAppManager"];
+ }
+ 
++static NSDictionary *LCMMultipleHostSettings(Class<LCMMultipleHostUtility> utility) {
++    NSInteger store = [utility store];
++    BOOL compatibleGroup = [utility isAppGroupAltStoreLike];
++    if (!utility || (!compatibleGroup && store != 0 && store != 1)) return nil;
++    BOOL primary = [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"];
++    NSMutableArray *priority = [NSMutableArray array];
++    for (NSString *scheme in [LCSharedUtils lcUrlSchemes]) {
++        NSURL *url = [NSURL URLWithString:[scheme stringByAppendingString:@"://"]];
++        if ([scheme isEqual:@"livecontainer"] || [UIApplication.sharedApplication canOpenURL:url]) {
++            [priority addObject:scheme];
++        }
++    }
++    return @{
++        @"primary": @(primary), @"priority": priority,
++        @"canInstall": @(primary && compatibleGroup && lcAppGroupPath.length > 0),
++        @"builtInSideStore": @(sideStoreExist),
++        @"store": [utility getStoreName] ?: @"Unknown Store",
++        @"gameCategory": @([lcUserDefaults boolForKey:@"LCMultiAllowGameCategory"]),
++        @"gameMode": @([lcUserDefaults boolForKey:@"LCMultiAllowGameMode"])
++    };
++}
++
+ static NSDictionary *LCMSigningSnapshot(void) {
+     NSUserDefaults *settings = lcSharedDefaults ?: lcUserDefaults;
+     NSString *group = [LCSharedUtils appGroupID];
+@@ -786,6 +817,93 @@ +(NSData *)lcManagerMultitaskSettingsV1:(NSData *)request {
+     return nil;
+ }
+ 
+++(NSDictionary *)lcManagerMultipleHostsV1:(NSDictionary *)request {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread || ![request isKindOfClass:NSDictionary.class]) return nil;
++    LCMHostAppInfoClass();
++    Class<LCMMultipleHostUtility> utility = NSClassFromString(@"LCUtils");
++    NSDictionary *current = LCMMultipleHostSettings(utility);
++    NSString *operation = request[@"operation"];
++    if ([operation isEqual:@"read"]) return current;
++    if (![current[@"primary"] boolValue]) return nil;
++    if ([operation isEqual:@"priority"]) {
++        NSArray *value = request[@"value"];
++        NSArray *installed = current[@"priority"];
++        if (!lcSharedDefaults || ![request[@"expected"] isEqual:installed] ||
++            ![value isKindOfClass:NSArray.class] || value.count != installed.count ||
++            ![[NSSet setWithArray:value] isEqual:[NSSet setWithArray:installed]]) return nil;
++        [lcSharedDefaults setObject:value forKey:@"LCMultiLaunchPriority"];
++    } else if ([operation isEqual:@"gameCategory"] || [operation isEqual:@"gameMode"]) {
++        id value = request[@"value"];
++        if (!LCMIsBoolean(value)) return nil;
++        NSString *key = [operation isEqual:@"gameCategory"] ? @"LCMultiAllowGameCategory" : @"LCMultiAllowGameMode";
++        [lcUserDefaults setBool:[value boolValue] forKey:key];
++    } else {
++        return nil;
++    }
++    return LCMMultipleHostSettings(utility);
++}
++
+++(void)lcManagerArchiveHostV1:(NSDictionary *)request completion:(void (^)(NSDictionary *))completion {
++    static BOOL exporting;
++    if (!completion) return;
++    if (!NSThread.isMainThread || exporting || lcmActiveInstallID || lcmAppSigning ||
++        ![request isKindOfClass:NSDictionary.class]) {
++        completion(@{@"state": @"busy"});
++        return;
++    }
++    NSDictionary *current = [self lcManagerMultipleHostsV1:@{@"operation": @"read"}];
++    id name = request[@"name"];
++    id builtIn = request[@"builtIn"];
++    if (![current[@"canInstall"] boolValue] || !LCMIsBoolean(builtIn) ||
++        ([builtIn boolValue] && ![current[@"builtInSideStore"] boolValue]) ||
++        !([name isEqual:@"LiveContainer2"] || [name isEqual:@"LiveContainer3"]) ||
++        !lcmHostTemporaryPath.length) {
++        completion(@{@"state": @"unavailable"});
++        return;
++    }
++    NSMutableDictionary *extraInfo = [NSMutableDictionary dictionary];
++    if ([current[@"gameCategory"] boolValue]) extraInfo[@"LSApplicationCategoryType"] = @"public.app-category.games";
++    if ([current[@"gameMode"] boolValue]) {
++        extraInfo[@"GCSupportsGameMode"] = @YES;
++        extraInfo[@"LSSupportsGameMode"] = @YES;
++    }
++    NSURL *temporary = [[NSURL fileURLWithPath:lcmHostTemporaryPath isDirectory:YES]
++                        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
++    Class<LCMMultipleHostUtility> utility = NSClassFromString(@"LCUtils");
++    exporting = YES;
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++        NSError *error = nil;
++        NSURL *archive = [utility archiveIPAWithBundleName:name includingExtraInfoDict:extraInfo
++                                               fromBundle:lcMainBundle temporaryDirectory:temporary error:&error];
++        dispatch_async(dispatch_get_main_queue(), ^{
++            exporting = NO;
++            if (!archive || error) {
++                [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
++                completion(@{@"state": @"failed", @"message": error.localizedDescription ?: @"Couldn’t Create LiveContainer IPA"});
++                return;
++            }
++            if (![builtIn boolValue]) {
++                completion(@{@"state": @"share", @"url": archive});
++                return;
++            }
++            NSData *bookmark = [archive bookmarkDataWithOptions:(1 << 11) includingResourceValuesForKeys:nil
++                                                 relativeToURL:nil error:nil];
++            if (!bookmark.length || !lcSharedDefaults || !sideStoreExist || lcmActiveInstallID || lcmAppSigning) {
++                [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
++                completion(@{@"state": @"failed"});
++                return;
++            }
++            [lcSharedDefaults setObject:bookmark forKey:@"LCLaunchExtensionFileBookmark"];
++            [lcUserDefaults setObject:@"builtinSideStore" forKey:@"selected"];
++            [lcUserDefaults removeObjectForKey:@"selectedContainer"];
++            [lcUserDefaults setObject:archive.absoluteString forKey:@"launchAppUrlScheme"];
++            [lcUserDefaults synchronize];
++            [LCSharedUtils launchToGuestAppWithClassicMode:0];
++            completion(@{@"state": @"opened"});
++        });
++    });
++}
++
+ +(NSData *)lcManagerJITSettingsV1:(NSData *)data {
+     if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
+         ![data isKindOfClass:NSData.class] || data.length > 16384) return nil;
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.h b/LiveContainerSwiftUI/Utilities/LCUtils.h
+index cba21e1..6d802d7 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.h
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.h
+@@ -30,6 +30,8 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
+ 
+ + (void)validateJITLessSetupWithCompletionHandler:(void (^)(BOOL success, NSError *error))completionHandler;
+ + (NSURL *)archiveIPAWithBundleName:(NSString*)newBundleName includingExtraInfoDict:(NSDictionary *)extraInfoDict error:(NSError **)error;
+++ (NSURL *)archiveIPAWithBundleName:(NSString *)newBundleName includingExtraInfoDict:(NSDictionary *)extraInfoDict
++                         fromBundle:(NSBundle *)bundle temporaryDirectory:(NSURL *)tmpPath error:(NSError **)error;
+ + (NSData *)certificateData;
+ + (void)launchMultitaskGuestApp:(NSString *)displayName completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler API_AVAILABLE(ios(16.0));
+ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index c1fcb11..7ac1b93 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -334,12 +334,17 @@ + (void)validateJITLessSetupWithCompletionHandler:(void (^)(BOOL success, NSErro
+ }
+ 
+ + (NSURL *)archiveIPAWithBundleName:(NSString*)newBundleName includingExtraInfoDict:(NSDictionary *)extraInfoDict error:(NSError **)error {
++    return [self archiveIPAWithBundleName:newBundleName includingExtraInfoDict:extraInfoDict
++                              fromBundle:NSBundle.mainBundle temporaryDirectory:NSFileManager.defaultManager.temporaryDirectory
++                                   error:error];
++}
++
+++ (NSURL *)archiveIPAWithBundleName:(NSString *)newBundleName includingExtraInfoDict:(NSDictionary *)extraInfoDict
++                         fromBundle:(NSBundle *)bundle temporaryDirectory:(NSURL *)tmpPath error:(NSError **)error {
+     if (*error) return nil;
+ 
+     NSFileManager *manager = NSFileManager.defaultManager;
+-    NSURL *bundlePath = NSBundle.mainBundle.bundleURL;
+-
+-    NSURL *tmpPath = manager.temporaryDirectory;
++    NSURL *bundlePath = bundle.bundleURL;
+ 
+     NSURL *tmpPayloadPath = [tmpPath URLByAppendingPathComponent:@"LiveContainer2/Payload"];
+     [manager removeItemAtURL:tmpPayloadPath error:nil];
+@@ -386,8 +391,13 @@ + (NSURL *)archiveIPAWithBundleName:(NSString*)newBundleName includingExtraInfoD
+     
+     // MARK: patch main executable
+     // we remove the teamId after app group id so it can be correctly signed by AltSign.
+-    NSString* entitlementXML = getExecutableEntitlementXML(NSBundle.mainBundle.executablePath);
++    NSString* entitlementXML = getExecutableEntitlementXML(bundle.executablePath);
+     NSData *plistData = [entitlementXML dataUsingEncoding:NSUTF8StringEncoding];
++    if (!plistData.length) {
++        *error = [NSError errorWithDomain:@"archiveIPAWithBundleName" code:-1
++                                 userInfo:@{NSLocalizedDescriptionKey:@"The LiveContainer executable has no signing entitlements."}];
++        return nil;
++    }
+     NSMutableDictionary *dict = [NSPropertyListSerialization propertyListWithData:plistData
+                                                                           options:NSPropertyListMutableContainers
+                                                                            format:nil
+@@ -442,7 +452,9 @@ + (NSURL *)archiveIPAWithBundleName:(NSString*)newBundleName includingExtraInfoD
+     }
+     
+     NSData* newEntitlementData = [NSPropertyListSerialization dataWithPropertyList:dict format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
++    if (!newEntitlementData) return nil;
+     [LCUtils loadStoreFrameworksWithError2:error];
++    if (*error) return nil;
+     BOOL adhocSignSuccess = [NSClassFromString(@"ZSigner") adhocSignMachOAtPath:execFromPath.path bundleId:infoDict[@"CFBundleIdentifier"] entitlementData:newEntitlementData];
+     if (!adhocSignSuccess) {
+         *error = [NSError errorWithDomain:@"archiveIPAWithBundleName" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"Failed to adhoc sign main executable!"}];
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+index f50dba6..694f8fd 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
++++ b/LiveContainerSwiftUI/Utilities/LCUtilsExtensions.swift
+@@ -243,7 +243,7 @@ extension LCUtils {
+         return true
+     }
+     
+-    public static func getStoreName() -> String {
++    @objc public static func getStoreName() -> String {
+         switch LCUtils.store() {
+         case .AltStore:
+             return "AltStore"

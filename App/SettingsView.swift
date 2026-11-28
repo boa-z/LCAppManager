@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var hasDataManagement = false
     @State private var hasStorageManagement = false
     @State private var signing: HostSigningStatus?
+    @State private var multipleInstances: HostMultipleInstances?
     @State private var jitSettings: HostJITSettings?
     @State private var canClearNotifications = false
     @State private var confirmsNotificationsCleanup = false
@@ -45,14 +46,27 @@ struct SettingsView: View {
                         Text("Open the original interface once, or turn off the default to restore it on future launches.")
                     }
                 }
-                if hasMultitaskSettings {
+                signingSection
+                if let multipleInstances {
                     Section {
-                        NavigationLink("Multitask") {
-                            MultitaskSettingsView()
+                        if multipleInstances.primary {
+                            NavigationLink("Multiple LiveContainers") {
+                                MultipleLiveContainersView(settings: multipleInstances)
+                            }
+                        } else {
+                            Text("This is the second LiveContainer")
+                                .foregroundStyle(.secondary)
+                            NavigationLink("JITLess Diagnose") { SigningDiagnosticsView() }
                         }
+                    } footer: {
+                        Text("By installing multiple LiveContainers, and converting apps to Shared Apps, you can open one app between all LiveContainers with most of its data and settings.")
                     }
                 }
-                signingSection
+                if hasMultitaskSettings {
+                    Section {
+                        NavigationLink("Multitask") { MultitaskSettingsView() }
+                    }
+                }
                 if let settings = Binding($jitSettings) {
                     JITSettingsSection(settings: settings, failed: $failed)
                 }
@@ -146,6 +160,7 @@ struct SettingsView: View {
                 hasDataManagement = actions.canCleanUnusedData
                 hasStorageManagement = actions.canReadStorage
                 signing = actions.signingStatus()
+                multipleInstances = actions.multipleInstances()
                 jitSettings = actions.jitSettings()
                 canClearNotifications = actions.canClearHostNotifications()
                 emulator = actions.emulatorPreference()

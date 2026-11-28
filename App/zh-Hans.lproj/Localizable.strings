@@ -1,4 +1,16 @@
 "Settings" = "设置";
+"Multiple LiveContainers" = "多LiveContainer";
+"This is the second LiveContainer" = "这是第二个LiveContainer";
+"By installing multiple LiveContainers, and converting apps to Shared Apps, you can open one app between all LiveContainers with most of its data and settings." = "通过安装多个LiveContainer，并将App变为共享App，你可以在这些LiveContainer间共享安装的App及其数据，并同时运行多个App。";
+"Install Another LiveContainer" = "安装另一个LiveContainer";
+"Launch Priority" = "启动优先级";
+"Drag LiveContainers to choose which one is tried first when launching shared apps." = "拖动 LiveContainer 来设置启动共享 App 时的尝试顺序。";
+"Miscellaneous" = "杂项";
+"Set Category as Game" = "设置类别为游戏";
+"Allow Game Mode" = "允许游戏模式";
+"Install with Built-in SideStore" = "使用内置SideStore安装";
+"LiveContainer will generate the ipa for another LiveContainer. Please share it to %@ to install it, Continue?" = "LiveContainer将会生成另一个LiveContainer的IPA，请将其分享至%@以安装。要继续吗？";
+"Unsupported installation method. Please use AltStore or SideStore to setup this feature." = "安装方式不受支持。请使用SideStore或AltStore安装来使用此功能。";
 "Bundle Folder" = "包文件名";
 "Remark" = "备注";
 "Enter remark..." = "输入备注...";

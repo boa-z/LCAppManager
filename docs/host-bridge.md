@@ -170,6 +170,10 @@ ZSign resolves its sibling OpenSSL framework relative to its own binary. This ke
 
 **JITLess Diagnose** displays Host signing status and reads entitlements from the retained Host and LiveProcess executables. **Check Certificate** uses the native certificate validation request, including its network revocation lookup. **Test JITLess Mode** uses the Host’s packaged test library, the existing signer and the operating system’s signature check. Store-based certificate import remains a separate workflow.
 
+**Multiple LiveContainers** uses the Host's store and App Group checks. The primary instance lists LiveContainer2 and LiveContainer3 and shows the installed instances in the order returned by `LCSharedUtils.lcUrlSchemes`. Reordering writes `LCMultiLaunchPriority` in shared preferences after checking that the installed instances and the order on screen still match. The game category and Game Mode switches use the primary Host's native preferences.
+
+The installation buttons call the stock secondary-instance archiver with the retained Host bundle and a unique Host temporary directory. The resulting IPA follows the native naming, executable, entitlement and bundle metadata rules. **Continue** presents the iOS share sheet. **Install with Built-in SideStore** submits the stock file bookmark and relaunches into built-in SideStore using the Host's classic entry point. Signing and installing the generated copy require a supported installation of the Host.
+
 **Settings → JIT** offers the seven LiveContainer JIT enablers. SideJITServer shows Address and UDID, and JitStreamer-EB shows Address. Edits save immediately through `lcManagerJITSettingsV1:` to the Host’s existing `LCJITEnablerType`, `LCSideJITServerAddress`, and `LCDeviceUDID` preferences. The original launcher and JIT runtime consume the same values. Settings do not contact a JIT server or activate JIT. Validate activation separately on a signed device.
 
 **Clear Notifications** uses the Host bundle identifier with LiveContainer’s existing notification-center targeting mechanism. It submits removal of delivered and pending notifications and resets the badge after the user confirms.

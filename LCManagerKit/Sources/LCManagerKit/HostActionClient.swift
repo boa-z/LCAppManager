@@ -9,6 +9,64 @@ public struct HostActionClient: Sendable {
     public init() {}
 
     @MainActor
+    public func multipleInstances() -> HostMultipleInstances? {
+        multipleInstances(["operation": "read"])
+    }
+
+    @MainActor
+    public func setInstancePriority(_ order: [HostMultipleInstances.Instance],
+                                    expected: [HostMultipleInstances.Instance]) -> HostMultipleInstances? {
+        multipleInstances(["operation": "priority", "value": order.map(\.rawValue), "expected": expected.map(\.rawValue)])
+    }
+
+    @MainActor
+    public func setInstanceOption(_ option: HostMultipleInstances.InstallationOption,
+                                  enabled: Bool) -> HostMultipleInstances? {
+        multipleInstances(["operation": option.rawValue, "value": enabled])
+    }
+
+    @MainActor
+    private func multipleInstances(_ request: [String: Any]) -> HostMultipleInstances? {
+        guard let fields = invoke(request as NSDictionary, using: "lcManagerMultipleHostsV1:") as? [String: Any]
+        else { return nil }
+        return HostMultipleInstances(fields)
+    }
+
+    @MainActor
+    public func archiveInstance(_ instance: HostMultipleInstances.Instance,
+                                builtInSideStore: Bool) async -> HostMultipleInstances.ArchiveResult {
+        #if os(iOS)
+        guard instance != .primary,
+              let (method, selector) = bridgeMethod(named: "lcManagerArchiveHostV1:completion:",
+                                                    resultType: "v", argumentTypes: ["@", "@?"]) else {
+            return .unavailable
+        }
+        typealias Completion = @convention(block) (NSDictionary) -> Void
+        typealias Archive = @convention(c) (AnyClass, Selector, NSDictionary, @escaping Completion) -> Void
+        let archive = unsafeBitCast(method_getImplementation(method), to: Archive.self)
+        return await withCheckedContinuation { continuation in
+            archive(UserDefaults.self, selector, ["name": instance.name, "builtIn": builtInSideStore]) { result in
+                switch result["state"] as? String {
+                case "share":
+                    guard let url = result["url"] as? URL, url.isFileURL,
+                          url.lastPathComponent == "\(instance.name).ipa" else {
+                        continuation.resume(returning: .failed(nil))
+                        return
+                    }
+                    continuation.resume(returning: .share(url))
+                case "opened": continuation.resume(returning: .opened)
+                case "busy": continuation.resume(returning: .busy)
+                case "unavailable": continuation.resume(returning: .unavailable)
+                default: continuation.resume(returning: .failed(result["message"] as? String))
+                }
+            }
+        }
+        #else
+        return .unavailable
+        #endif
+    }
+
+    @MainActor
     public func signingStatus() -> HostSigningStatus? {
         signingSettings(["operation": "read"])
     }
