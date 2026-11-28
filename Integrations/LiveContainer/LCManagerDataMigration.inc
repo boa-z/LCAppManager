@@ -1,23 +1,87 @@
-static int LCMOpenMigrationTweaks(NSURL *applications, BOOL create) {
-    int parent = open(applications.URLByDeletingLastPathComponent.fileSystemRepresentation,
-                      O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (parent < 0) {
-        return -1;
+static int LCMOpenMigrationStorage(NSURL *applications, NSArray<NSString *> *components, BOOL create) {
+    int directory = open(applications.URLByDeletingLastPathComponent.fileSystemRepresentation,
+                         O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    for (NSString *component in components) {
+        if (directory < 0) {
+            break;
+        }
+        const char *name = component.fileSystemRepresentation;
+        int child = -1;
+        if (!create || mkdirat(directory, name, 0700) == 0 || errno == EEXIST) {
+            child = openat(directory, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        }
+        int failure = errno;
+        close(directory);
+        errno = failure;
+        directory = child;
     }
-    int tweaks = -1;
-    if (!create || mkdirat(parent, "Tweaks", 0700) == 0 || errno == EEXIST) {
-        tweaks = openat(parent, "Tweaks", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    }
-    int failure = errno;
-    close(parent);
-    errno = failure;
-    return tweaks;
+    return directory;
 }
 
 static BOOL LCMDistinctMigrationRoots(int source, int destination) {
     struct stat original, target;
     return fstat(source, &original) == 0 && fstat(destination, &target) == 0 &&
         (original.st_dev != target.st_dev || original.st_ino != target.st_ino);
+}
+
+static NSArray<NSData *> *LCMAppGroupEntries(int directory) {
+    int duplicate = openat(directory, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (duplicate < 0) {
+        return nil;
+    }
+    DIR *stream = fdopendir(duplicate);
+    if (!stream) {
+        close(duplicate);
+        return nil;
+    }
+    NSMutableArray *names = [NSMutableArray array];
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(stream);
+        if (!entry) {
+            BOOL complete = errno == 0;
+            closedir(stream);
+            return complete ? names : nil;
+        }
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            [names addObject:[NSData dataWithBytes:entry->d_name length:entry->d_namlen + 1]];
+        }
+    }
+}
+
+static NSDictionary *LCMTransferAppGroup(NSURL *source, NSURL *destination) {
+    NSArray *components = @[@"Data", @"AppGroup"];
+    int sourceDirectory = LCMOpenMigrationStorage(source, components, YES);
+    int targetDirectory = LCMOpenMigrationStorage(destination, components, YES);
+    NSDictionary *result = nil;
+    if (sourceDirectory >= 0 && targetDirectory >= 0 &&
+        LCMDistinctMigrationRoots(sourceDirectory, targetDirectory)) {
+        NSArray<NSData *> *targetEntries = LCMAppGroupEntries(targetDirectory);
+        if (targetEntries.count) {
+            result = @{@"state": @"destinationNotEmpty"};
+        } else if (targetEntries) {
+            NSArray<NSData *> *entries = LCMAppGroupEntries(sourceDirectory);
+            if (entries) {
+                NSUInteger moved = 0;
+                for (NSData *entry in entries) {
+                    const char *name = entry.bytes;
+                    if (renameatx_np(sourceDirectory, name, targetDirectory, name, RENAME_EXCL) != 0) {
+                        break;
+                    }
+                    moved++;
+                }
+                result = @{@"state": moved == entries.count ? @"complete" : @"incomplete",
+                           @"moved": @(moved), @"remaining": @(entries.count - moved)};
+            }
+        }
+    }
+    if (sourceDirectory >= 0) {
+        close(sourceDirectory);
+    }
+    if (targetDirectory >= 0) {
+        close(targetDirectory);
+    }
+    return result;
 }
 
 static NSUInteger LCMMoveUnreferencedEntries(NSArray *names, int source, int destination, NSSet *references,
@@ -64,13 +128,19 @@ static NSDictionary *LCMMoveDanglingFoldersRequest(NSData *data, NSString *home,
     if (!privateRoot || !sharedRoot || [privateRoot.path isEqual:sharedRoot.path]) {
         return nil;
     }
-    if ([request[@"operation"] isEqual:@"capabilities"]) {
-        return @{@"moveDangling": @YES};
+    id operation = request[@"operation"];
+    if ([operation isEqual:@"capabilities"]) {
+        return @{@"moveDangling": @YES, @"moveAppGroup": @YES};
     }
-    if (![request[@"operation"] isEqual:@"move"]) {
+    BOOL toPrivate = [operation isEqual:@"moveAppGroupToPrivate"];
+    BOOL toShared = [operation isEqual:@"moveAppGroupToShared"];
+    if (!toPrivate && !toShared && ![operation isEqual:@"move"]) {
         return nil;
     }
     @synchronized (NSUserDefaults.class) {
+        if (toPrivate || toShared) {
+            return toPrivate ? LCMTransferAppGroup(sharedRoot, privateRoot) : LCMTransferAppGroup(privateRoot, sharedRoot);
+        }
         if (LCMWorkspaceTweakSigning || LCMWorkspaceTweakWriters) {
             return nil;
         }
@@ -81,12 +151,12 @@ static NSDictionary *LCMMoveDanglingFoldersRequest(NSData *data, NSString *home,
         }
         int sharedData = LCMOpenDataRoot(home, group, @"shared", NO);
         BOOL dataAbsent = sharedData < 0 && errno == ENOENT;
-        int sharedTweaks = LCMOpenMigrationTweaks(sharedRoot, NO);
+        int sharedTweaks = LCMOpenMigrationStorage(sharedRoot, @[@"Tweaks"], NO);
         BOOL tweaksAbsent = sharedTweaks < 0 && errno == ENOENT;
         NSArray *dataNames = dataAbsent ? @[] : LCMDirectoryNames(sharedData);
         NSArray *tweakNames = tweaksAbsent ? @[] : LCMDirectoryNames(sharedTweaks);
         int privateData = dataNames.count ? LCMOpenDataRoot(home, nil, @"private", YES) : -1;
-        int privateTweaks = tweakNames.count ? LCMOpenMigrationTweaks(privateRoot, YES) : -1;
+        int privateTweaks = tweakNames.count ? LCMOpenMigrationStorage(privateRoot, @[@"Tweaks"], YES) : -1;
         NSDictionary *result = nil;
         if (dataNames && tweakNames &&
             (!dataNames.count || LCMDistinctMigrationRoots(sharedData, privateData)) &&

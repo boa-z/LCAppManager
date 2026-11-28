@@ -1004,6 +1004,52 @@ static void TestDanglingFolderMigration(NSURL *base) {
     }
 }
 
+static void TestAppGroupTransfer(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Migration/Home" isDirectory:YES];
+    NSURL *group = [base URLByAppendingPathComponent:@"Migration/Group" isDirectory:YES];
+    NSURL *source = [home URLByAppendingPathComponent:@"Documents/Data/AppGroup" isDirectory:YES];
+    NSURL *target = [group URLByAppendingPathComponent:@"LiveContainer/Data/AppGroup" isDirectory:YES];
+    NSURL *payload = [source URLByAppendingPathComponent:@"group.fixture" isDirectory:YES];
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([files createDirectoryAtURL:payload withIntermediateDirectories:YES attributes:nil error:NULL] &&
+          [files createDirectoryAtURL:target withIntermediateDirectories:YES attributes:nil error:NULL],
+          @"Could not create App Group transfer fixtures");
+    NSData *contents = [@"payload" dataUsingEncoding:NSUTF8StringEncoding];
+    Check([contents writeToURL:[payload URLByAppendingPathComponent:@"state.bin"] atomically:YES] &&
+          [contents writeToURL:[source URLByAppendingPathComponent:@".source-metadata"] atomically:YES],
+          @"Could not write transfer data");
+    NSDictionary *(^run)(NSString *, BOOL) = ^NSDictionary *(NSString *operation, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
+        return LCMMoveDanglingFoldersRequest(request, home.path, group.path, primary, ^BOOL(__unused NSString *name) {
+            return NO;
+        });
+    };
+    NSString *toShared = @"moveAppGroupToShared";
+    NSString *toPrivate = @"moveAppGroupToPrivate";
+    Check(run(toShared, NO) == nil && [run(@"capabilities", YES)[@"moveAppGroup"] isEqual:@YES],
+          @"Incorrect App Group transfer capability");
+    NSURL *conflict = [target URLByAppendingPathComponent:@".occupied"];
+    Check([contents writeToURL:conflict atomically:YES] &&
+          [run(toShared, YES)[@"state"] isEqual:@"destinationNotEmpty"] &&
+          [files fileExistsAtPath:payload.path] && [files removeItemAtURL:conflict error:NULL],
+          @"App Group transfer did not guard a nonempty destination");
+    Check([files removeItemAtURL:target error:NULL] &&
+          [files createSymbolicLinkAtURL:target withDestinationURL:source error:NULL] &&
+          run(toShared, YES) == nil && [files fileExistsAtPath:payload.path] &&
+          [files removeItemAtURL:target error:NULL], @"App Group transfer traversed a symlink");
+    NSDictionary *outbound = run(toShared, YES);
+    Check([outbound[@"state"] isEqual:@"complete"] && [outbound[@"moved"] isEqual:@2] &&
+          ![files fileExistsAtPath:payload.path] &&
+          [[NSData dataWithContentsOfURL:[target URLByAppendingPathComponent:@"group.fixture/state.bin"]] isEqual:contents] &&
+          [files fileExistsAtPath:[target URLByAppendingPathComponent:@".source-metadata"].path],
+          @"App Group transfer lost data going to shared storage");
+    NSDictionary *inbound = run(toPrivate, YES);
+    Check([inbound[@"state"] isEqual:@"complete"] && [inbound[@"moved"] isEqual:@2] &&
+          [[NSData dataWithContentsOfURL:[payload URLByAppendingPathComponent:@"state.bin"]] isEqual:contents] &&
+          [files contentsOfDirectoryAtPath:target.path error:NULL].count == 0,
+          @"App Group transfer lost data coming back to private storage");
+}
+
 static void TestBulkCleanup(NSURL *base) {
     NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
     NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
@@ -1318,6 +1364,7 @@ int main(int argc, char *argv[]) {
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
         TestDanglingFolderMigration(base);
+        TestAppGroupTransfer(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

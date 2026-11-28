@@ -521,6 +521,37 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testAppGroupTransferRoundTrip() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let root = URL(fileURLWithPath: fixture).appendingPathComponent("Migration")
+        let source = root.appendingPathComponent("Home/Documents/Data/AppGroup/group.fixture/state.bin")
+        let target = root.appendingPathComponent("Group/LiveContainer/Data/AppGroup/group.fixture/state.bin")
+        let original = try Data(contentsOf: source)
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let moveToShared = app.buttons["Move Private App Group to Shared Documents Folder"]
+        XCTAssertTrue(moveToShared.waitForExistence(timeout: 5), app.debugDescription)
+        moveToShared.tap()
+        let result = app.alerts["App Group Transfer"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(try Data(contentsOf: target), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        result.buttons["OK"].tap()
+
+        app.buttons["Move Shared App Group Files to Private Documents Folder"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @MainActor
     func testTweakSigningShowsProgressAndFailure() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

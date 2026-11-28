@@ -7,11 +7,20 @@ struct DataManagementView: View {
     @State private var error = false
     @State private var outcome: HostActionClient.UnusedDataCleanup?
     @State private var canMove = false
+    @State private var canTransfer = false
     @State private var moveFailed = false
     @State private var migration: HostActionClient.DanglingFolderMigration?
+    @State private var transferResult: HostActionClient.AppGroupTransferResult?
+    @State private var transferFailed = false
 
     var body: some View {
         Form {
+            if canTransfer {
+                Button("Move Private App Group to Shared Documents Folder") { transfer(.toShared) }
+                    .disabled(busy)
+                Button("Move Shared App Group Files to Private Documents Folder") { transfer(.toPrivate) }
+                    .disabled(busy)
+            }
             if canMove {
                 Button("Move Dangling Folders Out of App Group", action: move)
                     .disabled(busy)
@@ -25,7 +34,11 @@ struct DataManagementView: View {
         }
         .navigationTitle("Data Management")
         .navigationBarTitleDisplayMode(.inline)
-        .task { canMove = HostActionClient().canMoveDanglingFolders }
+        .task {
+            let actions = HostActionClient()
+            canMove = actions.canMoveDanglingFolders
+            canTransfer = actions.canTransferAppGroup
+        }
         .alert("Clean Unused Data Folders", isPresented: Binding(
             get: { review != nil },
             set: { if !$0 { review = nil } }
@@ -57,6 +70,26 @@ struct DataManagementView: View {
             } else {
                 Text("\(result.removed) unused data folders were removed.")
             }
+        }
+        .alert("App Group Transfer", isPresented: Binding(
+            get: { transferResult != nil },
+            set: { if !$0 { transferResult = nil } }
+        ), presenting: transferResult) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { result in
+            switch result {
+            case .destinationNotEmpty:
+                Text("The destination App Group folder contains files. Move them out first and try again.")
+            case .complete(let moved):
+                Text("Moved \(moved) App Group items.")
+            case .incomplete(let moved, let remaining):
+                Text("Moved \(moved) App Group items. \(remaining) items remain in the source folder.")
+            }
+        }
+        .alert("Couldn’t Transfer App Group Files", isPresented: $transferFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The Host couldn’t verify access to both App Group folders.")
         }
         .alert("Couldn’t Move Dangling Folders", isPresented: $moveFailed) {
             Button("OK", role: .cancel) {}
@@ -110,6 +143,18 @@ struct DataManagementView: View {
             busy = false
             migration = result
             moveFailed = result == nil
+        }
+    }
+
+    private func transfer(_ direction: HostActionClient.AppGroupTransferDirection) {
+        busy = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                HostActionClient().transferAppGroup(direction)
+            }.value
+            busy = false
+            transferResult = result
+            transferFailed = result == nil
         }
     }
 }

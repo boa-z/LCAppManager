@@ -39,7 +39,39 @@ public struct HostActionClient: Sendable {
     }
 
     public var canMoveDanglingFolders: Bool {
-        (invoke(["operation": "capabilities"], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Bool])?["moveDangling"] == true
+        dataMigrationCapabilities["moveDangling"] == true
+    }
+
+    public var canTransferAppGroup: Bool {
+        dataMigrationCapabilities["moveAppGroup"] == true
+    }
+
+    private var dataMigrationCapabilities: [String: Bool] {
+        invoke(["operation": "capabilities"], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Bool] ?? [:]
+    }
+
+    public enum AppGroupTransferDirection: String, Sendable {
+        case toPrivate = "moveAppGroupToPrivate"
+        case toShared = "moveAppGroupToShared"
+    }
+
+    public enum AppGroupTransferResult: Sendable {
+        case destinationNotEmpty
+        case complete(moved: Int)
+        case incomplete(moved: Int, remaining: Int)
+    }
+
+    public func transferAppGroup(_ direction: AppGroupTransferDirection) -> AppGroupTransferResult? {
+        guard let result = invoke(["operation": direction.rawValue], using: "lcManagerMoveDanglingFoldersV1:") as? [String: Any],
+              let state = result["state"] as? String else { return nil }
+        if state == "destinationNotEmpty" { return .destinationNotEmpty }
+        guard let moved = result["moved"] as? Int, moved >= 0,
+              let remaining = result["remaining"] as? Int, remaining >= 0 else { return nil }
+        switch state {
+        case "complete" where remaining == 0: return .complete(moved: moved)
+        case "incomplete" where remaining > 0: return .incomplete(moved: moved, remaining: remaining)
+        default: return nil
+        }
     }
 
     public struct DanglingFolderMigration: Sendable {
