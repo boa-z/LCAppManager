@@ -33,7 +33,7 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var failedSwitch = false
     @State private var launchInProgress = false
-    @State private var launchingAppID: LCAppID?
+    @State private var currentLaunch: AppLaunch?
     @State private var launchError: String?
     @State private var appDetailsPath: [LCManagedApp] = []
     @State private var legacyAppDetails: LCManagedApp?
@@ -69,6 +69,12 @@ struct AppsView: View {
         let item: HostActionClient.HomeScreenItem
         let app: LCManagedApp
         let container: LCAppContainer?
+    }
+
+    private struct AppLaunch {
+        let id = UUID()
+        let appID: LCAppID
+        var signingProgress: Double?
     }
 
     private var sortMode: AppSortOrder {
@@ -503,7 +509,7 @@ struct AppsView: View {
                         Button {
                             run(app)
                         } label: {
-                            runLabel(tint: tint, busy: launchingAppID == app.id)
+                            runLabel(for: app.id, tint: tint)
                         }
                         .buttonStyle(.plain)
                         .disabled(installFraction != nil || launchInProgress)
@@ -587,7 +593,7 @@ struct AppsView: View {
                     Button {
                         openProtection(for: app, launch: true)
                     } label: {
-                        runLabel(tint: tint, busy: launchingAppID == app.id)
+                        runLabel(for: app.id, tint: tint)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Run \(app.name)")
@@ -667,7 +673,7 @@ struct AppsView: View {
                         Button {
                             run(app)
                         } label: {
-                            runLabel(tint: tint, busy: launchingAppID == app.id)
+                            runLabel(for: app.id, tint: tint)
                         }
                         .buttonStyle(.plain)
                         if app.containers.count > 1 {
@@ -980,8 +986,11 @@ struct AppsView: View {
         .accessibilityIdentifier("\(app.isHidden || app.isLocked ? "protected-app" : "app")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
     }
 
-    private func runLabel(tint: Color?, busy: Bool) -> some View {
-        Group {
+    private func runLabel(for appID: LCAppID, tint: Color?) -> some View {
+        let busy = currentLaunch?.appID == appID
+        let signing = busy ? currentLaunch?.signingProgress : nil
+        let color = tint ?? Color(red: 0.4, green: 177.0 / 255, blue: 1)
+        return Group {
             if busy {
                 ProgressView().tint(.white)
             } else {
@@ -994,7 +1003,20 @@ struct AppsView: View {
             }
         }
         .frame(width: 70, height: 32)
-        .background(tint ?? Color(red: 0.4, green: 177.0 / 255, blue: 1), in: Capsule())
+        .background {
+            if let signing {
+                color.opacity(0.2)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geometry in
+                            color.frame(width: geometry.size.width * signing)
+                        }
+                    }
+                    .clipShape(Capsule())
+            } else {
+                Capsule().fill(color)
+            }
+        }
+        .accessibilityValue(signing.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(""))
         .padding(.vertical, 6)
         .contentShape(Rectangle())
     }
@@ -1014,13 +1036,17 @@ struct AppsView: View {
     private func run(_ app: LCManagedApp, multitaskOverride: Bool? = nil) {
         guard !launchInProgress else { return }
         launchInProgress = true
-        launchingAppID = app.id
+        let launch = AppLaunch(appID: app.id)
+        currentLaunch = launch
         let container = selectedContainer(for: app)
         Task {
             acceptLaunch(await HostActionClient().launchGuest(app, container: container,
                                                               supportsNativeWindows: openNativeGuestWindow != nil,
-                                                              multitaskOverride: multitaskOverride))
-            launchingAppID = nil
+                                                              multitaskOverride: multitaskOverride) { fraction in
+                guard currentLaunch?.id == launch.id else { return }
+                currentLaunch?.signingProgress = fraction
+            })
+            currentLaunch = nil
             openRedirectedURLAfterLaunch()
         }
     }

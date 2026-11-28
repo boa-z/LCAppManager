@@ -116,6 +116,8 @@ The Host writes a pending marker before starting the Manager. The Manager clears
 
 In Host mode, tap **Run** to use the app's configured launch behavior. The Host can foreground an existing window for the selected container. Double-tap a visible app card or choose **Settings** from its context menu to open the app's settings. The context menu also selects a container and offers a one-time alternate **Run** or **Multitask** action on Hosts that expose `lcManagerLaunchInModeV1:completion:`. The override applies to that request. The Host still enforces Classic Mode, protection, and runtime requirements.
 
+For multitask launches, `lcManagerLaunchWithProgressV1:progress:completion:` forwards the native executable signer's `Progress.fractionCompleted` to the Run button. The button uses an indeterminate indicator if the executable signer does not report progress. Classic launches hand off to LiveContainer's own launcher, which presents any signing progress after the handoff.
+
 ## Signing diagnostics and notifications
 
 The **JITLess** section imports a user-selected PKCS#12 file using LiveContainer’s native ZSign certificate parser. The primary Host stores the imported data, password and update date in its existing signing preferences. **Remove Certificate** clears those preferences after confirmation. The status response contains presence flags, identifiers and dates. Certificate and password values stay with the Host after import.

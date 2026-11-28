@@ -779,7 +779,8 @@ public struct HostActionClient: Sendable {
     @MainActor
     public func launchGuest(_ app: LCManagedApp, container: LCAppContainer? = nil,
                             supportsNativeWindows: Bool = false, openURL: URL? = nil,
-                            multitaskOverride: Bool? = nil) async -> GuestLaunchResult {
+                            multitaskOverride: Bool? = nil,
+                            signingProgress: (@MainActor @Sendable (Double) -> Void)? = nil) async -> GuestLaunchResult {
         let protectedLaunch = app.isHidden || app.isLocked
         var fields: [String: Any] = launchFields(for: app, container: container)
         fields["openURL"] = openURL?.absoluteString
@@ -793,15 +794,31 @@ public struct HostActionClient: Sendable {
         fields["multitaskOverride"] = multitaskOverride
         let methodName = multitaskOverride == nil ? "lcManagerLaunchMultitaskV1:completion:" : "lcManagerLaunchInModeV1:completion:"
         let launchMethod = bridgeMethod(named: methodName, resultType: "v", argumentTypes: ["@", "@?"])
-        if multitaskOverride != nil && launchMethod == nil { return .refused(nil) }
-        if let (method, selector) = launchMethod,
+        let progressMethod = signingProgress == nil ? nil : bridgeMethod(
+            named: "lcManagerLaunchWithProgressV1:progress:completion:", resultType: "v", argumentTypes: ["@", "@?", "@?"]
+        )
+        if multitaskOverride != nil && launchMethod == nil && progressMethod == nil { return .refused(nil) }
+        if launchMethod != nil || progressMethod != nil,
            let data = try? JSONSerialization.data(withJSONObject: fields) {
             typealias Completion = @convention(block) (NSDictionary) -> Void
             typealias Launch = @convention(c) (AnyClass, Selector, NSData, @escaping Completion) -> Void
-            let launch = unsafeBitCast(method_getImplementation(method), to: Launch.self)
+            typealias Progress = @convention(block) (Double) -> Void
+            typealias LaunchWithProgress = @convention(c) (AnyClass, Selector, NSData, @escaping Progress, @escaping Completion) -> Void
             let response: [String: String] = await withCheckedContinuation { continuation in
-                launch(UserDefaults.self, selector, data as NSData) { reply in
+                let finish: Completion = { reply in
                     continuation.resume(returning: reply as? [String: String] ?? [:])
+                }
+                if let (method, selector) = progressMethod, let signingProgress {
+                    let launch = unsafeBitCast(method_getImplementation(method), to: LaunchWithProgress.self)
+                    launch(UserDefaults.self, selector, data as NSData, { fraction in
+                        guard fraction.isFinite, (0...1).contains(fraction) else { return }
+                        Task { @MainActor in signingProgress(fraction) }
+                    }, finish)
+                } else if let (method, selector) = launchMethod {
+                    let launch = unsafeBitCast(method_getImplementation(method), to: Launch.self)
+                    launch(UserDefaults.self, selector, data as NSData, finish)
+                } else {
+                    continuation.resume(returning: [:])
                 }
             }
             switch response["state"] {

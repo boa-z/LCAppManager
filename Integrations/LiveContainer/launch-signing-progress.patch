@@ -1,0 +1,116 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index a99c254..cecc88b 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -69,7 +69,8 @@ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory contain
+            multitaskOverride:(NSNumber *)multitaskOverride
+               nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
+                  openURL:(NSString *)openURL
+-                validate:(BOOL (^)(NSString *))validate completion:(void (^)(NSDictionary *))completion;
++                validate:(BOOL (^)(NSString *))validate progress:(void (^)(double))progress
++              completion:(void (^)(NSDictionary *))completion;
+ @end
+ 
+ @protocol LCMNativeWindow
+@@ -628,6 +629,11 @@ +(void)lcManagerLaunchMultitaskV1:(NSData *)data completion:(void (^)(NSDictiona
+ }
+ 
+ +(void)lcManagerLaunchInModeV1:(NSData *)data completion:(void (^)(NSDictionary *))completion {
++    [self lcManagerLaunchWithProgressV1:data progress:nil completion:completion];
++}
++
+++(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))progress
++                         completion:(void (^)(NSDictionary *))completion {
+     if (!completion) return;
+     if (isLiveProcess || !NSThread.isMainThread || lcmActiveInstallID ||
+         ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+@@ -685,7 +691,7 @@ +(void)lcManagerLaunchInModeV1:(NSData *)data completion:(void (^)(NSDictionary
+                         NSData *selection = [NSJSONSerialization dataWithJSONObject:target options:0 error:NULL];
+                         return LCMGuestLaunchURLWithProtection(selection, lcmHostHome, lcAppGroupPath, lcAppUrlScheme,
+                                                                NO, protectedLaunch) != nil;
+-                    } completion:completion];
++                    } progress:progress completion:completion];
+                 return;
+             }
+             completion(@{@"state": @"failed"});
+diff --git a/LiveContainerSwiftUI/Models/LCAppModel.swift b/LiveContainerSwiftUI/Models/LCAppModel.swift
+index daaf0c6..90212ff 100644
+--- a/LiveContainerSwiftUI/Models/LCAppModel.swift
++++ b/LiveContainerSwiftUI/Models/LCAppModel.swift
+@@ -414,7 +414,8 @@ class LCAppModel: ObservableObject, Hashable {
+         try await signApp(force: true)
+     }
+     
+-    func signApp(force: Bool = false, appTweakRoot: URL? = nil, globalTweakRoot: URL? = nil) async throws {
++    func signApp(force: Bool = false, appTweakRoot: URL? = nil, globalTweakRoot: URL? = nil,
++                 signingProgress: ((Double) -> Void)? = nil) async throws {
+         var signError : String? = nil
+         var signSuccess = false
+         defer {
+@@ -433,9 +434,12 @@ class LCAppModel: ObservableObject, Hashable {
+                     return
+                 }
+                 self.isSigningInProgress = true
+-                self.observer = signProgress.observe(\.fractionCompleted) { p, v in
++                self.observer = signProgress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] progress, _ in
++                    let fraction = progress.fractionCompleted
+                     DispatchQueue.main.async {
+-                        self.signProgress = signProgress.fractionCompleted
++                        guard let self else { return }
++                        self.signProgress = fraction
++                        signingProgress?(fraction)
+                     }
+                 }
+             }, forceSign: force)
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index eeb8abe..aa4f232 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -6,23 +6,26 @@ import UIKit
+ final class LCManagerMultitask: NSObject {
+     private static var launchInProgress = false
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:openURL:validate:progress:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, multitaskOverride: NSNumber?,
+                        nativeMode: Bool, canOpenNative: Bool,
+                        authorizedProtection: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
++                       progress: ((Double) -> Void)?,
+                        completion: @escaping (NSDictionary) -> Void) {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+                canOpenNative: canOpenNative, authorizedProtection: authorizedProtection,
+-               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate, completion: completion)
++               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate,
++               progress: progress, completion: completion)
+     }
+ 
+     private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                                hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+                                authorizedProtection: Bool, multitaskOverride: Bool?, openURL: String?,
+                                validate: @escaping (String) -> Bool,
++                               progress: ((Double) -> Void)?,
+                                completion: @escaping (NSDictionary) -> Void) {
+         guard !launchInProgress else {
+             completion(["state": "failed", "message": "LiveContainer is already starting an app."])
+@@ -84,7 +87,8 @@ final class LCManagerMultitask: NSObject {
+             let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
+                 .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
+             do {
+-                try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks)
++                try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
++                                                         signingProgress: progress)
+                 guard validate(container), LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
+                     completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
+                     return
+@@ -103,7 +107,7 @@ final class LCManagerMultitask: NSObject {
+                         launch(bundle: bundle, directory: directory, container: container, shared: shared,
+                                hostDocuments: hostDocuments, defaultMultitask: false,
+                                nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
+-                               multitaskOverride: true, openURL: nil, validate: validate) { result in
++                               multitaskOverride: true, openURL: nil, validate: validate, progress: nil) { result in
+                             if let message = result["message"] as? String {
+                                 print("Failed to restart \(directory): \(message)")
+                             }

@@ -2,6 +2,30 @@ import XCTest
 
 final class HostBridgeSmokeTests: XCTestCase {
     @MainActor
+    func testRunButtonDisplaysHostSigningProgress() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launchEnvironment["LCM_BRIDGE_SIGNING_PROGRESS"] = "1"
+        app.launch()
+
+        let run = app.buttons["run-Private-Launch & Read.app"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10), app.debugDescription)
+        run.tap()
+        let progress = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (run.value as? String)?.contains("42") == true
+        }, object: run)
+        XCTAssertEqual(XCTWaiter.wait(for: [progress], timeout: 3), .completed, app.debugDescription)
+
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            run.isEnabled && (run.value as? String)?.contains("42") != true
+        }, object: run)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 8), .completed, app.debugDescription)
+    }
+
+    @MainActor
     func testLockedCardStaysVisibleAndRunsTheSelectedCopy() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

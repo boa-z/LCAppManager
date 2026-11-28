@@ -102,6 +102,18 @@ static BOOL fixtureProtectionSession;
     return @(route != nil);
 }
 
++ (void)lcManagerLaunchWithProgressV1:(__unused NSData *)request progress:(void (^)(double))progress
+                          completion:(void (^)(NSDictionary *))completion {
+    if (!getenv("LCM_BRIDGE_SIGNING_PROGRESS")) {
+        completion(@{@"state": @"classic"});
+        return;
+    }
+    progress(0.42);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        completion(@{@"state": @"opened"});
+    });
+}
+
 + (NSDictionary *)lcManagerDataManagementFoldersV1:(__unused NSData *)request {
     const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
     if (!fixture) {
