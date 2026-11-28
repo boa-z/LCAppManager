@@ -415,7 +415,8 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         remark.typeText("x")
         XCTAssertEqual(remark.value as? String, originalRemark + "x")
         remark.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(remark.value as? String, originalRemark.isEmpty ? remark.placeholderValue : originalRemark)
+        let restoredRemark = (remark.value as? String).flatMap { $0 == remark.placeholderValue ? nil : $0 } ?? ""
+        XCTAssertEqual(restoredRemark, originalRemark)
         remark.typeText("\n")
         let newFolder = host.buttons["New Data Folder"]
         XCTAssertTrue(newFolder.isHittable, host.debugDescription)
@@ -450,6 +451,28 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let hidden = host.buttons["Unlock Hidden Apps"].firstMatch
         reveal(hidden, in: host)
         XCTAssertFalse(host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch.exists)
+    }
+
+    @MainActor
+    func testAppSettingsUseSimplifiedChineseLabels() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_APP_SETTINGS_ZH_HANS"] == "1")
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
+        let guest = try XCTUnwrap(environment["LCM_APP_SETTINGS_GUEST"])
+        host.launchArguments = ["-selected", guest, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        host.launch()
+
+        let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.press(forDuration: 1)
+        host.buttons["设置"].firstMatch.tap()
+        XCTAssertTrue(host.navigationBars[fixture].waitForExistence(timeout: 5))
+        XCTAssertTrue(host.staticTexts["包文件名"].exists)
+        let lock = host.switches["app-lock"]
+        reveal(lock, in: host)
+        XCTAssertEqual(lock.label, "锁定App")
+        XCTAssertFalse(host.switches["app-hide"].exists)
     }
 
     @MainActor
