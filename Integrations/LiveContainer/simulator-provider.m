@@ -359,6 +359,6 @@ static BOOL fixtureProtectionSession;
     return LCMAppSettingsRequest(request, [root stringByAppendingPathComponent:@"Home"],
                                 [root stringByAppendingPathComponent:@"Group"], YES, ^BOOL(NSString *folder) {
         return [folder isEqual:@"in-use"];
-    });
+    }, nil);
 }
 @end

@@ -861,7 +861,7 @@ static BOOL ChangeAppSetting(NSString *operation, NSString *scope, NSString *dir
         @"operation": operation, @"scope": scope, @"directory": directory, @"bundleIdentifier": @"test.reader",
         @"expected": expected, @"value": value
     } options:0 error:NULL];
-    return LCMAppSettingsRequest(data, home.path, group.path, primary, nil) != nil;
+    return LCMAppSettingsRequest(data, home.path, group.path, primary, nil, nil) != nil;
 }
 
 static id ContainersRequest(NSString *operation, NSString *scope, NSString *directory, NSArray *expected,
@@ -872,7 +872,7 @@ static id ContainersRequest(NSString *operation, NSString *scope, NSString *dire
     } options:0 error:NULL];
     NSData *response = LCMAppSettingsRequest(data, home.path, group.path, primary, ^BOOL(NSString *folder) {
         return [folder isEqual:@"in-use"];
-    });
+    }, nil);
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
@@ -891,7 +891,7 @@ static NSDictionary *ContainerPreferences(NSString *directory, NSString *identit
     NSData *data = [NSJSONSerialization dataWithJSONObject:request options:0 error:NULL];
     NSData *response = LCMAppSettingsRequest(data, home.path, group.path, YES, ^BOOL(NSString *folder) {
         return [folder isEqual:@"in-use"];
-    });
+    }, nil);
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
@@ -2022,22 +2022,44 @@ int main(int argc, char *argv[]) {
             @"expectedLocked": @YES, @"expectedHidden": @NO, @"value": @"Protected Data",
             @"expectedContainers": @[]} mutableCopy];
         BOOL (^containerIdle)(NSString *) = ^BOOL(__unused NSString *folder) { return NO; };
-        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, NO, containerIdle) &&
-              LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, NO, containerIdle, nil) &&
+              LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, nil),
               @"Protected container creation ignored the authorization mode");
         NSURL *protectedSettings = [privateRoot URLByAppendingPathComponent:@"Protected Container Settings.app/LCAppInfo.plist"];
         NSString *protectedFolder = [NSDictionary dictionaryWithContentsOfURL:protectedSettings][@"LCDataUUID"];
         protectedContainer[@"operation"] = @"containerPreferences";
         protectedContainer[@"value"] = protectedFolder;
         protectedContainer[@"expectedHidden"] = @YES;
-        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, nil),
               @"Stale protection flags allowed reading container preferences");
         protectedContainer[@"expectedHidden"] = @NO;
-        Check(protectedFolder && LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle),
+        Check(protectedFolder && LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, nil),
               @"Authorized protected container preferences were unavailable");
-        protectedContainer[@"operation"] = @"deleteContainer";
+        NSMutableArray *cleared = [NSMutableArray array];
+        BOOL (^clearContainer)(NSString *) = ^BOOL(NSString *identity) {
+            [cleared addObject:identity];
+            return YES;
+        };
+        protectedContainer[@"operation"] = @"clearContainerKeychain";
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, clearContainer),
+              @"Stale bindings could clear a keychain");
         protectedContainer[@"expectedContainers"] = @[protectedFolder];
-        Check(LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle) != nil,
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, NO, containerIdle, clearContainer) &&
+              !LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES,
+                ^BOOL(__unused NSString *folder) { return YES; }, clearContainer),
+              @"Unauthorized or running container could clear a keychain");
+        MakeApp(sharedRoot, @"Conflicting Keychain Label", @{@"LCPatchRevision": @7, @"LCDataUUID": protectedFolder});
+        Check(!LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, clearContainer),
+              @"A label shared with another app could be cleared");
+        Check([NSFileManager.defaultManager removeItemAtURL:[sharedRoot URLByAppendingPathComponent:@"Conflicting Keychain Label.app"]
+                                                    error:NULL], @"Could not remove duplicate label fixture");
+        NSData *beforeCleanup = [NSData dataWithContentsOfURL:protectedSettings];
+        Check(cleared.count == 0 &&
+              LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, clearContainer) &&
+              [cleared isEqual:@[protectedFolder]] && [beforeCleanup isEqual:[NSData dataWithContentsOfURL:protectedSettings]],
+              @"Scoped cleanup failed to use the exact label or changed the binding");
+        protectedContainer[@"operation"] = @"deleteContainer";
+        Check(LCMApplyAppSettingsRequest(protectedContainer, home.path, group.path, YES, YES, containerIdle, nil) != nil,
               @"Authorized protected container could not be removed");
         Check([NSFileManager.defaultManager removeItemAtURL:protectedSettings.URLByDeletingLastPathComponent error:NULL],
               @"Could not remove protected container test fixture");

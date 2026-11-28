@@ -1194,8 +1194,29 @@ static NSDictionary *LCMDecodeAppSettingsRequest(NSData *data) {
     return [request isKindOfClass:NSDictionary.class] ? request : nil;
 }
 
+static BOOL LCMClearContainerKeychain(int app, NSDictionary *request, NSString *home, NSString *group,
+                                     BOOL protectedApp, BOOL (^inUse)(NSString *), BOOL (^clear)(NSString *)) {
+    NSString *identity = LCMContainerFolder(request[@"value"]);
+    NSString *key = LCMContainerReferenceKey(identity);
+    if (!inUse || !clear || !key || [key hasPrefix:LCMRemovedContainerPrefix]) return NO;
+    NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
+    NSDictionary *entry = LCMAppEntryWithProtection(app, request[@"directory"], request[@"scope"], NULL, protectedApp);
+    NSArray *records = LCMBoundContainerRecords(metadata, entry);
+    NSArray *bindings = [records valueForKey:@"folderName"];
+    if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
+        (protectedApp && !LCMMatchesProtectedLaunch(entry, request)) ||
+        ![bindings isEqual:request[@"expectedContainers"]] || ![bindings containsObject:identity]) return NO;
+    NSUInteger matches = 0;
+    for (NSString *binding in bindings) {
+        if ([LCMContainerReferenceKey(binding) isEqual:key]) matches++;
+    }
+    return matches == 1 && LCMNoOtherContainerReference(request, home, group, identity) &&
+        [metadata isEqual:LCMReadPlist(app, "LCAppInfo.plist")] && !inUse(identity) && clear(identity);
+}
+
 static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostHome, NSString *hostGroup,
-                                          BOOL primary, BOOL protectedApp, BOOL (^containerInUse)(NSString *)) {
+                                          BOOL primary, BOOL protectedApp, BOOL (^containerInUse)(NSString *),
+                                          BOOL (^clearKeychain)(NSString *)) {
     id operation = request[@"operation"];
     if (!operation || [operation isEqual:@"prepareFirstContainer"]) return nil;
     if (!protectedApp && [operation isEqual:@"capabilities"]) {
@@ -1203,6 +1224,7 @@ static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostH
                                                         @"protectedRemark": @YES,
                                                         @"containerLifecycle": @YES, @"rebindContainers": @YES,
                                                         @"deleteLocalContainer": @YES, @"containerPreferences": @YES,
+                                                        @"clearContainerKeychain": @(clearKeychain != nil),
                                                         @"clearLocalContainerData": @YES}
                                               options:0 error:NULL];
     }
@@ -1219,6 +1241,10 @@ static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostH
             response = LCMRebindRequest(descriptor, request, hostHome, hostGroup, containerInUse, protectedApp);
         } else if ([operation isEqual:@"containerPreferences"] || [operation isEqual:@"saveContainerPreferences"]) {
             response = LCMContainerPreferencesRequest(descriptor, request, hostHome, hostGroup, containerInUse, protectedApp);
+        } else if ([operation isEqual:@"clearContainerKeychain"]) {
+            if (LCMClearContainerKeychain(descriptor, request, hostHome, hostGroup, protectedApp, containerInUse, clearKeychain)) {
+                response = [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding];
+            }
         } else {
             BOOL cleanupPending = NO;
             if (LCMUpdateAppSettings(descriptor, request, hostHome, hostGroup, containerInUse, &cleanupPending, protectedApp)) {
@@ -1232,8 +1258,9 @@ static NSData *LCMApplyAppSettingsRequest(NSDictionary *request, NSString *hostH
 }
 
 static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString *hostGroup, BOOL primary,
-                                     BOOL (^containerInUse)(NSString *)) {
-    return LCMApplyAppSettingsRequest(LCMDecodeAppSettingsRequest(data), hostHome, hostGroup, primary, NO, containerInUse);
+                                     BOOL (^containerInUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
+    return LCMApplyAppSettingsRequest(LCMDecodeAppSettingsRequest(data), hostHome, hostGroup, primary, NO,
+                                     containerInUse, clearKeychain);
 }
 
 static NSData *LCMAppCatalog(NSString *hostHome, NSString *hostGroup, LCMCatalogMode mode) {

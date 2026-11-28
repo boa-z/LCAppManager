@@ -1,7 +1,7 @@
 diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 --- a/LiveContainer/LCBootstrap.m
 +++ b/LiveContainer/LCBootstrap.m
-@@ -390,1 +390,21 @@
+@@ -390,1 +390,23 @@
 ++(NSData *)lcManagerProtectedAppSettingsV1:(NSData *)data {
 +    NSDictionary *request = LCMDecodeAppSettingsRequest(data);
 +    if (!request) return nil;
@@ -14,6 +14,8 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +            [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], YES, ^BOOL(NSString *folder) {
 +                return [folder isEqual:lcmCurrentContainer] ||
 +                    [LCSharedUtils getContainerUsingLCSchemeWithFolderName:folder] != nil;
++            }, ^BOOL(NSString *folder) {
++                return [LCSharedUtils removeKeychainItemsForContainer:folder];
 +            });
 +    };
 +    if (NSThread.isMainThread) return execute();

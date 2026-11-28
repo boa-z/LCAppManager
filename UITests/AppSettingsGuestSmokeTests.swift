@@ -270,6 +270,17 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(isolation.waitForExistence(timeout: 8), host.debugDescription)
         tapSwitch(isolation)
         XCTAssertEqual(isolation.value as? String, "1")
+        let keychain = host.buttons["Clean Up Keychain"]
+        keychain.tap()
+        let confirmation = host.alerts["Clean Up Keychain"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(host.navigationBars[folder].exists)
+        keychain.tap()
+        confirmation.buttons["Delete"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(host.alerts["Couldn’t Clean Up Keychain"].exists, host.debugDescription)
+        XCTAssertTrue(host.navigationBars[folder].exists)
         host.buttons["Remove Container"].tap()
         host.alerts["Remove Container"].buttons["Delete"].tap()
         XCTAssertTrue(created.waitForNonExistence(timeout: 8))

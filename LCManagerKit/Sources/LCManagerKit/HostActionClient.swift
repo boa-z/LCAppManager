@@ -680,6 +680,14 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?["clearLocalContainerData"] == true
     }
 
+    public var canClearContainerKeychain: Bool {
+        appSettings(["operation": "capabilities"])?["clearContainerKeychain"] == true
+    }
+
+    public func clearContainerKeychain(_ container: LCAppContainer, in app: LCManagedApp) -> Bool {
+        changeContainers("clearContainerKeychain", value: container.id, for: app)
+    }
+
     public var canEditContainerPreferences: Bool {
         appSettings(["operation": "capabilities"])?["containerPreferences"] == true
     }

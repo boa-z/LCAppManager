@@ -10,6 +10,8 @@ struct ContainerDetailView: View {
     @State private var saving = false
     @State private var confirmingDelete = false
     @State private var confirmingClearData = false
+    @State private var confirmingClearKeychain = false
+    @State private var keychainCleanupFailed = false
     @State private var dataCleanupIncomplete = false
     @State private var cleanupPending = false
     @State private var failed = false
@@ -80,6 +82,9 @@ struct ContainerDetailView: View {
                     if container.isExternal != true && HostActionClient().canClearLocalContainerData {
                         Button("Delete Data", role: .destructive) { confirmingClearData = true }
                     }
+                    if HostActionClient().canClearContainerKeychain {
+                        Button("Clean Up Keychain", role: .destructive) { confirmingClearKeychain = true }
+                    }
                     if container.isExternal != true && HostActionClient().canDeleteLocalContainers {
                         Button("Remove Container", role: .destructive) { confirmingDelete = true }
                     }
@@ -101,6 +106,17 @@ struct ContainerDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Do you want to delete all data of this container?")
+        }
+        .alert("Clean Up Keychain", isPresented: $confirmingClearKeychain) {
+            Button("Delete", role: .destructive, action: clearKeychain)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Do you want to remove the keychain of this container?")
+        }
+        .alert("Couldn’t Clean Up Keychain", isPresented: $keychainCleanupFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("LiveContainer couldn’t complete cleanup. Check that the container is still bound and is idle before trying again.")
         }
         .alert("Data Cleanup Incomplete", isPresented: $dataCleanupIncomplete) {
             Button("OK", role: .cancel) {}
@@ -222,6 +238,17 @@ struct ContainerDetailView: View {
             case .cleanupPending: dataCleanupIncomplete = true
             case .refused: failed = true
             }
+        }
+    }
+
+    private func clearKeychain() {
+        saving = true
+        Task {
+            let cleared = await Task.detached(priority: .userInitiated) { [app, container] in
+                HostActionClient().clearContainerKeychain(container, in: app)
+            }.value
+            saving = false
+            keychainCleanupFailed = !cleared
         }
     }
 
