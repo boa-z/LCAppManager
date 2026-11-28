@@ -247,6 +247,15 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
         let isolation = host.switches["container-isolate-app-group"]
         XCTAssertTrue(isolation.waitForExistence(timeout: 5), host.debugDescription)
+        if environment["LCM_EXTERNAL_DETAILS_OPEN"] == "1" {
+            let open = host.buttons["Open Data Folder"]
+            reveal(open, in: host)
+            open.tap()
+            let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+            let markerCell = files.cells.matching(NSPredicate(format: "label BEGINSWITH %@", "external-reset-fixture")).firstMatch
+            XCTAssertTrue(markerCell.waitForExistence(timeout: 10), files.debugDescription)
+            return
+        }
         let metadataURL = folder.appendingPathComponent("LCContainerInfo.plist")
         let original = try NSDictionary(contentsOf: metadataURL, error: ())
         tapSwitch(isolation)

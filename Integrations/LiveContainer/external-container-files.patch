@@ -1,0 +1,24 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index f2f9123..aa82022 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1016,6 +1016,19 @@ +(NSURL *)lcManagerProtectedDataFolderURLV1:(NSData *)data {
+     return [LCSharedUtils filesURLForDirectory:LCMDataFolderRequest(request, lcmHostHome, YES)];
+ }
+ 
+++(NSURL *)lcManagerExternalDataFolderURLV1:(NSData *)data {
++    NSDictionary *request = LCMDecodeAppSettingsRequest(data);
++    if (!request || !NSThread.isMainThread || isLiveProcess || lcmActiveInstallID || lcmAppSigning ||
++        ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return nil;
++    BOOL protectedApp = request[@"expectedLocked"] != nil || request[@"expectedHidden"] != nil;
++    if (protectedApp && !LCMCanUseProtectedContainerSettings(request)) return nil;
++    NSURL *folder = LCMExternalDataFolderRequest(request, lcmHostHome, lcAppGroupPath, protectedApp, ^BOOL(NSString *name) {
++        return [name isEqual:lcmCurrentContainer] || [LCSharedUtils getContainerUsingLCSchemeWithFolderName:name] != nil;
++    });
++    return [LCSharedUtils filesURLForDirectory:folder];
++}
++
+ +(NSDictionary *)lcManagerUninstallV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;

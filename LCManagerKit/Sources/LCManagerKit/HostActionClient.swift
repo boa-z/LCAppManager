@@ -320,7 +320,18 @@ public struct HostActionClient: Sendable {
 
     public func canOpenDataFolder(for app: LCManagedApp) -> Bool {
         #if os(iOS)
-        bridgeMethod(named: dataFolderSelector(for: app)) != nil
+        bridgeMethod(named: dataFolderSelector(for: app, external: false)) != nil
+        #else
+        false
+        #endif
+    }
+
+    public func canOpenDataFolder(for app: LCManagedApp, container: LCAppContainer) -> Bool {
+        #if os(iOS)
+        if container.isExternal == true {
+            return bridgeMethod(named: dataFolderSelector(for: app, external: true)) != nil
+        }
+        return app.id.scope == .private && canOpenDataFolder(for: app)
         #else
         false
         #endif
@@ -1166,19 +1177,17 @@ public struct HostActionClient: Sendable {
     }
 
     public func dataFolderURL(for app: LCManagedApp, container: LCAppContainer) -> URL? {
-        var fields: [String: Any] = launchFields(for: app, container: container)
-        if app.isLocked || app.isHidden {
-            fields["expectedLocked"] = app.isLocked
-            fields["expectedHidden"] = app.isHidden
-        }
-        guard app.id.scope == .private, container.isExternal != true,
-              let url = invoke(fields, using: dataFolderSelector(for: app)) as? URL,
+        var fields = containerRequest("openDataFolder", value: container.id, for: app)
+        fields["container"] = container.id
+        guard app.id.scope == .private || container.isExternal == true,
+              let url = invoke(fields, using: dataFolderSelector(for: app, external: container.isExternal == true)) as? URL,
               url.scheme == "shareddocuments" else { return nil }
         return url
     }
 
-    private func dataFolderSelector(for app: LCManagedApp) -> String {
-        app.isLocked || app.isHidden ? "lcManagerProtectedDataFolderURLV1:" : "lcManagerDataFolderURLV1:"
+    private func dataFolderSelector(for app: LCManagedApp, external: Bool) -> String {
+        if external { return "lcManagerExternalDataFolderURLV1:" }
+        return app.isLocked || app.isHidden ? "lcManagerProtectedDataFolderURLV1:" : "lcManagerDataFolderURLV1:"
     }
 
     private func launchFields(for app: LCManagedApp, container: LCAppContainer?) -> [String: String] {

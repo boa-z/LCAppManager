@@ -857,6 +857,41 @@ static BOOL LCMWithExternalContainer(NSDictionary *record, NSString *hostHome, N
     }
 }
 
+static inline NSURL *LCMExternalDataFolderRequest(NSDictionary *request, NSString *home, NSString *group,
+                                                  BOOL protectedApp, BOOL (^inUse)(NSString *)) {
+    NSString *folder = LCMContainerFolder(request[@"value"]);
+    if (!folder || [LCMContainerReferenceKey(folder) hasPrefix:LCMRemovedContainerPrefix]) return nil;
+    @synchronized (NSUserDefaults.class) {
+        int app = LCMOpenRequestedApp(request, home, group);
+        if (app < 0) return nil;
+        @try {
+            NSDictionary *metadata = LCMReadPlist(app, "LCAppInfo.plist");
+            NSDictionary *entry = LCMAppEntryWithProtection(app, request[@"directory"], request[@"scope"], NULL, protectedApp);
+            NSArray *records = LCMBoundContainerRecords(metadata, entry);
+            NSString *identifier = entry[@"bundleIdentifier"];
+            if (![identifier isEqual:request[@"bundleIdentifier"]] ||
+                (protectedApp && !LCMMatchesProtectedLaunch(entry, request)) ||
+                ![[records valueForKey:@"folderName"] isEqual:request[@"expectedContainers"]] ||
+                ![metadata isEqual:LCMReadPlist(app, "LCAppInfo.plist")] || inUse(folder)) return nil;
+            for (NSDictionary *record in records) {
+                if (![record[@"folderName"] isEqual:folder] || !record[@"bookmarkData"]) continue;
+                __block NSURL *url = nil;
+                LCMWithExternalContainer(record, home, group, ^BOOL(int container) {
+                    char path[PATH_MAX];
+                    if (![identifier isEqual:LCMReadPlist(container, "LCContainerInfo.plist")[@"appIdentifier"]] ||
+                        fcntl(container, F_GETPATH, path) != 0) return NO;
+                    url = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:YES relativeToURL:nil];
+                    return url != nil;
+                });
+                return url;
+            }
+            return nil;
+        } @finally {
+            close(app);
+        }
+    }
+}
+
 static inline BOOL LCMBindExternalContainer(NSDictionary *request, NSString *hostHome, NSString *hostGroup, BOOL primary,
                                             BOOL protectedApp,
                                             BOOL (^containerInUse)(NSString *), NSData *(^createBookmark)(NSURL *)) {
