@@ -521,6 +521,35 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testKeychainCleanupRequiresConfirmationAndReportsSecurityErrors() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let marker = URL(fileURLWithPath: fixture).appendingPathComponent("keychain-cleanup.txt")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let cleanup = app.buttons["Clean Up Keychain"]
+        XCTAssertTrue(cleanup.waitForExistence(timeout: 5))
+        cleanup.tap()
+        let confirmation = app.alerts["Clean Up Keychain"]
+        XCTAssertTrue(confirmation.buttons["Cancel"].waitForExistence(timeout: 5))
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+
+        cleanup.tap()
+        confirmation.buttons["Delete"].tap()
+        let error = app.alerts["Couldn’t Finish Keychain Cleanup"]
+        XCTAssertTrue(error.staticTexts["Some Keychain items could not be deleted. Security error codes -34018."].waitForExistence(timeout: 5))
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "clear")
+    }
+
+    @MainActor
     func testDataManagementFoldersOpenFilza() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

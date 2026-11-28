@@ -1,0 +1,92 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -27,6 +27,7 @@
+ #include "LCManagerDataMigration.inc"
+ #include "LCManagerProtection.inc"
+ #include "LCManagerDataFolders.inc"
++#include "LCManagerKeychain.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+@@ -546,6 +547,21 @@
+     }
+ }
+-
++
+++(NSDictionary *)lcManagerKeychainCleanupV1:(NSData *)request {
++    if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
++        ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        return nil;
++    }
++    @synchronized (lcUserDefaults) {
++        if (lcmActiveInstallID || LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) {
++            return nil;
++        }
++        return LCMKeychainCleanupRequest(request, YES, ^NSArray<NSNumber *> *{
++            return [LCSharedUtils clearAccessibleKeychain];
++        });
++    }
++}
++
+ +(NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
+diff --git a/LiveContainer/LCSharedUtils.h b/LiveContainer/LCSharedUtils.h
+--- a/LiveContainer/LCSharedUtils.h
++++ b/LiveContainer/LCSharedUtils.h
+@@ -6,6 +6,7 @@
+ + (NSURL*) appGroupPath;
+ + (NSString *)certificatePassword;
+ + (BOOL)removeKeychainItemsForContainer:(NSString *)identity NS_SWIFT_NAME(removeKeychainItems(container:));
+++ (NSArray<NSNumber *> *)clearAccessibleKeychain;
+ + (NSURL *)filesURLForDirectory:(NSURL *)directory NS_SWIFT_NAME(filesURL(forDirectory:));
+ + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
+ + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
+diff --git a/LiveContainer/LCSharedUtils.m b/LiveContainer/LCSharedUtils.m
+--- a/LiveContainer/LCSharedUtils.m
++++ b/LiveContainer/LCSharedUtils.m
+@@ -2,8 +2,9 @@
+ #import "FoundationPrivate.h"
+ #import "UIKitPrivate.h"
+ #import "utils.h"
++#include "LCManagerKeychain.inc"
+ @import MachO;
+-
++
+ extern NSUserDefaults *lcUserDefaults;
+ extern NSString *lcAppUrlScheme;
+ extern NSBundle *lcMainBundle;
+@@ -25,6 +26,12 @@
+     return components.URL;
+ }
+-
++
+++ (NSArray<NSNumber *> *)clearAccessibleKeychain {
++    return LCMRemoveAccessibleKeychainItems(^OSStatus(CFDictionaryRef query) {
++        return orig_SecItemDelete(query);
++    });
++}
++
+ + (BOOL)removeKeychainItemsForContainer:(NSString *)identity {
+     if (identity.length == 0) {
+         return NO;
+diff --git a/LiveContainerSwiftUI/Views/Settings/DataManagement/LCDataManagementView.swift b/LiveContainerSwiftUI/Views/Settings/DataManagement/LCDataManagementView.swift
+--- a/LiveContainerSwiftUI/Views/Settings/DataManagement/LCDataManagementView.swift
++++ b/LiveContainerSwiftUI/Views/Settings/DataManagement/LCDataManagementView.swift
+@@ -255,12 +255,5 @@
+-        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
+-          let status = SecItemDelete([
+-            kSecClass: $0,
+-            kSecAttrSynchronizable: kSecAttrSynchronizableAny
+-          ] as CFDictionary)
+-          if status != errSecSuccess && status != errSecItemNotFound {
+-              //Error while removing class $0
+-              errorInfo = status.description
+-              errorShow = true
+-          }
++        if let status = LCSharedUtils.clearAccessibleKeychain()?.last {
++            errorInfo = status.description
++            errorShow = true
+         }
+     }

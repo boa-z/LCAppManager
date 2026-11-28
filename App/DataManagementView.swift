@@ -24,6 +24,10 @@ struct DataManagementView: View {
     @State private var confirmsCacheCleanup = false
     @State private var showsCacheCleanupResult = false
     @State private var cacheCleanup: HostActionClient.CacheCleanup?
+    @State private var canClearKeychain = false
+    @State private var confirmsKeychainCleanup = false
+    @State private var showsKeychainCleanupError = false
+    @State private var keychainCleanupErrors: [Int32]?
     @State private var folders: HostActionClient.DataManagementFolders?
     @State private var filzaFailed = false
 
@@ -42,6 +46,10 @@ struct DataManagementView: View {
                 }
                 Button("Clean Unused Data Folders", role: .destructive, action: prepare)
                     .disabled(busy)
+                if canClearKeychain {
+                    Button("Clean Up Keychain", role: .destructive) { confirmsKeychainCleanup = true }
+                        .disabled(busy)
+                }
                 if canClearTemporaryFiles {
                     Button("Clean Temporary Files", role: .destructive) { confirmsTemporaryCleanup = true }
                         .disabled(busy)
@@ -98,7 +106,24 @@ struct DataManagementView: View {
             canClearIconCache = actions.canClearIconCache
             canClearTemporaryFiles = actions.canClearTemporaryFiles
             canClearCaches = actions.canClearCaches
+            canClearKeychain = actions.canClearKeychain
             folders = actions.dataManagementFolders()
+        }
+        .alert("Clean Up Keychain", isPresented: $confirmsKeychainCleanup) {
+            Button("Delete", role: .destructive, action: clearKeychain)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Delete Keychain items that LiveContainer can access, including synced items? This may sign you out of some accounts.")
+        }
+        .alert("Couldn’t Finish Keychain Cleanup", isPresented: $showsKeychainCleanupError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            if let keychainCleanupErrors {
+                let codes = keychainCleanupErrors.map(String.init).joined(separator: ", ")
+                Text("Some Keychain items could not be deleted. Security error codes \(codes).")
+            } else {
+                Text("This LiveContainer Host could not start Keychain cleanup.")
+            }
         }
         .alert("Couldn’t Open Filza", isPresented: $filzaFailed) {
             Button("OK", role: .cancel) {}
@@ -260,6 +285,17 @@ struct DataManagementView: View {
             }.value
             busy = false
             showsCacheCleanupResult = true
+        }
+    }
+
+    private func clearKeychain() {
+        busy = true
+        Task {
+            keychainCleanupErrors = await Task.detached(priority: .userInitiated) {
+                HostActionClient().clearKeychain()
+            }.value
+            busy = false
+            showsKeychainCleanupError = keychainCleanupErrors?.isEmpty != true
         }
     }
 

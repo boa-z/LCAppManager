@@ -5,6 +5,7 @@
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include "LCManagerDataFolders.inc"
+#include "LCManagerKeychain.inc"
 #include <stdlib.h>
 
 static BOOL fixtureProtectionSession;
@@ -18,6 +19,7 @@ static BOOL fixtureProtectionSession;
 + (NSData *)lcManagerWorkspaceV1:(NSData *)request;
 + (NSDictionary *)lcManagerDataCleanupV1:(NSData *)request;
 + (NSDictionary *)lcManagerDataManagementFoldersV1:(NSData *)request;
++ (NSDictionary *)lcManagerKeychainCleanupV1:(NSData *)request;
 + (NSDictionary *)lcManagerMoveDanglingFoldersV1:(NSData *)request;
 + (NSNumber *)lcManagerCanSignTweaksV1:(NSData *)request;
 + (void)lcManagerSignTweaksV1:(NSData *)request completion:(void (^)(NSString *))completion;
@@ -26,6 +28,22 @@ static BOOL fixtureProtectionSession;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
++ (NSDictionary *)lcManagerKeychainCleanupV1:(NSData *)request {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    if (!fixture) {
+        return nil;
+    }
+    NSString *root = [NSString stringWithUTF8String:fixture];
+    return LCMKeychainCleanupRequest(request, YES, ^NSArray<NSNumber *> *{
+        NSString *marker = [root stringByAppendingPathComponent:@"keychain-cleanup.txt"];
+        return LCMRemoveAccessibleKeychainItems(^OSStatus(CFDictionaryRef query) {
+            [@"clear" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+            id itemClass = ((__bridge NSDictionary *)query)[(__bridge NSString *)kSecClass];
+            return [itemClass isEqual:(__bridge id)kSecClassGenericPassword] ? errSecMissingEntitlement : errSecItemNotFound;
+        });
+    });
+}
+
 + (NSData *)lcVisibleAppCatalogV1 {
     const char *path = getenv("LCM_BRIDGE_FIXTURE");
     if (!path) {

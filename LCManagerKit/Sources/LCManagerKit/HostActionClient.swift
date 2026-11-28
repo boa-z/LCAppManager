@@ -8,6 +8,16 @@ import UIKit
 public struct HostActionClient: Sendable {
     public init() {}
 
+    public var canClearKeychain: Bool {
+        (invoke(["operation": "capabilities"], using: "lcManagerKeychainCleanupV1:") as? [String: Bool])?["clearKeychain"] == true
+    }
+
+    public func clearKeychain() -> [Int32]? {
+        guard let response = invoke(["operation": "clear"], using: "lcManagerKeychainCleanupV1:") as? [String: [Int32]],
+              let errors = response["errors"], errors.count <= 5 else { return nil }
+        return errors
+    }
+
     public enum DataManagementFolder: String, CaseIterable, Sendable {
         case privateDocuments = "private"
         case appGroup = "shared"

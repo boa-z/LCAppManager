@@ -6,6 +6,7 @@
 #include "LCManagerDataMigration.inc"
 #include "LCManagerProtection.inc"
 #include "LCManagerDataFolders.inc"
+#include "LCManagerKeychain.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -1110,6 +1111,35 @@ static void TestBulkCleanup(NSURL *base) {
           @"Could not restore orphan for UI fixture");
 }
 
+static void TestKeychainCleanup(void) {
+    NSArray *classes = @[(__bridge id)kSecClassGenericPassword, (__bridge id)kSecClassInternetPassword,
+                         (__bridge id)kSecClassCertificate, (__bridge id)kSecClassKey, (__bridge id)kSecClassIdentity];
+    NSMutableArray *visited = [NSMutableArray array];
+    NSArray<NSNumber *> *(^clear)(void) = ^NSArray<NSNumber *> *{
+        return LCMRemoveAccessibleKeychainItems(^OSStatus(CFDictionaryRef query) {
+            NSDictionary *fields = (__bridge NSDictionary *)query;
+            id itemClass = fields[(__bridge NSString *)kSecClass];
+            Check(fields.count == 2 &&
+                  [fields[(__bridge NSString *)kSecAttrSynchronizable] isEqual:(__bridge id)kSecAttrSynchronizableAny],
+                  @"Keychain cleanup changed the native Security query");
+            [visited addObject:itemClass];
+            if ([itemClass isEqual:(__bridge id)kSecClassKey]) {
+                return errSecMissingEntitlement;
+            }
+            return [itemClass isEqual:classes.firstObject] ? errSecSuccess : errSecItemNotFound;
+        });
+    };
+    NSData *clean = [@"{\"operation\":\"clear\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *capabilities = [@"{\"operation\":\"capabilities\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *unexpected = [@"{\"operation\":\"clear\",\"filter\":\"unsupported\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    Check(!LCMKeychainCleanupRequest(clean, NO, clear) && !LCMKeychainCleanupRequest(unexpected, YES, clear) &&
+          [LCMKeychainCleanupRequest(capabilities, YES, clear)[@"clearKeychain"] isEqual:@YES] && !visited.count,
+          @"Keychain cleanup ran before an eligible clear request");
+    NSDictionary *result = LCMKeychainCleanupRequest(clean, YES, clear);
+    Check([result isEqual:@{@"errors": @[@(errSecMissingEntitlement)]}] && [visited isEqual:classes],
+          @"Keychain cleanup skipped a class or reported success for a Security failure");
+}
+
 static void TestDataManagementFolders(NSURL *base) {
     NSURL *root = [base URLByAppendingPathComponent:@"Folders" isDirectory:YES];
     NSURL *home = [root URLByAppendingPathComponent:@"Home"];
@@ -1563,6 +1593,7 @@ int main(int argc, char *argv[]) {
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
         TestDataManagementFolders(base);
+        TestKeychainCleanup();
         TestApplicationCacheCleanup(base);
         TestTemporaryFileCleanup(base);
         TestIconCacheCleanup(base);
