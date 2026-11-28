@@ -25,7 +25,6 @@ struct AppDetailView: View {
     @State private var newContainerID = UUID()
     @State private var showsStorageConfirmation = false
     @State private var storageError: String?
-    @State private var signingAvailability: HostActionClient.AppSigningState?
     private let host = HostActionClient()
 
     private var canEditData: Bool {
@@ -59,7 +58,7 @@ struct AppDetailView: View {
                 AppRuntimeSettingsRows(app: app, canEdit: canEditRuntime, failed: $saveFailed) {
                     protectionSection
                 }
-                AppSigningSection(app: app, isSaving: $isSaving, availability: $signingAvailability, reload: reload)
+                AppSigningSection(app: app, isSaving: $isSaving, reload: reload)
                 statisticsSection
             }
         }
@@ -84,7 +83,6 @@ struct AppDetailView: View {
         .task(id: app) {
             if !isDemo {
                 tweakFolder = host.appTweakFolder(for: app)
-                signingAvailability = host.appSigningState(for: app)
             }
         }
         .sheet(isPresented: $showsUnusedContainers) {

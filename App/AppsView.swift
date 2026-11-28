@@ -813,8 +813,14 @@ struct AppsView: View {
         Task { await HostActionClient().closeNewlyLockedAppSettings(for: app) }
     }
 
+    private func isShowingSettings(for app: LCManagedApp) -> Bool {
+        guard let openApp = appDetailsPath.last ?? legacyAppDetails else { return false }
+        return detailsID(for: openApp) == app.id && openApp.bundleIdentifier == app.bundleIdentifier
+    }
+
     private func protect(_ action: HostProtectionAction, app: LCManagedApp) {
-        guard !updatingProtection, !closingProtection, protectionSessionID == nil || protectedApps != nil else { return }
+        guard isShowingSettings(for: app),
+              !updatingProtection, !closingProtection, protectionSessionID == nil || protectedApps != nil else { return }
         updatingProtection = true
         Task {
             defer { updatingProtection = false }
@@ -822,15 +828,15 @@ struct AppsView: View {
             let result = await actions.changeProtection(action, for: app)
             if result == .changed && action == .lock && protectionSessionID == nil {
                 if let updated = await actions.newlyLockedAppSettings(for: app),
-                   scenePhase != .background, isSelected, !appDetailsPath.isEmpty || legacyAppDetails != nil {
+                   scenePhase != .background, isSelected, isShowingSettings(for: app) {
                     newlyLockedSettingsApp = updated
                 } else if let apps = await actions.protectedApps(authenticate: false),
                           let updated = apps.first(where: { $0.id == app.id && $0.bundleIdentifier == app.bundleIdentifier }),
-                          scenePhase != .background, isSelected, !appDetailsPath.isEmpty || legacyAppDetails != nil {
+                          scenePhase != .background, isSelected, isShowingSettings(for: app) {
                     protectionSessionID = UUID()
                     protectionTarget = app.id
                     protectedApps = [updated]
-                } else {
+                } else if isShowingSettings(for: app) {
                     closeAppDetails()
                 }
             }
@@ -838,8 +844,12 @@ struct AppsView: View {
                 await actions.closeProtectionSession()
             }
             protectionFailed = result == .refused
+            if result == .refused {
+                await refresh(movingDetails: nil, replacesPendingRefresh: true)
+            }
             if result == .changed {
-                if action == .hide || action == .unhide || (action == .unlock && app.isHidden) {
+                let changesVisibility = action == .hide || action == .unhide || (action == .unlock && app.isHidden)
+                if changesVisibility && isShowingSettings(for: app) {
                     closeAppDetails()
                 }
                 if action == .hide {

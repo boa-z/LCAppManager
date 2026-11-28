@@ -4,8 +4,8 @@ import SwiftUI
 struct AppSigningSection: View {
     let app: LCManagedApp
     @Binding var isSaving: Bool
-    @Binding var availability: HostActionClient.AppSigningState?
     let reload: () async -> Void
+    @State private var availability: HostActionClient.AppSigningState?
     @State private var isSigning = false
     @State private var confirmsUnsigned = false
     @State private var showsResult = false

@@ -525,6 +525,10 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertEqual(lock.value as? String, "1")
         XCTAssertTrue(settings.exists)
         XCTAssertTrue(host.staticTexts["To completely hide apps, enable Strict Hiding mode in settings."].exists)
+        if environment["LCM_APP_SETTINGS_CHECK_SECTIONS"] == "1" {
+            checkSettingsOrder(in: host)
+            for _ in 0..<8 where !lock.isHittable { host.swipeDown() }
+        }
         if let languageCode = environment["LCM_APP_SETTINGS_LANGUAGE"] {
             let language = host.buttons["app-language-picker"]
             reveal(language, in: host)
@@ -631,6 +635,44 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(lock, in: host)
         XCTAssertEqual(lock.label, "锁定App")
         XCTAssertFalse(host.switches["app-hide"].exists)
+    }
+
+    @MainActor
+    private func checkSettingsOrder(in host: XCUIApplication) {
+        let bundleFolder = host.staticTexts["Bundle Folder"]
+        for _ in 0..<5 where !bundleFolder.isHittable { host.swipeDown() }
+        let rows = [
+            host.switches["app-lock"],
+            host.switches["app-hide"],
+            host.descendants(matching: .any)["app-multitask"].firstMatch,
+            host.buttons["app-language-picker"],
+            host.switches["Fix File Picker"],
+            host.descendants(matching: .any)["app-orientation-lock"].firstMatch,
+            host.switches["Hide LiveContainer from dyld API"],
+            host.switches["Spoof SDK Version"],
+            host.switches["(Legacy) Fix File Picker"],
+            host.buttons["Force Sign"],
+            host.staticTexts["Last Opened"],
+            host.staticTexts["Installation Date"]
+        ]
+        let window = host.windows.firstMatch
+        var previous = bundleFolder
+        for row in rows {
+            for _ in 0..<6 where !row.isHittable {
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(
+                    forDuration: 0.12,
+                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.44))
+                )
+            }
+            guard row.isHittable else {
+                XCTFail("Missing App Settings row \(row)\n\(host.debugDescription)")
+                return
+            }
+            if previous.isHittable {
+                XCTAssertLessThan(previous.frame.minY, row.frame.minY)
+            }
+            previous = row
+        }
     }
 
     @MainActor

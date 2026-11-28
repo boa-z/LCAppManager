@@ -48,11 +48,14 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                             Text("No").tag(HostLaunchPreferences.Multitask.disabled)
                             Text("Yes").tag(HostLaunchPreferences.Multitask.enabled)
                         }
+                        .accessibilityIdentifier("app-multitask")
                     }
                     .disabled(!canEdit)
                 }
-                languageSection(preferences.selectedLanguage ?? "")
-                    .disabled(!canEdit)
+                if let language = preferences.selectedLanguage {
+                    languageSection(language)
+                        .disabled(!canEdit)
+                }
                 if preferences.fixes != nil {
                     Section {
                         Toggle("Fix File Picker", isOn: fix(\.fixFilePickerNew, in: preferences))
@@ -79,6 +82,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                             Text("Landscape").tag(HostLaunchPreferences.Orientation.landscape)
                             Text("Portrait").tag(HostLaunchPreferences.Orientation.portrait)
                         }
+                        .accessibilityIdentifier("app-orientation-lock")
                     }
                     .disabled(!canEdit)
                 }

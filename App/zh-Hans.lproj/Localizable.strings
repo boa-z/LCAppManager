@@ -66,6 +66,7 @@
 "Launch with JIT" = "带JIT启动";
 "JIT Launch Script" = "JIT启动脚本";
 "Script Loaded" = "已选择脚本";
+"No file selected" = "未选择文件";
 "Select" = "选择";
 "Default" = "默认";
 "32-bit emulator" = "32位模拟器";
