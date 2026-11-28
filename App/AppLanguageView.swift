@@ -15,9 +15,9 @@ struct AppLanguageView: View {
         Group {
             if let preferences, let selected = preferences.selectedLanguage, let languages = preferences.availableLanguages {
                 Form {
-                    Picker("Language", selection: Binding(
+                    Picker("Language", selection: Binding<String>(
                         get: { self.preferences?.selectedLanguage ?? selected },
-                        set: save
+                        set: { language in save(language) }
                     )) {
                         Text("Auto").tag("")
                         ForEach(languages, id: \.self) { language in
