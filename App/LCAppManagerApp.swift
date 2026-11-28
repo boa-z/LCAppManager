@@ -45,7 +45,7 @@ struct LCAppManagerApp: App {
                 isDemo = false
                 sourceInstallURL = url
                 tab = .apps
-            }, sourceLink: $sourceLink)
+            }, isSelected: tab == .sources, sourceLink: $sourceLink)
             .tabItem { Label("Sources", systemImage: "books.vertical") }
             .tag(Tab.sources)
 

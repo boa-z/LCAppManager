@@ -488,6 +488,48 @@ public struct HostActionClient: Sendable {
         workspace(["operation": "capabilities"], as: [String: Bool].self)?["managesTweaks"]
     }
 
+    public var canManageSourceSubscriptions: Bool {
+        #if os(iOS)
+        bridgeMethod(named: "lcManagerSourceSubscriptionsV1:") != nil
+        #else
+        false
+        #endif
+    }
+
+    public enum SourceSubscriptionEdit {
+        case read
+        case migrate([URL])
+        case add([URL])
+        case remove(URL)
+    }
+
+    public struct SourceSubscriptions: Decodable {
+        public let urls: [URL]
+        public let changed: Bool
+    }
+
+    @MainActor
+    public func sourceSubscriptions(_ edit: SourceSubscriptionEdit) throws -> SourceSubscriptions {
+        let operation: String
+        let urls: [URL]
+        switch edit {
+        case .read: (operation, urls) = ("read", [])
+        case .migrate(let legacy): (operation, urls) = ("migrate", legacy)
+        case .add(let additions): (operation, urls) = ("add", additions)
+        case .remove(let url): (operation, urls) = ("remove", [url])
+        }
+        let normalized = try urls.map { try SourceClient.url(from: $0.absoluteString) }
+        _ = try SourceURLList.encode(normalized)
+        let fields: [String: Any] = ["operation": operation, "urls": normalized.map(\.absoluteString)]
+        guard let data = invoke(fields, using: "lcManagerSourceSubscriptionsV1:") as? Data, data.count <= 1_048_576,
+              let result = try? JSONDecoder().decode(SourceSubscriptions.self, from: data),
+              result.urls.allSatisfy({ (try? SourceClient.url(from: $0.absoluteString)) == $0 }),
+              Set(result.urls).count == result.urls.count else {
+            throw SourceError.hostSubscriptionsUnavailable
+        }
+        return result
+    }
+
     public var canManageProtectedApps: Bool {
         #if os(iOS)
         bridgeMethod(named: "lcManagerProtectedAppsV1:completion:", resultType: "v", argumentTypes: ["@", "@?"]) != nil &&

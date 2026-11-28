@@ -4,18 +4,28 @@ import SwiftUI
 struct SourcesView: View {
     let repository: AppRepository
     let install: (URL) -> Void
+    let isSelected: Bool
     @Binding var sourceLink: URL?
     @AppStorage("LCAppManager.sourceSubscriptions.v1") private var stored = Data("[]".utf8)
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var browser = SourceBrowserModel()
+    @State private var hostURLs: [URL]?
+    @State private var checkedMigration = false
     @State private var query = ""
     @State private var expandedSources: Set<URL> = []
     @State private var showsManagement = false
     @State private var removal: SourceSubscription?
     @State private var showsSaveError = false
     @State private var linkError: String?
+    private let host = HostActionClient()
+
+    private var localSubscriptions: [SourceSubscription]? {
+        try? JSONDecoder().decode([SourceSubscription].self, from: stored)
+    }
 
     private var subscriptions: [SourceSubscription]? {
-        try? JSONDecoder().decode([SourceSubscription].self, from: stored)
+        guard host.canManageSourceSubscriptions else { return localSubscriptions }
+        return hostURLs?.map { SourceSubscription(url: $0, name: browser.states[$0]?.catalog?.name) }
     }
 
     private var urls: [URL] { (subscriptions ?? []).map(\.url) }
@@ -63,7 +73,7 @@ struct SourcesView: View {
                         }
                         .padding()
                     }
-                    .refreshable { await browser.refreshAll(urls, onLoad: updateName) }
+                    .refreshable { await refreshSources() }
                 }
             } else {
                 Text("Saved sources could not be read.")
@@ -73,7 +83,14 @@ struct SourcesView: View {
         .navigationTitle("Sources")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "App, developer, or bundle identifier")
-        .task { await loadSubscriptions() }
+        .task(id: isSelected) {
+            guard isSelected else { return }
+            syncHostSubscriptions()
+            await loadSubscriptions()
+        }
+        .onChange(of: scenePhase) { phase in
+            if isSelected && phase == .active { syncHostSubscriptions() }
+        }
         .onChange(of: urls) { _ in
             Task { await loadSubscriptions() }
         }
@@ -84,11 +101,11 @@ struct SourcesView: View {
                     ProgressView()
                 } else {
                     Button {
-                        Task { await browser.refreshAll(urls, onLoad: updateName) }
+                        Task { await refreshSources() }
                     } label: {
                         Label("Refresh All", systemImage: "arrow.clockwise")
                     }
-                    .disabled(urls.isEmpty)
+                    .disabled(urls.isEmpty && !host.canManageSourceSubscriptions)
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -140,6 +157,24 @@ struct SourcesView: View {
         await browser.loadMissing(current, onLoad: updateName)
     }
 
+    private func syncHostSubscriptions() {
+        guard host.canManageSourceSubscriptions else { return }
+        let migration = checkedMigration ? nil : localSubscriptions?.map(\.url)
+        do {
+            hostURLs = try host.sourceSubscriptions(migration.map { .migrate($0) } ?? .read).urls
+            if migration != nil { checkedMigration = true }
+        } catch {
+            hostURLs = try? host.sourceSubscriptions(.read).urls
+        }
+    }
+
+    private func refreshSources() async {
+        syncHostSubscriptions()
+        let current = urls
+        browser.setSubscriptions(current)
+        await browser.refreshAll(current, onLoad: updateName)
+    }
+
     private func isSettled(_ url: URL) -> Bool {
         guard let state = browser.states[url], !state.isLoading else { return false }
         return state.catalog != nil || state.error != nil
@@ -159,6 +194,11 @@ struct SourcesView: View {
     }
 
     private func remove(_ source: SourceSubscription) throws {
+        if host.canManageSourceSubscriptions {
+            hostURLs = try host.sourceSubscriptions(.remove(source.url)).urls
+            browser.setSubscriptions(urls)
+            return
+        }
         let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
         let remaining = current.filter { $0.id != source.id }
         stored = try JSONEncoder().encode(remaining)
@@ -166,6 +206,12 @@ struct SourcesView: View {
     }
 
     private func merge(_ sources: [SourceSubscription]) throws -> Bool {
+        if host.canManageSourceSubscriptions {
+            if !checkedMigration { syncHostSubscriptions() }
+            let result = try host.sourceSubscriptions(.add(sources.map(\.url)))
+            hostURLs = result.urls
+            return result.changed
+        }
         let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
         var seen = Set(current.map(\.url))
         let additions = sources.filter { seen.insert($0.url).inserted }
@@ -177,6 +223,7 @@ struct SourcesView: View {
     }
 
     private func updateName(_ url: URL, _ name: String) {
+        guard !host.canManageSourceSubscriptions else { return }
         do {
             var current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
             guard let index = current.firstIndex(where: { $0.url == url }), current[index].name != name else { return }

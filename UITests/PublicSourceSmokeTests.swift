@@ -91,6 +91,51 @@ final class PublicSourceSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testSourceSubscriptionsFollowNativeLauncher() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_SHARED_SOURCE_SMOKE"] == "1")
+        let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_HOST"]))
+        let guest = try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_GUEST"])
+        let stock = "https://native-subscription.invalid/source.json"
+        let migrated = "https://migrated-subscription.invalid/source.json"
+        let added = "https://new-subscription.invalid/source.json"
+        func openSources(_ selection: String) {
+            app.launchArguments = ["-selected", selection, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            let tab = app.descendants(matching: .any).matching(identifier: "Sources").firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 8), app.debugDescription)
+            tab.tap()
+            XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5), app.debugDescription)
+        }
+
+        openSources(guest)
+        XCTAssertTrue(app.buttons["source-\(stock)"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["source-\(migrated)"].waitForExistence(timeout: 8))
+        addSource(added, to: app)
+
+        app.terminate()
+        openSources("ui")
+        app.buttons["Add Source"].tap()
+        XCTAssertTrue(app.staticTexts[stock].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[added].exists)
+        let legacy = app.staticTexts[migrated]
+        XCTAssertTrue(legacy.exists)
+        legacy.swipeLeft()
+        let remove = app.buttons["Remove Source"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
+        remove.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
+        remove.tap()
+        XCTAssertTrue(legacy.waitForNonExistence(timeout: 5), app.debugDescription)
+
+        app.terminate()
+        openSources(guest)
+        XCTAssertTrue(app.buttons["source-\(stock)"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["source-\(added)"].exists)
+        XCTAssertFalse(app.buttons["source-\(migrated)"].exists)
+    }
+
+    @MainActor
     func testInlineSourceOpensHostInstall() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_PUBLIC_SOURCE_HOST"] != nil)

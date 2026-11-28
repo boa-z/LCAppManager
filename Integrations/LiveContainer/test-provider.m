@@ -14,6 +14,7 @@
 #include "LCManagerStartup.inc"
 #include "LCManagerStorage.inc"
 #include "LCManagerStoreSigning.inc"
+#include "LCManagerSources.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -22,6 +23,38 @@ static void Check(BOOL condition, NSString *message) {
             [[message stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
         exit(EXIT_FAILURE);
     }
+}
+
+static void TestSourceSubscriptions(void) {
+    NSString *suite = [@"com.boa-z.LCAppManager.source-test." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSString *key = @"LCAltStoreSourceURLs";
+    NSArray *original = @[@"https://Example.invalid:443/feed#stock", @"file:///local-source.json", @"http://legacy.invalid/"];
+    [defaults setObject:original forKey:key];
+    NSDictionary *(^edit)(NSString *, NSArray *) = ^NSDictionary *(NSString *operation, NSArray *urls) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation, @"urls": urls} options:0 error:NULL];
+        NSData *response = LCMSourceSubscriptions(defaults, data);
+        return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
+    };
+    NSString *stock = @"https://example.invalid/feed";
+    NSString *legacy = @"https://guest.invalid/feed";
+    NSString *addition = @"https://new.invalid/feed";
+    Check([edit(@"read", @[])[@"urls"] isEqual:@[stock]] && [[defaults arrayForKey:key] isEqual:original],
+          @"Native source read modified storage or exposed unsupported subscriptions");
+    Check([edit(@"migrate", @[stock, legacy])[@"urls"] isEqual:(@[stock, legacy])] &&
+          [[defaults arrayForKey:key] isEqual:[original arrayByAddingObject:legacy]],
+          @"Source migration lost order or duplicated the stock source");
+    Check([edit(@"add", @[addition])[@"changed"] boolValue] &&
+          ![edit(@"add", @[addition])[@"changed"] boolValue] &&
+          !edit(@"add", @[@"https://user:password@example.invalid/feed"]),
+          @"Source add did not reject duplicates or credentialed URLs");
+    Check([edit(@"remove", @[legacy])[@"urls"] isEqual:(@[stock, addition])] &&
+          [edit(@"migrate", @[legacy])[@"urls"] isEqual:(@[stock, addition])],
+          @"Source migration resurrected a removed subscription");
+    Check([edit(@"remove", @[stock])[@"urls"] isEqual:@[addition]] &&
+          [[defaults arrayForKey:key] isEqual:(@[original[1], original[2], addition])],
+          @"Removing a normalized source affected unrelated native subscriptions");
+    [defaults removePersistentDomainForName:suite];
 }
 
 static void TestStoreCertificateRoutes(void) {
@@ -2458,6 +2491,7 @@ int main(int argc, char *argv[]) {
         TestManagerStartup(base);
         TestStorageReport(base);
         TestStoreCertificateRoutes();
+        TestSourceSubscriptions();
         TestEmulatorPreferences(base);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];

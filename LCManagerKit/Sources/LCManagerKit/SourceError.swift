@@ -9,6 +9,7 @@ public enum SourceError: LocalizedError, Equatable {
     case invalidCatalog
     case sourceListTooLarge
     case invalidSourceListEncoding
+    case hostSubscriptionsUnavailable
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +21,7 @@ public enum SourceError: LocalizedError, Equatable {
         case .invalidCatalog: String(localized: "The source contains invalid or duplicate catalog entries.")
         case .sourceListTooLarge: String(localized: "The source URL list exceeds the 1 MB limit.")
         case .invalidSourceListEncoding: String(localized: "The source URL list must be UTF-8 text.")
+        case .hostSubscriptionsUnavailable: String(localized: "LiveContainer could not read or update its source subscriptions.")
         }
     }
 }

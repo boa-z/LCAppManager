@@ -1,0 +1,23 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -37,6 +37,7 @@
+ #include "LCManagerKeychain.inc"
+ #include "LCManagerStartup.inc"
+ #include "LCManagerStorage.inc"
++#include "LCManagerSources.inc"
+ static NSString *lcmHostHome;
+ static NSString *lcmHostTemporaryPath;
+ static NSString *lcmCurrentContainer;
+@@ -1064,5 +1065,11 @@
+++(NSData *)lcManagerSourceSubscriptionsV1:(NSData *)request {
++    if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
++        ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"]) return nil;
++    return LCMSourceSubscriptions(lcUserDefaults, request);
++}
++
+ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
+         ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
+         ![operation isKindOfClass:NSString.class]) return nil;
+     if ([operation isEqual:@"handlesSourceURL"]) return @{};
