@@ -46,7 +46,9 @@ struct SettingsView: View {
                         Text("Open the original interface once, or turn off the default to restore it on future launches.")
                     }
                 }
-                signingSection
+                if multipleInstances?.primary != false {
+                    signingSection
+                }
                 if let multipleInstances {
                     Section {
                         if multipleInstances.primary {

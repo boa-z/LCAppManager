@@ -24,7 +24,7 @@ final class MultipleLiveContainersGuestSmokeTests: XCTestCase {
             return
         }
         let originalFirst = handles.element(boundBy: 0).label
-        handles.element(boundBy: 0).press(forDuration: 0.5, thenDragTo: handles.element(boundBy: 1))
+        moveSecondInstanceToTop(handles)
         XCTAssertNotEqual(handles.element(boundBy: 0).label, originalFirst)
         let gameCategory = host.switches["Set Category as Game"]
         let gameMode = host.switches["Allow Game Mode"]
@@ -43,13 +43,18 @@ final class MultipleLiveContainersGuestSmokeTests: XCTestCase {
         XCTAssertNotEqual(gameMode.value as? String, initialMode)
         gameCategory.switches.firstMatch.tap()
         gameMode.switches.firstMatch.tap()
-        handles.element(boundBy: 0).press(forDuration: 0.5, thenDragTo: handles.element(boundBy: 1))
-        XCTAssertEqual(handles.element(boundBy: 0).label, originalFirst)
+        XCTAssertEqual(gameCategory.value as? String, initialCategory)
+        XCTAssertEqual(gameMode.value as? String, initialMode)
 
         if environment["LCM_MULTIPLE_TRY_ARCHIVE"] == "1" {
             install.tap()
             confirmation.buttons["Continue"].tap()
             let failure = host.alerts["Error"]
+            if let expected = environment["LCM_MULTIPLE_ARCHIVE_ERROR"] {
+                XCTAssertTrue(failure.waitForExistence(timeout: 15), host.debugDescription)
+                XCTAssertTrue(failure.staticTexts[expected].exists, failure.debugDescription)
+                return
+            }
             let share = host.otherElements["ActivityListView"]
             for _ in 0..<15 {
                 if failure.waitForExistence(timeout: 1) || share.exists { break }
@@ -57,6 +62,18 @@ final class MultipleLiveContainersGuestSmokeTests: XCTestCase {
             XCTAssertFalse(failure.exists, failure.debugDescription)
             XCTAssertTrue(share.exists, host.debugDescription)
         }
+    }
+
+    @MainActor
+    private func moveSecondInstanceToTop(_ handles: XCUIElementQuery) {
+        let first = handles.element(boundBy: 0)
+        let second = handles.element(boundBy: 1)
+        second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.5,
+            thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.5
+        )
     }
 
     @MainActor
