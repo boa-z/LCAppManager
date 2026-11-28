@@ -2002,6 +2002,20 @@ int main(int argc, char *argv[]) {
               !ChangeAppSetting(@"setRemark", @"shared", @"Locked.app", @"", @"Protected note", home, group, YES) &&
               !ChangeAppSetting(@"setRemark", @"private", @"Alias.app", @"", @"Aliased note", home, group, YES),
               @"Stale or unauthorized remark was accepted");
+        NSMutableDictionary *protectedRemark = [@{@"operation": @"setRemark", @"scope": @"shared",
+            @"directory": @"Locked.app", @"bundleIdentifier": @"test.reader", @"expectedLocked": @YES,
+            @"expectedHidden": @NO, @"expected": @"", @"value": @"Protected note"} mutableCopy];
+        NSData *remarkRequest = [NSJSONSerialization dataWithJSONObject:protectedRemark options:0 error:NULL];
+        Check(!LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, YES, NO, nil) &&
+              !LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, NO, YES, nil) &&
+              LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, YES, YES, nil) &&
+              !LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, YES, YES, nil),
+              @"Protected remark ignored visibility, shared scope, or the expected value");
+        protectedRemark[@"expected"] = @"Protected note";
+        protectedRemark[@"value"] = @"";
+        remarkRequest = [NSJSONSerialization dataWithJSONObject:protectedRemark options:0 error:NULL];
+        Check(LCMLaunchPreferencesRequest(remarkRequest, home.path, group.path, YES, YES, nil) != nil,
+              @"Could not restore the protected remark");
         Check(!ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"../outside",
                                 home, group, YES) &&
               ChangeAppSetting(@"setDefaultContainer", @"private", @"Launch & Read.app", @"daily", @"sandbox",

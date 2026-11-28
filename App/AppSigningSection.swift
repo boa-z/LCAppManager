@@ -30,7 +30,7 @@ struct AppSigningSection: View {
                         .accessibilityIdentifier("app-signing-progress")
                     }
                 } footer: {
-                    Text("Try signing again if the app failed to launch with an invalid signature. If it still fails, renew the JIT-Less certificate.")
+                    Text("Try to sign again if this app failed to launch with error like 'Invalid Signature'. If this still doesn't work, renew JIT-Less certificate.")
                 }
             }
         }

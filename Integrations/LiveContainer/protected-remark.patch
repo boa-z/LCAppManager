@@ -1,0 +1,11 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -447,5 +447,6 @@ +(NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {
+     if (!LCMHasProtectionSession() &&
+         (![request isKindOfClass:NSData.class] || request.length > 8192 ||
+          !LCMMatchesNewlyLockedSettings([NSJSONSerialization JSONObjectWithData:request options:0 error:NULL]))) return nil;
+-    return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath, YES, YES, LCMGetClassicModeProbe());
++    return LCMLaunchPreferencesRequest(request, lcmHostHome, lcAppGroupPath,
++        [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], YES, LCMGetClassicModeProbe());
+ }

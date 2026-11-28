@@ -416,13 +416,17 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.buttons["New Data Folder"].tap()
         let name = app.alerts.firstMatch.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("UI Test Container")
+        let suggestedName = try XCTUnwrap(name.value as? String)
+        XCTAssertNotNil(UUID(uuidString: suggestedName))
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggestedName.count) + "UI Test Container")
+        XCTAssertEqual(name.value as? String, "UI Test Container")
         app.alerts.firstMatch.buttons["OK"].tap()
 
         let created = app.staticTexts["UI Test Container"]
         XCTAssertTrue(created.waitForExistence(timeout: 5))
         created.tap()
+        XCTAssertTrue(app.staticTexts[suggestedName].exists)
         app.buttons["Unbind Container"].tap()
         app.buttons["Unbind"].tap()
         XCTAssertTrue(app.buttons["New Data Folder"].waitForExistence(timeout: 5))

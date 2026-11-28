@@ -252,9 +252,10 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
         return nil;
     }
     id operation = request[@"operation"];
+    BOOL remark = protectedSession && [operation isEqual:@"setRemark"];
     BOOL tweakFolder = [operation isEqual:@"readTweakFolder"] || [operation isEqual:@"saveTweakFolder"];
     BOOL emulator = [operation isEqual:@"readEmulator"] || [operation isEqual:@"saveEmulator"];
-    BOOL save = [operation isEqual:@"save"] || [operation isEqual:@"saveTweakFolder"] || [operation isEqual:@"saveEmulator"];
+    BOOL save = remark || [operation isEqual:@"save"] || [operation isEqual:@"saveTweakFolder"] || [operation isEqual:@"saveEmulator"];
     if ((save && !primary && [request[@"scope"] isEqual:@"shared"]) ||
         (!save && !tweakFolder && !emulator && ![operation isEqual:@"read"])) {
         return nil;
@@ -263,6 +264,11 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
         int descriptor = LCMOpenRequestedApp(request, home, group);
         if (descriptor < 0) {
             return nil;
+        }
+        if (remark) {
+            BOOL saved = LCMUpdateAppSettings(descriptor, request, home, group, nil, NULL, YES);
+            close(descriptor);
+            return saved ? [@"{\"success\":true}" dataUsingEncoding:NSUTF8StringEncoding] : nil;
         }
         NSDictionary *original = LCMReadPlist(descriptor, "LCAppInfo.plist");
         NSDictionary *manifest = nil;

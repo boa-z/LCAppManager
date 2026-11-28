@@ -512,7 +512,7 @@ static void LCMAppendBinding(NSMutableDictionary *updated, NSMutableArray *recor
 }
 
 static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NSMutableArray *records,
-                               NSString *name, NSString *appIdentifier) {
+                               NSString *name, NSString *appIdentifier, NSUUID *requestedIdentity) {
     if (records.count >= (NSUInteger)LCMKeychainGroupCount) {
         return NO;
     }
@@ -520,7 +520,7 @@ static BOOL LCMCreateContainer(int app, int dataRoot, NSDictionary *original, NS
     if (keychainGroup < 0) {
         return NO;
     }
-    NSString *identity = NSUUID.UUID.UUIDString;
+    NSString *identity = (requestedIdentity ?: NSUUID.UUID).UUIDString;
     name = name ?: identity;
     const char *folder = identity.fileSystemRepresentation;
     if (mkdirat(dataRoot, folder, 0700) != 0) {
@@ -1084,7 +1084,7 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
                                                     protectedLaunch);
     id operation = request[@"operation"];
     if (![entry[@"bundleIdentifier"] isEqual:request[@"bundleIdentifier"]] ||
-        (protectedLaunch && (![operation isEqual:@"prepareFirstContainer"] ||
+        (protectedLaunch && ((![operation isEqual:@"prepareFirstContainer"] && ![operation isEqual:@"setRemark"]) ||
                              !LCMMatchesProtectedLaunch(entry, request))) ||
         ![original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")]) {
         return NO;
@@ -1116,14 +1116,24 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
         if (!deleting && !clearing && ![operation isEqual:@"unbindContainer"]) {
             BOOL first = [operation isEqual:@"prepareFirstContainer"];
             NSString *name = LCMString(request[@"value"]);
-            if ((first && records.count != 0) || (!first && !name)) {
+            id rawIdentity = request[@"identity"];
+            NSUUID *identity = [rawIdentity isKindOfClass:NSString.class] && [rawIdentity length] == 36
+                ? [[NSUUID alloc] initWithUUIDString:rawIdentity] : nil;
+            if ((first && (records.count != 0 || rawIdentity)) || (!first && !name) || (rawIdentity && !identity)) {
                 return NO;
+            }
+            if (identity) {
+                NSString *key = LCMContainerReferenceKey(identity.UUIDString);
+                for (NSString *bound in [records valueForKey:@"folderName"]) {
+                    if ([LCMContainerReferenceKey(bound) isEqual:key]) return NO;
+                }
+                if (!LCMNoOtherContainerReference(request, hostHome, hostGroup, identity.UUIDString)) return NO;
             }
             int dataRoot = LCMOpenDataRoot(hostHome, hostGroup, request[@"scope"], YES);
             if (dataRoot < 0) {
                 return NO;
             }
-            BOOL created = LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"]);
+            BOOL created = LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"], identity);
             close(dataRoot);
             return created;
         }
@@ -1184,6 +1194,7 @@ static NSData *LCMAppSettingsRequest(NSData *data, NSString *hostHome, NSString 
     }
     if ([request[@"operation"] isEqual:@"capabilities"]) {
         return [NSJSONSerialization dataWithJSONObject:@{@"private": @YES, @"shared": @(primary),
+                                                        @"protectedRemark": @YES,
                                                         @"containerLifecycle": @YES, @"rebindContainers": @YES,
                                                         @"deleteLocalContainer": @YES, @"containerPreferences": @YES,
                                                         @"clearLocalContainerData": @YES}

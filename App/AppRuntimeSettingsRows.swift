@@ -29,8 +29,8 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         EmulatorPickerSection(app: app, canEdit: canEdit, setting: $emulator, includesSection: false)
                     }
                 } footer: {
-                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true, jitScript != nil {
-                        Text("LiveContainer will try to acquire JIT permission before launching the app.\nA JavaScript file passed to StikDebug when launching the app with JIT.")
+                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true {
+                        Text("LiveContainer will try to acquire JIT permission before launching the app.\nAn JavaScript file passed to StikDebug when JIT launching the app.")
                     } else {
                         Text("LiveContainer will try to acquire JIT permission before launching the app.")
                     }
@@ -69,7 +69,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         Text("Fixes")
                     } footer: {
                         if compatibility[.useHostBundleID] != nil {
-                            Text("Uses LiveContainer’s bundle identifier when overriding the main bundle to fix compatibility issues.")
+                            Text("Fixes these issues by using LiveContainer’s bundle identifier when overwriting main bundle.")
                         }
                     }
                     .disabled(!canEdit)
@@ -92,6 +92,8 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         if options.dontInjectTweakLoader {
                             Toggle("Don’t Load TweakLoader", isOn: runtime(\.dontLoadTweakLoader, in: preferences))
                         }
+                    } footer: {
+                        Text("Might help bypass some app’s injection detection.")
                     }
                     .disabled(!canEdit)
                 }
@@ -99,7 +101,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     Section {
                         Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
                     } footer: {
-                        Text("Guides the system to display the app at the appropriate resolution. On iPad, apps without native iPad support open in iPhone mode.")
+                        Text("(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad.")
                     }
                     .disabled(!canEdit)
                 }
@@ -107,7 +109,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     Section {
                         Toggle("Spoof SDK Version", isOn: compatibilitySetting(.spoofSDKVersion, enabled: enabled))
                     } footer: {
-                        Text("Makes system libraries use the SDK version the app was built with.")
+                        Text("Spoofing SDK version forces system libraries to operate in the SDK version the app is built with.")
                     }
                     .disabled(!canEdit)
                 }
@@ -115,7 +117,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     Section {
                         Toggle("(Legacy) Fix File Picker", isOn: fix(\.doSymlinkInbox, in: preferences))
                     } footer: {
-                        Text("Copy selected files to the app’s Inbox folder when the file picker opens them.")
+                        Text("Fixes the issue of File Picker not responding when hitting 'open' by forcing this app to copy selected files to its inbox. You may view imported files in the 'Inbox' folder in app's data folder.")
                     }
                     .disabled(!canEdit)
                 }

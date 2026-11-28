@@ -144,8 +144,11 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         host.buttons["New Data Folder"].tap()
         let input = host.alerts.firstMatch.textFields.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 5), host.debugDescription)
-        input.tap()
-        input.typeText(local)
+        let suggestedName = try XCTUnwrap(input.value as? String)
+        XCTAssertNotNil(UUID(uuidString: suggestedName))
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suggestedName.count) + local)
+        XCTAssertEqual(input.value as? String, local)
         host.alerts.buttons["OK"].tap()
         XCTAssertTrue(host.staticTexts[local].firstMatch.waitForExistence(timeout: 8), host.debugDescription)
 
@@ -243,6 +246,17 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(hide, in: host)
         XCTAssertEqual(lock.value as? String, "1")
         XCTAssertTrue(settings.exists)
+        host.swipeDown()
+        let remark = host.textFields["app-remark"]
+        XCTAssertTrue(remark.isHittable, host.debugDescription)
+        let originalRemark = (remark.value as? String).flatMap { $0 == remark.placeholderValue ? nil : $0 } ?? ""
+        remark.tap()
+        remark.typeText("x")
+        XCTAssertEqual(remark.value as? String, originalRemark + "x")
+        remark.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(remark.value as? String, originalRemark.isEmpty ? remark.placeholderValue : originalRemark)
+        remark.typeText("\n")
+        reveal(hide, in: host)
         tapSwitch(hide)
         XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 8))
         XCTAssertTrue(card.waitForNonExistence(timeout: 8))

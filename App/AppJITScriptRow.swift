@@ -16,7 +16,9 @@ struct AppJITScriptRow: View {
                 Text("JIT Launch Script")
                 Spacer()
                 if status.loaded {
-                    Text("Script Loaded").lineLimit(1)
+                    Text("Script Loaded")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                     Button(action: { save(Data(), expected: status) }) {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)

@@ -445,6 +445,13 @@ public struct HostActionClient: Sendable {
         appSettings(["operation": "capabilities"])?[scope == .private ? "private" : "shared"] == true
     }
 
+    public func canEditProtectedRemark(for scope: LCAppID.Scope) -> Bool {
+        guard canEditProtectedLaunchPreferences, let capabilities = appSettings(["operation": "capabilities"]) else {
+            return false
+        }
+        return capabilities["protectedRemark"] == true && capabilities[scope == .private ? "private" : "shared"] == true
+    }
+
     public var canReadLaunchPreferences: Bool {
         #if os(iOS)
         bridgeMethod(named: "lcManagerLaunchPreferencesV1:") != nil
@@ -614,15 +621,29 @@ public struct HostActionClient: Sendable {
     }
 
     public func setRemark(_ remark: String, expected: String, for app: LCManagedApp) -> Bool {
-        updateAppSettings("setRemark", value: remark, expected: expected, app: app)
+        if app.isLocked || app.isHidden {
+            var fields: [String: Any] = launchFields(for: app, container: nil)
+            fields["operation"] = "setRemark"
+            fields["value"] = remark
+            fields["expected"] = expected
+            fields["expectedLocked"] = app.isLocked
+            fields["expectedHidden"] = app.isHidden
+            guard let data = invoke(fields, using: "lcManagerProtectedLaunchPreferencesV1:") as? Data else {
+                return false
+            }
+            return (try? JSONDecoder().decode([String: Bool].self, from: data))?["success"] == true
+        }
+        return updateAppSettings("setRemark", value: remark, expected: expected, app: app)
     }
 
     public func setDefaultContainer(_ container: LCAppContainer, for app: LCManagedApp) -> Bool {
         updateAppSettings("setDefaultContainer", value: container.id, expected: app.defaultContainerID ?? "", app: app)
     }
 
-    public func createContainer(named name: String, for app: LCManagedApp) -> Bool {
-        changeContainers("createContainer", value: name, for: app)
+    public func createContainer(named name: String, identity: UUID? = nil, for app: LCManagedApp) -> Bool {
+        var fields = containerRequest("createContainer", value: name, for: app)
+        fields["identity"] = identity?.uuidString
+        return appSettings(fields)?["success"] == true
     }
 
     public var canBindExternalContainer: Bool {

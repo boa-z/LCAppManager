@@ -21,6 +21,7 @@ struct AppDetailView: View {
     @State private var pendingExternalFolder: URL?
     @State private var tweakFolder: HostAppTweakFolder?
     @State private var newContainerName = ""
+    @State private var newContainerID = UUID()
     @State private var showsStorageConfirmation = false
     @State private var storageError: String?
     @State private var signingAvailability: HostActionClient.AppSigningState?
@@ -31,7 +32,9 @@ struct AppDetailView: View {
     }
 
     private var canEditRuntime: Bool {
-        app.isLocked || app.isHidden ? host.canEditProtectedLaunchPreferences : canEditData
+        app.isLocked || app.isHidden
+            ? host.canEditProtectedLaunchPreferences && host.canEditSettings(for: app.id.scope)
+            : canEditData
     }
 
     private var canManageContainers: Bool {
@@ -60,7 +63,7 @@ struct AppDetailView: View {
             }
         }
         .modifier(NewDataFolderPresentation(isPresented: $showsNewContainer, name: $newContainerName,
-                                            create: createContainer, app: app, reload: reload))
+                                            create: createContainer))
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isSaving || updatingProtection)
@@ -95,7 +98,7 @@ struct AppDetailView: View {
             }
             Button("Cancel", role: .cancel) { pendingExternalFolder = nil }
         } message: {
-            Text("Using a non-local data folder may cause undefined behavior, including app crashes. Continue?")
+            Text("Adding a container in a non-local storage is not supported by most apps and will result in undefined behavior including crash. Continue?")
         }
         .alert("Couldn’t Save App Settings", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
@@ -107,9 +110,9 @@ struct AppDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             if app.id.scope == .private {
-                Text("Moving this app to App Group allows other LiveContainers to run it with its data and tweaks. Move it back to access its data and tweaks in Files.")
+                Text("Moving this app to App Group allows other LiveContainers to run this app with all its data and tweak preserved. If you want to access its data and tweak again from the file app, move it back.")
             } else {
-                Text("Moving this app to the private documents folder lets you access its data and tweaks in Files. Other LiveContainers can no longer run it.")
+                Text("Moving this app to Private Document Folder allows you to access its data and tweaks in the Files app, but it can not be run by other LiveContainers.")
             }
         }
         .alert("Couldn’t Move App", isPresented: Binding(
@@ -127,22 +130,22 @@ struct AppDetailView: View {
             HStack {
                 Text("Bundle Folder")
                 Spacer()
-                Text(app.id.relativeBundleDirectory)
-                    .foregroundStyle(.secondary)
+                    Text(app.id.relativeBundleDirectory)
+                        .foregroundStyle(.gray)
                     .multilineTextAlignment(.trailing)
                     .textSelection(.enabled)
             }
             HStack {
                 Text("Remark")
                 Spacer()
-                if canEditData {
+                if canEditData || ((app.isLocked || app.isHidden) && host.canEditProtectedRemark(for: app.id.scope)) {
                     TextField("Enter remark...", text: $remark)
                         .multilineTextAlignment(.trailing)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.gray)
                         .accessibilityIdentifier("app-remark")
                         .onChange(of: remark) { value in setRemark(value) }
                 } else {
-                    Text(app.remark ?? "").foregroundStyle(.secondary)
+                    Text(app.remark ?? "").foregroundStyle(.gray)
                 }
             }
             AppTweakFolderRow(app: app, canEdit: canEditRuntime && app.id.scope == .private, setting: $tweakFolder)
@@ -194,7 +197,8 @@ struct AppDetailView: View {
             }
             if canManageContainers && app.containers.count < 128 {
                 Button("New Data Folder") {
-                    newContainerName = ""
+                    newContainerID = UUID()
+                    newContainerName = newContainerID.uuidString
                     showsNewContainer = true
                 }
                 if host.canBindExternalContainer {
@@ -268,7 +272,8 @@ struct AppDetailView: View {
 
     private func createContainer() {
         let name = newContainerName
-        save { [app] in HostActionClient().createContainer(named: name, for: app) }
+        let identity = newContainerID
+        save { [app] in HostActionClient().createContainer(named: name, identity: identity, for: app) }
     }
 
     private func selectExternalFolder(_ result: Result<URL, Error>) {
@@ -310,8 +315,6 @@ private struct NewDataFolderPresentation: ViewModifier {
     @Binding var isPresented: Bool
     @Binding var name: String
     let create: () -> Void
-    let app: LCManagedApp
-    let reload: () async -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 16, *) {
@@ -323,7 +326,7 @@ private struct NewDataFolderPresentation: ViewModifier {
             }
         } else {
             content.sheet(isPresented: $isPresented) {
-                NewContainerView(app: app, reload: reload)
+                NewContainerView(name: $name, create: create)
             }
         }
     }
@@ -339,27 +342,35 @@ struct AppTweakFolderRow: View {
         if let setting {
             Group {
                 if canEdit, let folders = setting.folders {
-                    Picker("Tweak Folder", selection: Binding(
-                        get: { setting.selected },
-                        set: { select($0, expected: setting.selected) }
-                    )) {
-                        Label("None", systemImage: "nosign").tag("")
-                        ForEach(folders, id: \.self) { folder in
-                            Text(folder).tag(folder)
+                    Menu {
+                        Picker("", selection: Binding(
+                            get: { setting.selected },
+                            set: { select($0, expected: setting.selected) }
+                        )) {
+                            Label("None", systemImage: "nosign").tag("")
+                            ForEach(folders, id: \.self) { folder in
+                                Text(folder).tag(folder)
+                            }
+                            if !setting.selected.isEmpty && !folders.contains(setting.selected) {
+                                Text(setting.selected).tag(setting.selected).disabled(true)
+                            }
                         }
-                        if !setting.selected.isEmpty && !folders.contains(setting.selected) {
-                            Text(setting.selected).tag(setting.selected)
-                                .disabled(true)
+                    } label: {
+                        HStack {
+                            Text("Tweak Folder").foregroundStyle(.primary)
+                            Spacer()
+                            Text(setting.selected.isEmpty ? "None" : setting.selected)
+                                .multilineTextAlignment(.trailing)
                         }
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("app-tweak-folder")
                 } else {
                     HStack {
                         Text("Tweak Folder")
                         Spacer()
                         Text(setting.selected.isEmpty ? "None" : setting.selected)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.gray)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }
