@@ -444,8 +444,18 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         XCTAssertTrue(created.waitForNonExistence(timeout: 8))
         XCTAssertTrue(settings.exists)
         reveal(hide, in: host)
+        let window = host.windows.firstMatch
+        for _ in 0..<3 where hide.frame.midY > window.frame.minY + window.frame.height * 0.8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73)).press(
+                forDuration: 0.1,
+                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            )
+        }
         tapSwitch(hide)
-        XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 8))
+        guard host.navigationBars["My Apps"].waitForExistence(timeout: 8) else {
+            XCTFail(host.debugDescription)
+            return
+        }
         XCTAssertTrue(card.waitForNonExistence(timeout: 8))
 
         let hidden = host.buttons["Unlock Hidden Apps"].firstMatch
