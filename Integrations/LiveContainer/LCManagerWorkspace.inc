@@ -225,7 +225,7 @@ static NSData *LCMDeveloperSettings(NSDictionary *request, NSUserDefaults *defau
         }
         [shared removeObjectForKey:@"symbolOffsetCache"];
     }
-    NSMutableDictionary *result = [@{@"canResetSymbolOffsets": @(shared != nil)} mutableCopy];
+    NSMutableDictionary *result = [@{@"canResetSymbolOffsets": shared ? @YES : @NO} mutableCopy];
     for (NSString *setting in keys) {
         result[setting] = @([defaults boolForKey:keys[setting]]);
     }

@@ -149,6 +149,7 @@ struct SettingsView: View {
                 if hostInfo?.connection == .connected {
                     HostAboutSection(version: hostVersion) {
                         developerSettings = actions.developerSettings()
+                        failed = developerSettings == nil
                     }
                     if let settings = Binding($developerSettings) {
                         HostDeveloperSettingsSection(settings: settings, failed: $failed)

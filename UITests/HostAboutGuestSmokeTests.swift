@@ -26,10 +26,14 @@ final class HostAboutGuestSmokeTests: XCTestCase {
         }
 
         if environment["LCM_ABOUT_DEVELOPER_SETTINGS"] == "1" {
+            continueAfterFailure = false
             let setting = host.switches["host-developer-keepSelectedWhenQuit"]
             XCTAssertFalse(setting.exists)
+            host.swipeUp()
             versionRow.tap(withNumberOfTaps: 4, numberOfTouches: 1)
-            XCTAssertFalse(setting.exists)
+            let revealedTooEarly = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: setting)
+            revealedTooEarly.isInverted = true
+            wait(for: [revealedTooEarly], timeout: 1)
             versionRow.tap(withNumberOfTaps: 5, numberOfTouches: 1)
             for _ in 0..<5 where !setting.isHittable { host.swipeUp() }
             XCTAssertTrue(setting.exists, host.debugDescription)

@@ -2019,6 +2019,9 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     [shared setObject:@"keep" forKey:@"fixture"];
     [defaults setObject:@"keep" forKey:@"symbolOffsetCache"];
     NSDictionary *reset = @{@"operation": @"resetSymbolOffsets"};
+    NSNumber *resetCapability = developer(@{@"operation": @"developerSettings"}, shared)[@"canResetSymbolOffsets"];
+    Check(LCMWorkspaceBoolean(resetCapability) && resetCapability.boolValue,
+          @"Developer capabilities must use JSON booleans");
     Check([developer(@{@"operation": @"developerSettings"}, nil)[@"canResetSymbolOffsets"] isEqual:@NO] &&
           !developer(reset, nil) && [developer(reset, shared)[@"canResetSymbolOffsets"] isEqual:@YES] &&
           ![shared objectForKey:@"symbolOffsetCache"] && [[shared stringForKey:@"fixture"] isEqual:@"keep"] &&
