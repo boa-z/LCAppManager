@@ -1,0 +1,37 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1064,8 +1064,9 @@
+ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
+         ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
+-        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
+         ![operation isKindOfClass:NSString.class]) return nil;
++    if ([operation isEqual:@"handlesSourceURL"]) return @{};
++    if (![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) return nil;
+     if ([operation isEqual:@"handlesURL"]) return @{};
+     if ([operation isEqual:@"openStock"] && !lcmActiveInstallID && !lcmAppSigning) {
+         NSURLComponents *route = [NSURLComponents new];
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -429,4 +429,13 @@
++static BOOL LCManagerHandlesSourceURL(NSURL *url) {
++    return [url.host.lowercaseString isEqual:@"source"] &&
++        [url.scheme.lowercaseString isEqual:NSUserDefaults.lcAppUrlScheme.lowercaseString] &&
++        url.absoluteString.length <= 16384 &&
++        [NSUserDefaults respondsToSelector:@selector(lcManagerLauncherV1:)] &&
++        [NSUserDefaults lcManagerLauncherV1:@"handlesSourceURL"] != nil;
++}
++
+ static BOOL LCManagerHandlesLauncherURL(NSURL *url) {
++    if (LCManagerHandlesSourceURL(url)) return YES;
+     return [url.scheme.lowercaseString isEqual:@"livecontainer"] &&
+         [@[@"livecontainer-launch", @"open-web-page", @"install"] containsObject:url.host.lowercaseString ?: @""] &&
+         [NSUserDefaults respondsToSelector:@selector(lcManagerLauncherV1:)] &&
+@@ -482,3 +491,5 @@
++    if (LCManagerHandlesSourceURL(url)) return LCControlAppURLHandlingPassThrough;
++
+     if([urlHost isEqualToString:@"livecontainer-relaunch"]) {
+         return LCControlAppURLHandlingStop;
+     }

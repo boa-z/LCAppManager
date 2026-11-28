@@ -20,16 +20,16 @@ struct SourceCatalogView: View {
             HStack(spacing: 12) {
                 Button(action: toggleExpansion) {
                     HStack(spacing: 10) {
-                        Image(systemName: isExpanded || isFiltering ? "chevron.down" : "chevron.right")
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                             .foregroundStyle(.secondary)
-                        SourceArtwork(url: state?.catalog?.iconURL ?? state?.catalog?.apps.lazy.compactMap(\.iconURL).first,
+                        SourceArtwork(url: state?.catalog?.primaryIconURL,
                                       size: 36, cornerRadius: 8)
                         Text(title).font(.title2.bold())
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("source-\(source.url.absoluteString)")
-                .accessibilityValue(isExpanded || isFiltering ? Text("Expanded") : Text("Collapsed"))
+                .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
                 .contextMenu { actions }
                 Spacer()
                 if state?.isLoading == true {
@@ -50,24 +50,26 @@ struct SourceCatalogView: View {
             }
             if let error = state?.error {
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("Unable to refresh this source.").font(.subheadline.bold())
                     Text(error).font(.footnote).foregroundStyle(.secondary)
-                    Button("Refresh Source", action: refresh).font(.footnote)
+                    Button("Refresh", action: refresh).font(.footnote)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
             }
             if (isExpanded || isFiltering), state?.catalog != nil {
                 LazyVStack(spacing: 12) {
                     ForEach(apps.prefix(50)) { app in
-                        SourceAppCard(app: app, sourceTint: state?.catalog?.tintColor, repository: repository, install: install)
+                        SourceAppCard(app: app, sourceURL: source.url, sourceTint: state?.catalog?.tintColor,
+                                      repository: repository, install: install)
                     }
                     if apps.isEmpty && !isFiltering {
-                        Text("This source has no apps.")
+                        Text("No apps available in this source.")
                             .font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else if apps.count > 50 {
-                        Text("Showing the first 50 apps. Search to find more.")
+                        Text("There are too many apps in current repository, please use search instead.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -75,6 +77,9 @@ struct SourceCatalogView: View {
                 Text(source.url.host ?? source.url.absoluteString)
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityHidden(source.displayName == source.url.host)
+                if state?.isLoading == true {
+                    ProgressView("Loading...")
+                }
             }
         }
     }
@@ -82,7 +87,7 @@ struct SourceCatalogView: View {
     @ViewBuilder
     private var actions: some View {
         Button(action: refresh) {
-            Label("Refresh Source", systemImage: "arrow.clockwise")
+            Label("Refresh", systemImage: "arrow.clockwise")
         }
         .disabled(state?.isLoading == true)
         Button(role: .destructive, action: remove) {

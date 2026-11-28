@@ -48,7 +48,8 @@ final class AppsUITests: XCTestCase {
         let url = "https://\(host)/feed"
 
         func review(_ input: String) {
-            app.buttons["Manage Sources"].tap()
+            app.buttons["Add Source"].tap()
+            app.buttons["Transfer Sources"].tap()
             app.buttons["Import Sources"].tap()
             let editor = app.textViews["bulk-source-urls"]
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -62,12 +63,15 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Invalid URLs: 1"].exists)
         app.buttons["Edit"].tap()
         app.buttons["Cancel"].tap()
+        app.navigationBars["Add Source"].buttons["Close"].tap()
         XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["source-\(url)"].exists)
 
         review("\(url)\n\(url)")
         XCTAssertTrue(app.staticTexts["Duplicate URLs: 1"].exists)
         app.buttons["Add Sources"].tap()
+        XCTAssertTrue(app.staticTexts[url].waitForExistence(timeout: 5))
+        app.navigationBars["Add Source"].buttons["Close"].tap()
         XCTAssertTrue(app.buttons["source-\(url)"].waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
@@ -94,9 +98,9 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("http://example.com/source.json")
-        app.buttons["Add"].tap()
+        app.buttons["submit-source"].tap()
         XCTAssertTrue(app.staticTexts["source-add-error"].waitForExistence(timeout: 5))
-        app.buttons["Cancel"].tap()
+        app.navigationBars["Add Source"].buttons["Close"].tap()
         XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 5))
     }
 

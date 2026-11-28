@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SourceAppCard: View {
     let app: SourceApp
+    let sourceURL: URL
     let sourceTint: String?
     let repository: AppRepository
     let install: (URL) -> Void
@@ -38,6 +39,7 @@ struct SourceAppCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("source-app-\(sourceURL.absoluteString)-\(app.bundleIdentifier)")
 
             if let url = app.versions.first?.httpsDownloadURL {
                 if host.canInstallInPlace {

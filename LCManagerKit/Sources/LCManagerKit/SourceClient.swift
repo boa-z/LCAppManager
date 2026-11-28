@@ -1,7 +1,7 @@
 import Foundation
 
 public struct SourceClient: Sendable {
-    private static let limit = 5_000_000
+    static let catalogLimit = 5_000_000
 
     public init() {}
 
@@ -24,6 +24,10 @@ public struct SourceClient: Sendable {
     }
 
     public func fetch(_ url: URL) async throws -> SourceCatalog {
+        try await fetchDocument(url).catalog
+    }
+
+    public func fetchDocument(_ url: URL) async throws -> (catalog: SourceCatalog, data: Data) {
         let url = try Self.url(from: url.absoluteString)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -43,18 +47,18 @@ public struct SourceClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw SourceError.httpStatus(response.statusCode)
         }
-        guard response.expectedContentLength <= Self.limit else { throw SourceError.catalogTooLarge }
+        guard response.expectedContentLength <= Self.catalogLimit else { throw SourceError.catalogTooLarge }
 
         var data = Data()
         if response.expectedContentLength > 0 {
             data.reserveCapacity(Int(response.expectedContentLength))
         }
         for try await byte in bytes {
-            guard data.count < Self.limit else { throw SourceError.catalogTooLarge }
+            guard data.count < Self.catalogLimit else { throw SourceError.catalogTooLarge }
             data.append(byte)
         }
         try Task.checkCancellation()
-        return try SourceCatalog.decode(data)
+        return (try SourceCatalog.decode(data), data)
     }
 
     private final class HTTPSRedirects: NSObject, URLSessionTaskDelegate {

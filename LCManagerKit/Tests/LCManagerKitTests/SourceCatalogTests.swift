@@ -4,6 +4,28 @@ import Testing
 
 struct SourceCatalogTests {
     @Test
+    func restoresValidatedCatalogsAndRemovesOnlyTheRequestedSource() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = try SourceClient.url(from: "https://example.com/catalog?feed=one")
+        let second = try SourceClient.url(from: "https://example.com/catalog?feed=two")
+        let cache = SourceCatalogCache(directory: directory)
+        cache.store(Data(#"{"name":"First","apps":[]}"#.utf8), for: first)
+        cache.store(Data(#"{"name":"Second","apps":[]}"#.utf8), for: second)
+
+        let reopened = SourceCatalogCache(directory: directory)
+        #expect(reopened.catalog(for: first)?.name == "First")
+        #expect(reopened.catalog(for: second)?.name == "Second")
+        cache.store(Data(repeating: 0, count: SourceClient.catalogLimit + 1), for: second)
+        #expect(reopened.catalog(for: second)?.name == "Second")
+        reopened.remove(first)
+        #expect(cache.catalog(for: first) == nil)
+        #expect(cache.catalog(for: second)?.name == "Second")
+        cache.store(Data("{}".utf8), for: second)
+        #expect(reopened.catalog(for: second) == nil)
+    }
+
+    @Test
     func decodesCurrentAndLegacyVersions() throws {
         let data = Data("""
         {

@@ -32,16 +32,18 @@ final class PublicSourceSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Sources"].exists)
         source.tap()
         XCTAssertEqual(source.value as? String, "Collapsed")
-        app.buttons["Refresh All Sources"].tap()
+        app.buttons["Refresh All"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 30))
         search.tap()
-        search.typeText("com.rileytestut.Delta")
-        let matches = app.staticTexts.matching(identifier: "Delta")
-        let bothSources = NSPredicate { _, _ in matches.count == 2 }
-        expectation(for: bothSources, evaluatedWith: nil)
-        waitForExpectations(timeout: 30)
-        matches.firstMatch.tap()
+        search.typeText("com.rileytestut.Delta\n")
+        let bundleID = "com.rileytestut.Delta"
+        let firstApp = app.buttons["source-app-\(url)-\(bundleID)"]
+        let otherApp = app.buttons["source-app-\(otherURL)-\(bundleID)"]
+        XCTAssertTrue(firstApp.waitForExistence(timeout: 30), app.debugDescription)
+        for _ in 0..<3 where !otherApp.isHittable { app.swipeUp() }
+        XCTAssertTrue(otherApp.waitForExistence(timeout: 20), app.debugDescription)
+        otherApp.tap()
         XCTAssertTrue(app.navigationBars["Delta"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "com.rileytestut.Delta"))
             .firstMatch.waitForExistence(timeout: 5))
@@ -50,10 +52,42 @@ final class PublicSourceSmokeTests: XCTestCase {
         app.launch()
         sourcesTab.tap()
         XCTAssertTrue(source.waitForExistence(timeout: 5))
-        removeSource(source, from: app)
+        app.buttons["Add Source"].tap()
+        let managed = app.staticTexts[url]
+        XCTAssertTrue(managed.waitForExistence(timeout: 5))
+        managed.swipeLeft()
+        let remove = app.buttons["Remove Source"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(managed.waitForNonExistence(timeout: 5))
+        app.navigationBars["Add Source"].buttons["Close"].tap()
+        XCTAssertTrue(source.waitForNonExistence(timeout: 5))
         removeSource(otherSource, from: app)
-        XCTAssertTrue(app.staticTexts["Add an AltStore-compatible source to browse its apps."]
+        XCTAssertTrue(app.staticTexts["Add a source to start browsing apps."]
             .waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSourceLinkSelectsSourcesInsideHost() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LCM_PUBLIC_SOURCE_HOST"] != nil)
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Opening URLs requires iOS 16.4.") }
+        let environment = ProcessInfo.processInfo.environment
+        let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_HOST"]))
+        app.launchArguments = ["-selected", try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_GUEST"]),
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 10))
+        let sourceURL = "https://test-\(UUID().uuidString.prefix(8).lowercased()).invalid/catalog"
+        var link = try XCTUnwrap(URLComponents(string: "livecontainer://source"))
+        link.queryItems = [URLQueryItem(name: "url", value: sourceURL)]
+        app.open(try XCTUnwrap(link.url))
+
+        XCTAssertTrue(app.navigationBars["Sources"].waitForExistence(timeout: 10), app.debugDescription)
+        let source = app.buttons["source-\(sourceURL)"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5), app.debugDescription)
+        removeSource(source, from: app)
     }
 
     @MainActor
@@ -91,7 +125,9 @@ final class PublicSourceSmokeTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(url)
-        app.buttons["Add"].tap()
+        app.buttons["submit-source"].tap()
+        XCTAssertTrue(app.staticTexts[url].waitForExistence(timeout: 5))
+        app.navigationBars["Add Source"].buttons["Close"].tap()
     }
 
     @MainActor

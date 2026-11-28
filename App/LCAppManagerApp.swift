@@ -10,6 +10,7 @@ struct LCAppManagerApp: App {
     @State private var isDemo: Bool
     @State private var tab = Tab.apps
     @State private var sourceInstallURL: URL?
+    @State private var sourceLink: URL?
     @State private var redirectedURL: URL?
     @State private var hostPreferences: [String: Bool]?
     @State private var storeSigningResult: HostActionClient.StoreCertificateResult?
@@ -40,11 +41,11 @@ struct LCAppManagerApp: App {
     private var tabs: some View {
         TabView(selection: $tab) {
             let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
-            SourcesView(repository: AppRepository(host: LiveContainerHostClient())) { url in
+            SourcesView(repository: AppRepository(host: LiveContainerHostClient()), install: { url in
                 isDemo = false
                 sourceInstallURL = url
                 tab = .apps
-            }
+            }, sourceLink: $sourceLink)
             .tabItem { Label("Sources", systemImage: "books.vertical") }
             .tag(Tab.sources)
 
@@ -77,6 +78,11 @@ struct LCAppManagerApp: App {
         .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences, artworkRevision: artworkRevision))
         .onOpenURL { url in
             guard !isDemo else { return }
+            if HostActionClient().matchesSourceLink(url) {
+                sourceLink = url
+                tab = .sources
+                return
+            }
             if url.scheme?.lowercased() == "livecontainer",
                let host = url.host?.lowercased(), ["certificate", "manager-signing-result"].contains(host) {
                 if let result = HostActionClient().handleSigningStoreCallback(url) {

@@ -7,6 +7,10 @@ public struct SourceCatalog: Decodable, Sendable {
     public let tintColor: String?
     public let apps: [SourceApp]
 
+    public var primaryIconURL: URL? {
+        iconURL ?? apps.lazy.compactMap(\.iconURL).first
+    }
+
     private enum CodingKeys: String, CodingKey {
         case name, subtitle, iconURL, tintColor, apps
     }

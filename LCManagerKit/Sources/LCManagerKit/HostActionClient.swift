@@ -9,6 +9,21 @@ public struct HostActionClient: Sendable {
     public init() {}
 
     @MainActor
+    public func matchesSourceLink(_ url: URL) -> Bool {
+        guard url.host?.lowercased() == "source", let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "livecontainer" { return true }
+        #if os(iOS)
+        guard let (method, selector) = bridgeMethod(named: "lcAppUrlScheme", argumentTypes: []) else { return false }
+        typealias ReadScheme = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
+        let readScheme = unsafeBitCast(method_getImplementation(method), to: ReadScheme.self)
+        let current = readScheme(UserDefaults.self, selector)?.takeUnretainedValue() as? String
+        return current?.lowercased() == scheme
+        #else
+        return false
+        #endif
+    }
+
+    @MainActor
     public func hostVersion() -> String? {
         #if os(iOS)
         guard let (method, selector) = bridgeMethod(named: "lcMainBundle", argumentTypes: []) else { return nil }

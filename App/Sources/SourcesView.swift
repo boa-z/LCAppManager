@@ -4,16 +4,15 @@ import SwiftUI
 struct SourcesView: View {
     let repository: AppRepository
     let install: (URL) -> Void
+    @Binding var sourceLink: URL?
     @AppStorage("LCAppManager.sourceSubscriptions.v1") private var stored = Data("[]".utf8)
     @StateObject private var browser = SourceBrowserModel()
     @State private var query = ""
     @State private var expandedSources: Set<URL> = []
-    @State private var showsAddSource = false
-    @State private var showsImport = false
-    @State private var showsExporter = false
-    @State private var exportDocument: SourceListDocument?
+    @State private var showsManagement = false
     @State private var removal: SourceSubscription?
     @State private var showsSaveError = false
+    @State private var linkError: String?
 
     private var subscriptions: [SourceSubscription]? {
         try? JSONDecoder().decode([SourceSubscription].self, from: stored)
@@ -38,7 +37,7 @@ struct SourcesView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "link.badge.plus").font(.system(size: 48))
                             .accessibilityHidden(true)
-                        Text("Add an AltStore-compatible source to browse its apps.")
+                        Text("Add a source to start browsing apps.")
                             .multilineTextAlignment(.center)
                     }
                     .foregroundStyle(.secondary)
@@ -78,6 +77,7 @@ struct SourcesView: View {
         .onChange(of: urls) { _ in
             Task { await loadSubscriptions() }
         }
+        .task(id: sourceLink) { openSourceLink() }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 if browser.isRefreshingAll {
@@ -86,46 +86,27 @@ struct SourcesView: View {
                     Button {
                         Task { await browser.refreshAll(urls, onLoad: updateName) }
                     } label: {
-                        Label("Refresh All Sources", systemImage: "arrow.clockwise")
+                        Label("Refresh All", systemImage: "arrow.clockwise")
                     }
                     .disabled(urls.isEmpty)
                 }
             }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Menu {
-                    Button { showsImport = true } label: {
-                        Label("Import Sources", systemImage: "square.and.arrow.down")
-                    }
-                    Button { exportSources() } label: {
-                        Label("Export Sources", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(subscriptions?.isEmpty != false)
-                } label: {
-                    Label("Manage Sources", systemImage: "ellipsis.circle")
-                }
-                .disabled(subscriptions == nil)
-                Button { showsAddSource = true } label: {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { showsManagement = true } label: {
                     Label("Add Source", systemImage: "plus")
                 }
                 .disabled(subscriptions == nil)
             }
         }
-        .sheet(isPresented: $showsAddSource) {
-            AddSourceView(save: add)
-        }
-        .sheet(isPresented: $showsImport) {
-            ImportSourcesView(existingURLs: Set((subscriptions ?? []).map(\.url))) { urls in
+        .sheet(isPresented: $showsManagement) {
+            let management = ManageSourcesView(subscriptions: subscriptions ?? [], browser: browser, add: add, remove: remove) { urls in
                 _ = try merge(urls.map { SourceSubscription(url: $0, name: nil) })
             }
-        }
-        .fileExporter(
-            isPresented: $showsExporter,
-            document: exportDocument,
-            contentType: .plainText,
-            defaultFilename: "LCAppManager-Sources.txt"
-        ) { result in
-            exportDocument = nil
-            if case .failure = result { showsSaveError = true }
+            if #available(iOS 16, *) {
+                management.presentationDetents([.large])
+            } else {
+                management
+            }
         }
         .confirmationDialog(
             "Remove Source?",
@@ -137,17 +118,19 @@ struct SourcesView: View {
             presenting: removal
         ) { source in
             Button("Remove Source", role: .destructive) {
-                do {
-                    let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
-                    stored = try JSONEncoder().encode(current.filter { $0.id != source.id })
-                } catch {
-                    showsSaveError = true
-                }
+                do { try remove(source) } catch { showsSaveError = true }
             }
         } message: { source in
             Text(source.displayName)
         }
         .alert("Could Not Save Sources", isPresented: $showsSaveError) {}
+        .alert("Error", isPresented: Binding(
+            get: { linkError != nil }, set: { if !$0 { linkError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(linkError ?? "")
+        }
     }
 
     private func loadSubscriptions() async {
@@ -168,11 +151,18 @@ struct SourcesView: View {
         }
     }
 
-    private func add(_ source: SourceSubscription, catalog: SourceCatalog) throws {
-        guard try merge([source]) else {
+    private func add(_ input: String) throws {
+        let url = try SourceClient.url(from: input)
+        guard try merge([SourceSubscription(url: url, name: nil)]) else {
             throw SourceError.duplicateURL
         }
-        browser.remember(catalog, for: source.url)
+    }
+
+    private func remove(_ source: SourceSubscription) throws {
+        let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
+        let remaining = current.filter { $0.id != source.id }
+        stored = try JSONEncoder().encode(remaining)
+        browser.setSubscriptions(remaining.map(\.url))
     }
 
     private func merge(_ sources: [SourceSubscription]) throws -> Bool {
@@ -197,13 +187,16 @@ struct SourcesView: View {
         }
     }
 
-    private func exportSources() {
+    private func openSourceLink() {
+        guard let sourceLink else { return }
+        self.sourceLink = nil
+        let items = URLComponents(url: sourceLink, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let urls = items.filter { $0.name == "url" }
         do {
-            let current = try JSONDecoder().decode([SourceSubscription].self, from: stored)
-            exportDocument = SourceListDocument(data: try SourceURLList.encode(current.map(\.url)))
-            showsExporter = true
+            guard urls.count == 1, let value = urls.first?.value else { throw SourceError.invalidURL }
+            try add(value)
         } catch {
-            showsSaveError = true
+            linkError = error.localizedDescription
         }
     }
 }

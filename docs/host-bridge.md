@@ -206,4 +206,6 @@ Protected matches, LCAppManager self-replacement, archived LiveContainer metadat
 
 LCAppManager can fetch and display a software source with ordinary HTTPS in standalone mode. In the pinned LiveContainer source, Guest bootstrap replaces the standard defaults with a Guest-identifier domain in [`NSUserDefaults.m`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainer/Tweaks/NSUserDefaults.m). Guest subscription persistence still needs a device check.
 
+The development Host forwards the native `livecontainer://source?url=…` route through TweakLoader when the Manager is the active Guest. The existing launcher bridge checks the Guest identity before allowing the route. LCAppManager selects Sources, validates the HTTPS URL, and saves it using the same subscription flow as manual entry. `prepare.sh` applies `source-links.patch` to the pinned Host source for reproducible builds.
+
 The host's [`LCAppListView.handleURL`](https://github.com/LiveContainer/LiveContainer/blob/b0f53e8934df325970e9b6ff52932a43b585c424/LiveContainerSwiftUI/Views/AppList/LCAppListView.swift#L1164) handles an `install` route with a `url` query argument. The route starts the host install flow and exposes no completion result to the caller. The Sources tab also exposes shareable HTTPS download URLs for a manual handoff on stock hosts.

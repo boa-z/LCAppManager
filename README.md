@@ -10,9 +10,9 @@ On a compatible primary Host, **Tweaks** browses folders and lets you create, re
 
 ## Software sources
 
-Open **Sources → Add Source** and enter an HTTPS AltStore source URL. Select a saved source to refresh and search its catalog, inspect version details, or share a release's download URL on iOS 16 and later. Swipe a source row or open its context menu to remove the subscription. Catalog browsing works in standalone mode.
+Open **Sources → Add Source** and enter an HTTPS AltStore source URL. The sheet lists current subscriptions and supports swipe removal. On the Sources tab, expand a catalog or search across subscriptions, inspect version details, and share release URLs on iOS 16 and later. The Manager restores cached catalogs while it refreshes. Catalog browsing works in standalone mode.
 
-Use **Manage Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your current subscriptions as a text file. Review the new URLs before saving. Import contacts a publisher only after you open its catalog. Exports include the original source URLs, including query parameters, so review the file before sharing it.
+Use **Add Source → Transfer Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your subscriptions. Review the new URLs before confirming the import. The Manager fetches catalogs after the subscriptions are saved. Exports include the original source URLs and their query parameters.
 
 With a compatible Host Bridge, source app details show matching installed copies and flag newer dotted numeric versions. A version's **Install** button opens the same download form as **Apps → Add → Install from URL** and fills in the address. The form accepts HTTPS IPA and TIPA downloads, HTTPS `.plist` manifests, and `itms-services` links to HTTPS manifests. After the download, the Host handles archive validation, installation choices, and signing. Hosts with only the queued request interface still offer review through the LiveContainer launcher.
 
