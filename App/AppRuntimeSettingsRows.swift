@@ -108,6 +108,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         if preferences.classicMode != nil {
                             Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
                                 .accessibilityIdentifier("app-compatibility-mode")
+                                .disabled(preferences.classicModeProbeUnavailable == true && preferences.classicMode == false)
                         } else {
                             LabeledContent("(Experimental) Compatibility Mode") {
                                 Text("Unavailable")
@@ -116,6 +117,9 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         }
                     } footer: {
                         Text("(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad.")
+                        if preferences.classicModeProbeUnavailable == true {
+                            Text("Enabling this setting requires LiveContainer’s compatibility probe.")
+                        }
                     }
                     .disabled(!canEdit)
                 }

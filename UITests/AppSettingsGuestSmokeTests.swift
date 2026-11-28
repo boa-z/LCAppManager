@@ -478,6 +478,17 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
             expectSwitchValue(setting, initial)
             XCTAssertTrue(settings.exists)
         }
+        if environment["LCM_APP_SETTINGS_DISABLE_CLASSIC_MODE"] == "1" {
+            let classicMode = host.switches["app-compatibility-mode"]
+            for _ in 0..<4 where !classicMode.isHittable { host.swipeDown() }
+            XCTAssertTrue(classicMode.isHittable, host.debugDescription)
+            XCTAssertTrue(classicMode.isEnabled)
+            XCTAssertEqual(classicMode.value as? String, "1")
+            bringSwitchAboveTabBar(classicMode, in: host)
+            tapSwitch(classicMode)
+            expectSwitchValue(classicMode, "0")
+            XCTAssertFalse(classicMode.isEnabled)
+        }
     }
 
     @MainActor

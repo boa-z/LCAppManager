@@ -48,6 +48,7 @@ public struct HostLaunchPreferences: Decodable, Equatable, Sendable {
     public var runtime: Runtime?
     public let tweakLoaderInjectionFailed: Bool?
     public var classicMode: Bool?
+    public let classicModeProbeUnavailable: Bool?
     public var selectedLanguage: String?
     public let availableLanguages: [String]?
 

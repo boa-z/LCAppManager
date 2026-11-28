@@ -111,6 +111,7 @@
 "Don’t Load TweakLoader" = "不加载TweakLoader";
 "Might help bypass some app’s injection detection." = "可能可以帮助绕过一些App的注入检测。";
 "(Experimental) Compatibility Mode" = "兼容模式";
+"Enabling this setting requires LiveContainer’s compatibility probe." = "启用兼容模式需要 LiveContainer 支持兼容性检测。";
 "Unavailable" = "不可用";
 "(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad." = "引导系统以合适的分辨率显示App。在iPadOS上，不原生支持iPad的App会以iPhone模式显示。";
 "Spoof SDK Version" = "强制指定SDK版本";

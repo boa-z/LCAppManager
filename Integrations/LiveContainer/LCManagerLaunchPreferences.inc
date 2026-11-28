@@ -286,7 +286,9 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                     result = LCMAppEmulatorPreference(request, original, descriptor, home, group, save);
                 }
             } else if (!save) {
-                NSMutableDictionary *values = LCMLaunchPreferences(original, YES, probe != nil);
+                BOOL includeClassicMode = probe || [request[@"includeClassicModeState"] isEqual:@YES];
+                NSMutableDictionary *values = LCMLaunchPreferences(original, YES, includeClassicMode);
+                if (includeClassicMode && !probe) values[@"classicModeProbeUnavailable"] = @YES;
                 if (LCMIsBoolean(request[@"includeLanguages"]) && [request[@"includeLanguages"] boolValue]) {
                     NSArray *languages = LCMAppLanguages(descriptor);
                     if (languages) {
@@ -311,7 +313,8 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                 }
                 NSUInteger fieldCount = 3 + (fixes != nil) + (classicMode != nil) + (requestedLanguage != nil);
                 if (next.count == fieldCount && (!fixes || LCMValidLaunchFixes(fixes)) &&
-                    (!classicMode || (probe && LCMIsBoolean(classicMode))) &&
+                    (!classicMode || (LCMIsBoolean(classicMode) &&
+                        (probe || ![classicMode boolValue] || [classicMode isEqual:current[@"classicMode"]]))) &&
                     (!requestedLanguage || (languages && language && (!language.length ||
                         [language isEqualToString:currentLanguage] || [languages containsObject:language]))) &&
                     [current isEqual:request[@"expected"]] && LCMValidLaunchChoice(next[@"orientation"]) &&
@@ -339,6 +342,7 @@ static NSData *LCMLaunchPreferencesRequest(NSData *data, NSString *home, NSStrin
                     if ((!classicModeChanged || LCMSetClassicMode(descriptor, manifest, updated, [classicMode boolValue], probe)) &&
                         LCMWriteMetadata(descriptor, "LCAppInfo.plist", original, updated)) {
                         NSMutableDictionary *values = LCMLaunchPreferences(updated, fixes != nil, classicMode != nil);
+                        if (classicMode && !probe) values[@"classicModeProbeUnavailable"] = @YES;
                         if (language) {
                             values[@"selectedLanguage"] = language;
                             values[@"availableLanguages"] = languages;

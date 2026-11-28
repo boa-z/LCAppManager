@@ -693,6 +693,7 @@ public struct HostActionClient: Sendable {
         var fields: [String: Any] = launchFields(for: app, container: nil)
         fields["operation"] = "read"
         fields["includeLanguages"] = includeLanguages
+        fields["includeClassicModeState"] = true
         if includeSelectedLanguage { fields["includeSelectedLanguage"] = true }
         return readLaunchPreferences(fields)
     }
@@ -718,6 +719,7 @@ public struct HostActionClient: Sendable {
         fields["operation"] = preferences == nil ? "read" : "save"
         if preferences == nil {
             fields["includeLanguages"] = includeLanguages
+            fields["includeClassicModeState"] = true
             if includeSelectedLanguage { fields["includeSelectedLanguage"] = true }
         }
         fields["preferences"] = preferences?.bridgeValues

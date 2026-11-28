@@ -642,8 +642,12 @@ static void TestClassicMode(NSURL *home, NSURL *group) {
             return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
         };
     NSDictionary *original = request(@{}, probe);
-    Check([original[@"classicMode"] isEqual:@NO] && !request(@{}, nil)[@"classicMode"] && probeCount == 0,
-          @"Compatibility mode was not optional or probed during a read");
+    NSDictionary *includeClassicMode = @{@"includeClassicModeState": @YES};
+    NSDictionary *withoutProbe = request(includeClassicMode, nil);
+    Check([original[@"classicMode"] isEqual:@NO] && !original[@"classicModeProbeUnavailable"] &&
+          [withoutProbe[@"classicMode"] isEqual:@NO] &&
+          [withoutProbe[@"classicModeProbeUnavailable"] isEqual:@YES] && probeCount == 0,
+          @"Compatibility mode did not distinguish stored state and probe availability");
     NSMutableDictionary *enabled = [original mutableCopy];
     enabled[@"classicMode"] = @YES;
     NSDictionary *save = @{@"operation": @"save", @"preferences": enabled, @"expected": original};
@@ -663,9 +667,17 @@ static void TestClassicMode(NSURL *home, NSURL *group) {
           [saved[@"LCClassicModeCache"][@"systemMajorVersion"] isEqual:
            @(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion)] &&
           [saved[@"remark"] isEqual:@"Preserve"], @"The native compatibility cache was not persisted");
-    Check([request(@{@"operation": @"save", @"preferences": original, @"expected": enabled}, probe) isEqual:original] &&
+    Check([request(includeClassicMode, nil)[@"classicMode"] isEqual:@YES], @"An unavailable probe hid the enabled setting");
+    NSMutableDictionary *changedOrientation = [enabled mutableCopy];
+    changedOrientation[@"orientation"] = @1;
+    NSDictionary *changed = request(@{@"operation": @"save", @"preferences": changedOrientation, @"expected": enabled}, nil);
+    Check([changed[@"orientation"] isEqual:@1] && [changed[@"classicMode"] isEqual:@YES] &&
+          [changed[@"classicModeProbeUnavailable"] isEqual:@YES] && probeCount == 1,
+          @"An unavailable probe blocked a change to another setting");
+    NSDictionary *disabled = request(@{@"operation": @"save", @"preferences": original, @"expected": changedOrientation}, nil);
+    Check([disabled[@"classicMode"] isEqual:@NO] && [disabled[@"classicModeProbeUnavailable"] isEqual:@YES] &&
           ![NSDictionary dictionaryWithContentsOfURL:metadataURL][@"LCClassicModeCache"] && probeCount == 1,
-          @"Turning compatibility mode off did not clear the native cache");
+          @"Turning compatibility mode off without a probe did not clear the native cache");
 }
 
 static void TestAppTweakFolder(NSURL *base) {

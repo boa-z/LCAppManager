@@ -36,12 +36,15 @@ struct HostLaunchPreferencesTests {
     @Test func editsNativeFixesOnlyWhenAdvertised() throws {
         let data = Data("""
         {"orientation":0,"multitask":0,"helperProcesses":false,"classicMode":false,
+         "classicModeProbeUnavailable":true,
          "fixes":{"fixFilePickerNew":false,"fixLocalNotification":false,
                   "fixBackgroundTaskIdentifiers":true,"doSymlinkInbox":true}}
         """.utf8)
         var preferences = try JSONDecoder().decode(HostLaunchPreferences.self, from: data)
         preferences.fixes?.fixLocalNotification = true
         #expect(preferences.classicMode == false)
+        #expect(preferences.classicModeProbeUnavailable == true)
+        #expect(preferences.bridgeValues["classicModeProbeUnavailable"] == nil)
         preferences.classicMode = true
         #expect(preferences.bridgeValues["classicMode"] as? Bool == true)
         #expect(preferences.bridgeValues["fixes"] as? [String: Bool] == [
