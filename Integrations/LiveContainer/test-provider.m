@@ -12,6 +12,7 @@
 #include "LCManagerKeychain.inc"
 #include "LCManagerStartup.inc"
 #include "LCManagerStorage.inc"
+#include "LCManagerStoreSigning.inc"
 #include <stdlib.h>
 
 static void Check(BOOL condition, NSString *message) {
@@ -20,6 +21,40 @@ static void Check(BOOL condition, NSString *message) {
             [[message stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
         exit(EXIT_FAILURE);
     }
+}
+
+static void TestStoreCertificateRoutes(void) {
+    NSString *identifier = NSUUID.UUID.UUIDString;
+    NSDictionary *pending = @{@"id": identifier, @"expires": @200};
+    for (NSString *scheme in @[@"sidestore", @"altstore-classic"]) {
+        NSURL *url = LCMStoreCertificateURL(scheme, identifier);
+        NSURLComponents *route = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+        NSURLQueryItem *template = route.queryItems.firstObject;
+        Check([route.scheme isEqual:scheme] && [route.host isEqual:@"certificate"] &&
+              [template.name isEqual:@"callback_template"] &&
+              [template.value isEqual:[@"livecontainer://certificate?cert=$(BASE64_CERT)&password=$(PASSWORD)&request="
+                                       stringByAppendingString:identifier]], @"Store callback template changed");
+    }
+    Check([LCMCertificateStoreScheme(0) isEqual:@"sidestore"] &&
+          [LCMCertificateStoreScheme(1) isEqual:@"altstore-classic"] &&
+          !LCMCertificateStoreScheme(2), @"Unsupported store can request a certificate");
+    NSURLComponents *callback = [NSURLComponents componentsWithString:@"livecontainer://certificate"];
+    NSURLQueryItem *request = [NSURLQueryItem queryItemWithName:@"request" value:identifier];
+    NSURLQueryItem *certificate = [NSURLQueryItem queryItemWithName:@"cert" value:@"+%2F8%3D"];
+    NSURLQueryItem *password = [NSURLQueryItem queryItemWithName:@"password" value:@"p+%&?= 密码"];
+    callback.queryItems = @[request, certificate, password];
+    NSDictionary *result = LCMStoreCertificateFields(callback.URL, pending, 100);
+    Check([result[@"certificate"] isEqual:[[NSData alloc] initWithBase64EncodedString:@"+/8=" options:0]] &&
+          [result[@"password"] isEqual:password.value], @"Store callback lost percent-encoded data");
+    Check(!LCMStoreCertificateFields(callback.URL, nil, 100) &&
+          !LCMStoreCertificateFields(callback.URL, pending, 200) &&
+          !LCMStoreCertificateFields(callback.URL, @{@"id": @"another", @"expires": @200}, 100),
+          @"Unexpected or expired store callback was accepted");
+    callback.queryItems = @[request, certificate, password, password];
+    Check(!LCMStoreCertificateFields(callback.URL, pending, 100), @"Ambiguous store callback was accepted");
+    callback.queryItems = @[request, certificate, [NSURLQueryItem queryItemWithName:@"password" value:@""]];
+    Check([LCMStoreCertificateFields(callback.URL, pending, 100)[@"password"] isEqual:@""],
+          @"Empty store certificate password was dropped");
 }
 
 static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
@@ -2189,6 +2224,7 @@ int main(int argc, char *argv[]) {
         TestRedirectedURL(home, group);
         TestManagerStartup(base);
         TestStorageReport(base);
+        TestStoreCertificateRoutes();
         TestEmulatorPreferences(base);
         TestProtectedApps(home, group, defaults);
         [defaults removePersistentDomainForName:suite];

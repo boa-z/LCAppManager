@@ -2,6 +2,67 @@ import XCTest
 
 final class JITGuestSmokeTests: XCTestCase {
     @MainActor
+    func testStoreCertificateReturnsToGuestSettings() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_STORE_CERTIFICATE_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_STORE_CERTIFICATE_HOST"]))
+        let guest = try XCTUnwrap(environment["LCM_STORE_CERTIFICATE_GUEST"])
+        let store = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_STORE_CERTIFICATE_STORE"]))
+        host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let settings = host.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let importFromStore = host.buttons["host-store-certificate"]
+        XCTAssertTrue(importFromStore.waitForExistence(timeout: 5))
+        XCTAssertTrue(importFromStore.label.hasPrefix("Import Certificate From"))
+        importFromStore.tap()
+
+        if environment["LCM_STORE_CERTIFICATE_BUILT_IN_MISSING"] == "1" {
+            let confirmation = host.alerts["Import Certificate From Built-in SideStore"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["OK"].tap()
+            let error = host.alerts["Error"]
+            XCTAssertTrue(error.staticTexts["Certificate not found. Did you log into built-in SideStore?"]
+                .waitForExistence(timeout: 5))
+            error.buttons["OK"].tap()
+            importFromStore.tap()
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Cancel"].tap()
+        }
+        XCTAssertTrue(store.buttons["Return Invalid Certificate"].waitForExistence(timeout: 10))
+        store.buttons["Return Invalid Certificate"].tap()
+        acceptStoreCallbackPrompt()
+        let error = host.alerts["Error"]
+        XCTAssertTrue(error.staticTexts["LiveContainer couldn’t validate the store’s signing certificate."]
+            .waitForExistence(timeout: 10))
+        error.buttons["OK"].tap()
+        XCTAssertTrue(importFromStore.label.hasPrefix("Import Certificate From"))
+        importFromStore.tap()
+        if environment["LCM_STORE_CERTIFICATE_BUILT_IN_MISSING"] == "1" {
+            let confirmation = host.alerts["Import Certificate From Built-in SideStore"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+            confirmation.buttons["Cancel"].tap()
+        }
+        let returnCertificate = store.buttons["Return Test Certificate"]
+        XCTAssertTrue(returnCertificate.waitForExistence(timeout: 10))
+        returnCertificate.tap()
+        acceptStoreCallbackPrompt()
+        let refreshed = NSPredicate(format: "label BEGINSWITH %@", "Refresh Certificate from")
+        expectation(for: refreshed, evaluatedWith: importFromStore)
+        waitForExpectations(timeout: 12)
+        XCTAssertTrue(host.buttons["Remove Certificate"].exists)
+    }
+
+    @MainActor
+    private func acceptStoreCallbackPrompt() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let open = springboard.alerts.buttons["Open"].firstMatch
+        if open.waitForExistence(timeout: 2) { open.tap() }
+    }
+
+    @MainActor
     func testClassicJITWaitsForDebugger() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_CLASSIC_JIT_HOST"] != nil)

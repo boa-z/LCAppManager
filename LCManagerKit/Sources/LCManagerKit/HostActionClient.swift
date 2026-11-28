@@ -81,6 +81,39 @@ public struct HostActionClient: Sendable {
         signingSettings(["operation": "remove"])
     }
 
+    public enum StoreCertificateResult: String, Equatable, Sendable {
+        case imported, missing, keychain, invalid, unavailable
+    }
+
+    @MainActor
+    public func importBuiltInSigningCertificate() -> StoreCertificateResult {
+        let response = invoke(["operation": "importBuiltIn"] as NSDictionary,
+                              using: "lcManagerSigningSettingsV1:") as? [String: String]
+        return response?["result"].flatMap(StoreCertificateResult.init(rawValue:)) ?? .unavailable
+    }
+
+    @MainActor
+    public func signingCertificateStoreURL() -> URL? {
+        invoke(["operation": "openStore"] as NSDictionary, using: "lcManagerSigningSettingsV1:") as? URL
+    }
+
+    @MainActor
+    public func handleSigningStoreCallback(_ url: URL) -> StoreCertificateResult? {
+        guard url.scheme?.lowercased() == "livecontainer" else { return nil }
+        let resultURL: URL?
+        switch url.host?.lowercased() {
+        case "certificate":
+            resultURL = invoke(url as NSURL, using: "lcManagerStoreCertificateCallbackV1:") as? URL
+        case "manager-signing-result":
+            resultURL = url
+        default:
+            return nil
+        }
+        let value = resultURL.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+            .queryItems?.first(where: { $0.name == "result" })?.value
+        return value.flatMap(StoreCertificateResult.init(rawValue:))
+    }
+
     public func signingEntitlements(liveProcess: Bool) -> String? {
         let operation = liveProcess ? "liveProcessEntitlements" : "hostEntitlements"
         return invoke(["operation": operation] as NSDictionary, using: "lcManagerSigningSettingsV1:") as? String

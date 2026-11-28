@@ -12,6 +12,7 @@ struct LCAppManagerApp: App {
     @State private var sourceInstallURL: URL?
     @State private var redirectedURL: URL?
     @State private var hostPreferences: [String: Bool]?
+    @State private var storeSigningResult: HostActionClient.StoreCertificateResult?
     @State private var artworkRevision = 0
     @Environment(\.scenePhase) private var scenePhase
 
@@ -64,7 +65,7 @@ struct LCAppManagerApp: App {
                 .tag(Tab.tweaks)
             }
 
-            SettingsView(host: host, values: $hostPreferences, switchMode: {
+            SettingsView(host: host, values: $hostPreferences, storeSigningResult: $storeSigningResult, switchMode: {
                 isDemo.toggle()
             }, artworkDidChange: {
                 artworkRevision += 1
@@ -76,6 +77,14 @@ struct LCAppManagerApp: App {
         .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences, artworkRevision: artworkRevision))
         .onOpenURL { url in
             guard !isDemo else { return }
+            if url.scheme?.lowercased() == "livecontainer",
+               let host = url.host?.lowercased(), ["certificate", "manager-signing-result"].contains(host) {
+                if let result = HostActionClient().handleSigningStoreCallback(url) {
+                    storeSigningResult = result
+                    tab = .settings
+                }
+                return
+            }
             redirectedURL = url
             tab = .apps
         }

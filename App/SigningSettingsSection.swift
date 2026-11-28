@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct SigningSettingsSection<Content: View>: View {
     @Binding var status: HostSigningStatus?
+    @Binding var storeCallback: HostActionClient.StoreCertificateResult?
     @ViewBuilder let content: (SigningSettingsRows) -> Content
     @State private var choosesCertificate = false
     @State private var isCertificatePickerOnScreen = false
@@ -14,10 +15,35 @@ struct SigningSettingsSection<Content: View>: View {
     @State private var certificate: Data?
     @State private var password = ""
     @State private var importRejected = false
+    @State private var confirmsBuiltInImport = false
+    @State private var storeError: HostActionClient.StoreCertificateResult?
+    @State private var showsStoreError = false
 
     var body: some View {
         content(SigningSettingsRows(status: status, chooseCertificate: chooseCertificate,
-                                    confirmRemoval: { confirmsRemoval = true }))
+                                    confirmRemoval: { confirmsRemoval = true },
+                                    importFromStore: requestStoreImport))
+            .task(id: storeCallback) {
+                guard let result = storeCallback else { return }
+                storeCallback = nil
+                finishStoreImport(result)
+            }
+            .alert("Import Certificate From Built-in SideStore", isPresented: $confirmsBuiltInImport) {
+                Button("OK") { finishStoreImport(HostActionClient().importBuiltInSigningCertificate()) }
+                Button("Cancel", role: .cancel, action: openStore)
+            } message: {
+                Text("Built-in SideStore detected. Would you like to import certificate from it?")
+            }
+            .alert("Error", isPresented: $showsStoreError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                switch storeError {
+                case .missing: Text("Certificate not found. Did you log into built-in SideStore?")
+                case .keychain: Text("LiveContainer couldn’t read the SideStore signing certificate.")
+                case .invalid: Text("LiveContainer couldn’t validate the store’s signing certificate.")
+                default: Text("LiveContainer couldn’t open the signing store.")
+                }
+            }
             .sheet(isPresented: $choosesCertificate, onDismiss: certificatePickerDidDismiss) {
                 CopiedDocumentPicker(types: [UTType(filenameExtension: "p12") ?? .data], select: readCertificate)
             }
@@ -59,6 +85,32 @@ struct SigningSettingsSection<Content: View>: View {
     private func chooseCertificate() {
         isCertificatePickerOnScreen = true
         choosesCertificate = true
+    }
+
+    private func requestStoreImport() {
+        if status?.builtInCertificateImport == true {
+            confirmsBuiltInImport = true
+        } else {
+            openStore()
+        }
+    }
+
+    private func openStore() {
+        Task {
+            guard let url = HostActionClient().signingCertificateStoreURL(),
+                  await UIApplication.shared.open(url) else {
+                finishStoreImport(.unavailable)
+                return
+            }
+        }
+    }
+
+    private func finishStoreImport(_ result: HostActionClient.StoreCertificateResult) {
+        status = HostActionClient().signingStatus()
+        if result != .imported {
+            storeError = result
+            showsStoreError = true
+        }
     }
 
     private func readCertificate(_ url: URL?) {
@@ -130,10 +182,11 @@ struct SigningSettingsRows: View {
     let status: HostSigningStatus?
     let chooseCertificate: () -> Void
     let confirmRemoval: () -> Void
+    let importFromStore: () -> Void
 
     var body: some View {
         if let status {
-            Section("JITLess") {
+            Section {
                 if status.canManageCertificate {
                     if status.certificatePresent {
                         Button("Remove Certificate", role: .destructive, action: confirmRemoval)
@@ -141,8 +194,22 @@ struct SigningSettingsRows: View {
                         Button("Import Certificate", action: chooseCertificate)
                     }
                 }
+                if status.storeCertificateImport {
+                    Button(action: importFromStore) {
+                        if status.certificatePresent {
+                            Text("Refresh Certificate from \(status.store)")
+                        } else {
+                            Text("Import Certificate From \(status.store)")
+                        }
+                    }
+                    .accessibilityIdentifier("host-store-certificate")
+                }
                 NavigationLink("JITLess Diagnose") { SigningDiagnosticsView() }
                     .accessibilityIdentifier("host-jitless-diagnose")
+            } header: {
+                Text("JITLess")
+            } footer: {
+                Text("JIT-less allows you to use LiveContainer without having to enable JIT.")
             }
         }
     }

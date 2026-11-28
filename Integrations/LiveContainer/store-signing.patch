@@ -1,0 +1,165 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 8960e39..3383aac 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -4,6 +4,7 @@
+ #import "UIKitPrivate.h"
+ #import "utils.h"
+ @import LocalAuthentication;
++@import Security;
+ @import UserNotifications;
+ 
+ #include <mach/mach.h>
+@@ -178,6 +179,37 @@ static BOOL LCMCanUseHostSettings(void) {
+     return !isLiveProcess && !isSideStore && [lcGuestAppId isEqual:@"com.boa-z.LCAppManager"];
+ }
+ 
++#include "LCManagerStoreSigning.inc"
++
++extern OSStatus (*orig_SecItemCopyMatching)(CFDictionaryRef, CFTypeRef *);
++
++static NSData *LCMBuiltInSigningItem(NSString *account, OSStatus *status) {
++    NSDictionary *query = @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
++        (__bridge id)kSecAttrAccount: account, (__bridge id)kSecReturnData: @YES,
++        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne,
++        (__bridge id)kSecAttrService: @"com.kdt.livecontainer",
++        (__bridge id)kSecAttrSynchronizable: (__bridge id)kSecAttrSynchronizableAny};
++    CFTypeRef item = NULL;
++    *status = orig_SecItemCopyMatching((__bridge CFDictionaryRef)query, &item);
++    id value = CFBridgingRelease(item);
++    return *status == errSecSuccess && [value isKindOfClass:NSData.class] ? value : nil;
++}
++
++static BOOL LCMSaveSigningCertificate(id certificate, id password) {
++    if (![certificate isKindOfClass:NSData.class] || ![certificate length] || [certificate length] > 1048576 ||
++        ![password isKindOfClass:NSString.class] || [password length] > 1024) return NO;
++    LCMHostAppInfoClass();
++    Class<LCMNativeSigningDiagnostics> utility = NSClassFromString(@"LCUtils");
++    if (![utility getCertTeamIdWithKeyData:certificate password:password].length) return NO;
++    NSUserDefaults *settings = lcSharedDefaults ?: lcUserDefaults;
++    [settings setObject:certificate forKey:@"LCCertificateData"];
++    [settings setObject:password forKey:@"LCCertificatePassword"];
++    [settings setObject:NSDate.date forKey:@"LCCertificateUpdateDate"];
++    [lcUserDefaults removeObjectForKey:LCMStoreCertificateRequestKey];
++    if (lcAppGroupPath.length) [lcUserDefaults setObject:[LCSharedUtils appGroupID] forKey:@"LCAppGroupID"];
++    return YES;
++}
++
+ static NSDictionary *LCMMultipleHostSettings(Class<LCMMultipleHostUtility> utility) {
+     NSInteger store = [utility store];
+     BOOL compatibleGroup = [utility isAppGroupAltStoreLike];
+@@ -213,6 +245,10 @@ static BOOL LCMCanUseHostSettings(void) {
+         @"certificatePresent": @([settings dataForKey:@"LCCertificateData"].length > 0),
+         @"passwordPresent": @([LCSharedUtils certificatePassword] != nil),
+         @"canManageCertificate": @([lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"])} mutableCopy];
++    if ([lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] && LCMCertificateStoreScheme(index)) {
++        snapshot[@"storeCertificateImport"] = @YES;
++        snapshot[@"builtInCertificateImport"] = @(sideStoreExist);
++    }
+     snapshot[@"groupIdentifier"] = group;
+     snapshot[@"teamIdentifier"] = LCSharedUtils.teamIdentifier;
+     NSDate *updated = [settings objectForKey:@"LCCertificateUpdateDate"];
+@@ -276,18 +312,32 @@ +(id)lcManagerSigningSettingsV1:(NSDictionary *)request {
+         ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) return nil;
+     NSUserDefaults *settings = lcSharedDefaults ?: lcUserDefaults;
+     if ([operation isEqual:@"import"]) {
+-        id certificate = request[@"certificate"];
+-        id password = request[@"password"];
+-        if (![certificate isKindOfClass:NSData.class] || ![certificate length] || [certificate length] > 1048576 ||
+-            ![password isKindOfClass:NSString.class] || [password length] > 1024) return nil;
++        if (!LCMSaveSigningCertificate(request[@"certificate"], request[@"password"])) return nil;
++    } else if ([operation isEqual:@"importBuiltIn"] || [operation isEqual:@"openStore"]) {
+         LCMHostAppInfoClass();
+         Class<LCMNativeSigningDiagnostics> utility = NSClassFromString(@"LCUtils");
+-        if (![utility getCertTeamIdWithKeyData:certificate password:password].length) return nil;
+-        [settings setObject:certificate forKey:@"LCCertificateData"];
+-        [settings setObject:password forKey:@"LCCertificatePassword"];
+-        [settings setObject:NSDate.date forKey:@"LCCertificateUpdateDate"];
+-        if (lcAppGroupPath.length) [lcUserDefaults setObject:[LCSharedUtils appGroupID] forKey:@"LCAppGroupID"];
++        NSString *scheme = utility ? LCMCertificateStoreScheme([utility store]) : nil;
++        if (!scheme) return nil;
++        if ([operation isEqual:@"importBuiltIn"]) {
++            if (!sideStoreExist) return nil;
++            OSStatus status;
++            NSData *certificate = LCMBuiltInSigningItem(@"signingCertificate", &status);
++            if (status == errSecItemNotFound) return @{@"result": @"missing"};
++            if (status != errSecSuccess || !certificate) return @{@"result": @"keychain"};
++            NSData *passwordData = LCMBuiltInSigningItem(@"signingCertificatePassword", &status);
++            NSString *password = status == errSecItemNotFound ? @"" :
++                [[NSString alloc] initWithData:passwordData ?: NSData.data encoding:NSUTF8StringEncoding];
++            if (status != errSecSuccess && status != errSecItemNotFound) return @{@"result": @"keychain"};
++            return LCMSaveSigningCertificate(certificate, password) ? @{@"result": @"imported"} : @{@"result": @"invalid"};
++        }
++        NSString *identifier = NSUUID.UUID.UUIDString;
++        NSURL *url = LCMStoreCertificateURL(scheme, identifier);
++        if (!url) return nil;
++        [lcUserDefaults setObject:@{@"id": identifier, @"expires": @(NSDate.date.timeIntervalSince1970 + 300)}
++                          forKey:LCMStoreCertificateRequestKey];
++        return url;
+     } else if ([operation isEqual:@"remove"]) {
++        [lcUserDefaults removeObjectForKey:LCMStoreCertificateRequestKey];
+         [settings removeObjectForKey:@"LCCertificateData"];
+         [settings removeObjectForKey:@"LCCertificatePassword"];
+         [settings removeObjectForKey:@"LCCertificateUpdateDate"];
+@@ -298,6 +348,18 @@ +(id)lcManagerSigningSettingsV1:(NSDictionary *)request {
+     return LCMSigningSnapshot();
+ }
+ 
+++(NSURL *)lcManagerStoreCertificateCallbackV1:(NSURL *)url {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) return nil;
++    NSDictionary *pending = [lcUserDefaults dictionaryForKey:LCMStoreCertificateRequestKey];
++    NSDictionary *fields = LCMStoreCertificateFields(url, pending, NSDate.date.timeIntervalSince1970);
++    if (!fields) return nil;
++    [lcUserDefaults removeObjectForKey:LCMStoreCertificateRequestKey];
++    BOOL imported = !lcmActiveInstallID && LCMSaveSigningCertificate(fields[@"certificate"], fields[@"password"]);
++    return [NSURL URLWithString:imported ? @"livecontainer://manager-signing-result?result=imported" :
++                                            @"livecontainer://manager-signing-result?result=invalid"];
++}
++
+ +(void)lcManagerSigningTaskV1:(NSString *)operation completion:(void (^)(NSDictionary *))completion {
+     if (!completion) return;
+     if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+index 88a4496..fca05e4 100644
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -417,8 +417,15 @@ typedef NS_ENUM(NSInteger, LCControlAppURLHandling) {
+ 
+ @interface NSUserDefaults (LCManagerLauncher)
+ + (NSDictionary *)lcManagerLauncherV1:(NSString *)operation;
+++ (NSURL *)lcManagerStoreCertificateCallbackV1:(NSURL *)url;
+ @end
+ 
++static BOOL LCManagerIsStoreCertificateCallback(NSURL *url) {
++    return [url.scheme.lowercaseString isEqual:@"livecontainer"] &&
++        [url.host.lowercaseString isEqual:@"certificate"] &&
++        [NSUserDefaults respondsToSelector:@selector(lcManagerStoreCertificateCallbackV1:)];
++}
++
+ static BOOL LCManagerHandlesLauncherURL(NSURL *url) {
+     return [url.scheme.lowercaseString isEqual:@"livecontainer"] &&
+         [@[@"livecontainer-launch", @"open-web-page", @"install"] containsObject:url.host.lowercaseString ?: @""] &&
+@@ -467,6 +474,11 @@ static LCControlAppURLHandling LCHandleControlAppURL(NSURL *url, NSString** modi
+     }
+     NSString* urlHost = url.host;
+     
++    if (LCManagerIsStoreCertificateCallback(url)) {
++        *modifiedURLStr = [NSUserDefaults lcManagerStoreCertificateCallbackV1:url].absoluteString;
++        return *modifiedURLStr ? LCControlAppURLHandlingReplaceURL : LCControlAppURLHandlingStop;
++    }
++
+     if([urlHost isEqualToString:@"livecontainer-relaunch"]) {
+         return LCControlAppURLHandlingStop;
+     }
+@@ -612,6 +624,10 @@ - (void)hook__connectUISceneFromFBSScene:(id)scene transitionContext:(UIApplicat
+                 decodedUrlStr = [[NSString alloc] initWithData:decodedData encoding:NSUTF8StringEncoding];
+             } else if (LCManagerHandlesLauncherURL([NSURL URLWithString:urlStr])) {
+                 decodedUrlStr = urlStr;
++            } else if (LCManagerIsStoreCertificateCallback([NSURL URLWithString:urlStr])) {
++                decodedUrlStr = [NSUserDefaults lcManagerStoreCertificateCallbackV1:[NSURL URLWithString:urlStr]].absoluteString;
++                context.payload = nil;
++                context.actions = nil;
+             } else if([urlStr hasPrefix:NSUserDefaults.lcAppUrlScheme]) {
+                 context.payload = nil;
+                 context.actions = nil;

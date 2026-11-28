@@ -1,4 +1,13 @@
 "Settings" = "设置";
+"Import Certificate From %@" = "从%@导入证书";
+"Refresh Certificate from %@" = "刷新来自%@的证书";
+"Import Certificate From Built-in SideStore" = "从内置SideStore导入证书";
+"Built-in SideStore detected. Would you like to import certificate from it?" = "检测到内置SideStore，你想从中导入证书吗？";
+"Certificate not found. Did you log into built-in SideStore?" = "证书未找到，你是否登录了内置SideStore？";
+"LiveContainer couldn’t read the SideStore signing certificate." = "LiveContainer 无法读取 SideStore 的签名证书。";
+"LiveContainer couldn’t validate the store’s signing certificate." = "LiveContainer 无法验证商店提供的签名证书。";
+"LiveContainer couldn’t open the signing store." = "LiveContainer 无法打开签名商店。";
+"JIT-less allows you to use LiveContainer without having to enable JIT." = "配置免JIT模式后，LiveContainer无需JIT即可使用。";
 "Multiple LiveContainers" = "多LiveContainer";
 "This is the second LiveContainer" = "这是第二个LiveContainer";
 "By installing multiple LiveContainers, and converting apps to Shared Apps, you can open one app between all LiveContainers with most of its data and settings." = "通过安装多个LiveContainer，并将App变为共享App，你可以在这些LiveContainer间共享安装的App及其数据，并同时运行多个App。";

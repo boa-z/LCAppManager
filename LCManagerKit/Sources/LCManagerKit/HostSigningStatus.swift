@@ -9,6 +9,8 @@ public struct HostSigningStatus: Sendable {
     public let certificatePresent: Bool
     public let passwordPresent: Bool
     public let canManageCertificate: Bool
+    public let storeCertificateImport: Bool
+    public let builtInCertificateImport: Bool
     public let updated: Date?
 
     init?(_ fields: [String: Any]) {
@@ -26,6 +28,8 @@ public struct HostSigningStatus: Sendable {
         certificatePresent = certificate
         passwordPresent = password
         canManageCertificate = canManage
+        storeCertificateImport = canManage && fields["storeCertificateImport"] as? Bool == true
+        builtInCertificateImport = storeCertificateImport && fields["builtInCertificateImport"] as? Bool == true
         updated = fields["updated"] as? Date
     }
 }

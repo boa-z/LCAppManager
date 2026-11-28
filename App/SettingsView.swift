@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let host: any LCHostClient
     @Binding var values: [String: Bool]?
+    @Binding var storeSigningResult: HostActionClient.StoreCertificateResult?
     let switchMode: () -> Void
     let artworkDidChange: () -> Void
     @State private var hostInfo: HostInfo?
@@ -23,7 +24,7 @@ struct SettingsView: View {
     private let actions = HostActionClient()
 
     var body: some View {
-        SigningSettingsSection(status: $signing, content: settingsNavigation)
+        SigningSettingsSection(status: $signing, storeCallback: $storeSigningResult, content: settingsNavigation)
     }
 
     private func settingsNavigation(signingSection: SigningSettingsRows) -> some View {
