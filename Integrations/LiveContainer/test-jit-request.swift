@@ -1,0 +1,27 @@
+import Foundation
+
+@main
+struct JITRequestTest {
+    static func main() throws {
+        let script = #"t("a+b & #? = %")"#
+        let appName = "JIT & 范例 + Test"
+        let host = "com.example.LiveContainer"
+        for debugger in [LCStandaloneJITDebugger.stik, .stos] {
+            let url = debugger.requestURL(hostIdentifier: host, appName: appName, pid: 71, script: script)
+            guard let url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                fatalError("Expected a valid debugger route")
+            }
+            let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value) })
+            precondition(url.scheme == debugger.rawValue && query["pid"] == "71")
+            precondition(components.percentEncodedQuery?.contains("+") == false)
+            if debugger == .stik {
+                precondition(url.host == "enable-jit" && query["bundle-id"] == host && query["script-data"] == script)
+            } else {
+                precondition(url.host == "enableJIT" && query["bundleId"] == host && query["script"] == script &&
+                             query["appName"] == appName && query["forcePID"] == "true")
+            }
+            precondition(debugger.requestURL(hostIdentifier: host, appName: appName, pid: 0, script: nil) == nil)
+            precondition(debugger.requestURL(hostIdentifier: "", appName: appName, pid: 71, script: nil) == nil)
+        }
+    }
+}

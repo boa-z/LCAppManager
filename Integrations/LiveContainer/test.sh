@@ -11,6 +11,9 @@ xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework Foundation -framework Se
     "$integration/test-provider.m" -o "$scratch/test-provider"
 "$scratch/test-provider" "$scratch/fixtures" > "$scratch/catalog.json"
 printf 'Host provider fixture passed\n'
+xcrun swiftc "$integration/LCStandaloneJITDebugger.swift" "$integration/test-jit-request.swift" -o "$scratch/test-jit-request"
+"$scratch/test-jit-request"
+printf 'Standalone debugger route fixture passed\n'
 
 if [ "$#" -eq 0 ]; then
     exit 0
