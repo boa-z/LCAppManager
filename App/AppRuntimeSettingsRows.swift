@@ -10,6 +10,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
     @State private var preferences: HostLaunchPreferences?
     @State private var emulator: HostEmulatorPreference?
     @State private var compatibility: [HostActionClient.AppCompatibilitySetting: Bool] = [:]
+    @State private var jitScript: HostActionClient.JITScriptState?
 
     var body: some View {
         Group {
@@ -21,11 +22,18 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         Toggle("Launch with JIT", isOn: runtime(\.isJITNeeded, in: preferences))
                             .disabled(app.is32Bit)
                     }
+                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true, !app.is32Bit {
+                        AppJITScriptRow(app: app, failed: $failed, status: $jitScript)
+                    }
                     if app.is32Bit {
                         EmulatorPickerSection(app: app, canEdit: canEdit, setting: $emulator, includesSection: false)
                     }
                 } footer: {
-                    Text("LiveContainer will try to acquire JIT permission before launching the app.")
+                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true, jitScript != nil {
+                        Text("LiveContainer will try to acquire JIT permission before launching the app.\nA JavaScript file passed to StikDebug when launching the app with JIT.")
+                    } else {
+                        Text("LiveContainer will try to acquire JIT permission before launching the app.")
+                    }
                 }
                 .disabled(!canEdit)
             }
@@ -184,6 +192,9 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
             ? host.protectedLaunchPreferences(for: app) : host.launchPreferences(for: app)
         emulator = app.is32Bit ? host.emulatorPreference(for: app) : nil
         compatibility = host.appCompatibility(for: app)
+        if #available(iOS 26, *), !app.is32Bit {
+            jitScript = host.jitScriptState(for: app)
+        }
     }
 
     private func compatibilitySetting(_ setting: HostActionClient.AppCompatibilitySetting, enabled: Bool) -> Binding<Bool> {

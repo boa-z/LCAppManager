@@ -465,6 +465,39 @@ public struct HostActionClient: Sendable {
         case useHostBundleID, spoofSDKVersion
     }
 
+    public struct JITScriptState: Sendable {
+        public let loaded: Bool
+        fileprivate let revision: String
+    }
+
+    public static let maximumJITScriptBytes = 512 * 1024
+
+    @MainActor
+    public func jitScriptState(for app: LCManagedApp) -> JITScriptState? {
+        jitScriptRequest(for: app, script: nil, expected: nil)
+    }
+
+    @MainActor
+    public func saveJITScript(_ script: Data, expected: JITScriptState, for app: LCManagedApp) -> JITScriptState? {
+        guard script.count <= Self.maximumJITScriptBytes else { return nil }
+        return jitScriptRequest(for: app, script: script, expected: expected.revision)
+    }
+
+    private func jitScriptRequest(for app: LCManagedApp, script: Data?, expected: String?) -> JITScriptState? {
+        var fields: [String: Any] = launchFields(for: app, container: nil)
+        fields["operation"] = script == nil ? "read" : "save"
+        fields["script"] = script
+        fields["expected"] = expected
+        if app.isLocked || app.isHidden {
+            fields["expectedLocked"] = app.isLocked
+            fields["expectedHidden"] = app.isHidden
+        }
+        guard let response = invoke(fields as NSDictionary, using: "lcManagerJITScriptV1:") as? [String: Any],
+              let loaded = response["loaded"] as? Bool, let revision = response["revision"] as? String,
+              loaded ? revision.utf8.count == 44 : revision.isEmpty else { return nil }
+        return JITScriptState(loaded: loaded, revision: revision)
+    }
+
     @MainActor
     public func appCompatibility(for app: LCManagedApp) -> [AppCompatibilitySetting: Bool] {
         compatibilitySettings(for: app, fields: ["operation": "read"]) ?? [:]

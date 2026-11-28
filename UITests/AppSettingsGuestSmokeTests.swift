@@ -2,6 +2,61 @@ import XCTest
 
 final class AppSettingsGuestSmokeTests: XCTestCase {
     @MainActor
+    func testJITScriptImportAndRemovalUseNativeMetadata() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_JIT_SCRIPT_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_JIT_SCRIPT_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_JIT_SCRIPT_APP"])
+        let file = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_JIT_SCRIPT_PATH"]))
+        let metadata = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_JIT_SCRIPT_METADATA"]))
+        func storedScript() throws -> String? {
+            let document = try PropertyListSerialization.propertyList(from: Data(contentsOf: metadata),
+                                                                      options: [], format: nil)
+            return (document as? [String: Any])?["jitLaunchScriptJs"] as? String
+        }
+
+        host.activate()
+        let card = host.staticTexts[fixture].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        card.doubleTap()
+        let select = host.buttons["Select JIT Launch Script"]
+        reveal(select, in: host)
+        XCTAssertTrue(host.staticTexts["No file selected"].exists)
+        select.tap()
+        let filename = file.deletingPathExtension().lastPathComponent
+        let item = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", filename)).firstMatch
+        if !item.waitForExistence(timeout: 5) {
+            let browse = host.buttons["Browse"].firstMatch
+            if browse.waitForExistence(timeout: 15), !browse.isSelected { browse.tap() }
+            let search = host.searchFields.firstMatch
+            guard search.waitForExistence(timeout: 10) else {
+                XCTFail(host.debugDescription)
+                return
+            }
+            search.tap()
+            search.typeText("\(filename)\n")
+        }
+        guard item.waitForExistence(timeout: 10) else {
+            XCTFail(host.debugDescription)
+            return
+        }
+        item.tap()
+        let open = host.buttons["DOCPicker.actionButton"].firstMatch
+        if open.waitForExistence(timeout: 3), open.isHittable { open.tap() }
+        let loaded = host.staticTexts["Script Loaded"]
+        XCTAssertTrue(loaded.waitForExistence(timeout: 8), host.debugDescription)
+        XCTAssertEqual(try storedScript(), try Data(contentsOf: file).base64EncodedString())
+        let toggle = host.switches["Launch with JIT"]
+        tapSwitch(toggle)
+        XCTAssertTrue(select.waitForNonExistence(timeout: 5))
+        tapSwitch(toggle)
+        XCTAssertTrue(loaded.waitForExistence(timeout: 5))
+        host.buttons["Remove JIT Launch Script"].tap()
+        XCTAssertTrue(host.staticTexts["No file selected"].waitForExistence(timeout: 5))
+        XCTAssertNil(try storedScript())
+    }
+
+    @MainActor
     func testExternalDataFolderPickerUsesNativeHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_EXTERNAL_FOLDER_HOST"] != nil)

@@ -1,6 +1,7 @@
 #include "LCManagerHostBridge.inc"
 #include "LCManagerHomeScreen.inc"
 #include "LCManagerLaunchPreferences.inc"
+#include "LCManagerJITScript.inc"
 #include "LCManagerAppCompatibility.inc"
 #include "LCManagerUninstall.inc"
 #include "LCManagerWorkspace.inc"
@@ -30,6 +31,44 @@ static void MakeApp(NSURL *root, NSString *name, NSDictionary *metadata) {
     if (metadata) {
         Check([metadata writeToURL:[app URLByAppendingPathComponent:@"LCAppInfo.plist"] error:NULL], @"Could not write fixture metadata");
     }
+}
+
+static void TestJITScript(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"JITScript"];
+    NSURL *root = [home URLByAppendingPathComponent:@"Documents/Applications"];
+    NSURL *metadata = [root URLByAppendingPathComponent:@"JIT.app/LCAppInfo.plist"];
+    MakeApp(root, @"JIT", @{@"LCPatchRevision": @7, @"isJITNeeded": @YES, @"remark": @"preserved"});
+    NSMutableDictionary *request = [@{@"operation": @"read", @"scope": @"private", @"directory": @"JIT.app",
+                                      @"bundleIdentifier": @"test.reader"} mutableCopy];
+    NSDictionary *(^send)(BOOL) = ^NSDictionary *(BOOL protectedSession) {
+        return LCMJITScriptRequest(request, home.path, nil, YES, protectedSession);
+    };
+    Check([send(NO) isEqual:@{@"loaded": @NO, @"revision": @""}], @"Empty script state is incorrect");
+    NSData *script = [@"console.log('fixture');\n" dataUsingEncoding:NSUTF8StringEncoding];
+    request[@"operation"] = @"save";
+    request[@"expected"] = @"";
+    request[@"script"] = script;
+    NSDictionary *saved = send(NO);
+    NSDictionary *raw = [NSDictionary dictionaryWithContentsOfURL:metadata];
+    Check([saved[@"loaded"] isEqual:@YES] && [saved count] == 2 &&
+          [raw[@"jitLaunchScriptJs"] isEqual:[script base64EncodedStringWithOptions:0]] &&
+          [raw[@"remark"] isEqual:@"preserved"], @"Script was not saved in native format");
+    Check(!send(NO), @"A stale script revision was accepted");
+    request[@"expected"] = saved[@"revision"];
+    request[@"script"] = [NSMutableData dataWithLength:LCMJITScriptLimit + 1];
+    Check(!send(NO), @"An oversized script was accepted");
+    request[@"script"] = NSData.data;
+    request[@"bundleIdentifier"] = @"test.wrong";
+    Check(!send(NO), @"A wrong app identifier was accepted");
+    request[@"bundleIdentifier"] = @"test.reader";
+    NSMutableDictionary *locked = [raw mutableCopy];
+    locked[@"isLocked"] = @YES;
+    Check([locked writeToURL:metadata error:NULL], @"Could not lock JIT script fixture");
+    request[@"expectedLocked"] = @YES;
+    request[@"expectedHidden"] = @NO;
+    Check(!send(NO) && [send(YES)[@"loaded"] isEqual:@NO] &&
+          ![NSDictionary dictionaryWithContentsOfURL:metadata][@"jitLaunchScriptJs"],
+          @"Protected script removal used the wrong authorization or failed to clear metadata");
 }
 
 static void TestExternalContainerBinding(NSURL *base) {
@@ -1993,6 +2032,7 @@ int main(int argc, char *argv[]) {
         TestAppCompatibility(base);
         TestAppSigningTarget(base);
         TestExternalContainerBinding(base);
+        TestJITScript(base);
         TestTweakImport(defaults, home);
         TestInterfacePreferences(defaults);
         TestMultitaskSettings(defaults);

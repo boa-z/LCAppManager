@@ -1,0 +1,36 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index e18a7da..7b47178 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -25,2 +25,3 @@
+ #include "LCManagerLaunchPreferences.inc"
++#include "LCManagerJITScript.inc"
+ #include "LCManagerAppCompatibility.inc"
+@@ -472,2 +473,17 @@ +(NSDictionary *)lcManagerAppCompatibilityV1:(NSData *)data {
+
+++(NSDictionary *)lcManagerJITScriptV1:(NSDictionary *)request {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
++        ![request isKindOfClass:NSDictionary.class]) return nil;
++    if (@available(iOS 26.0, *)) {
++        BOOL protectedApp = [request[@"expectedLocked"] isEqual:@YES];
++        if (protectedApp && (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground ||
++            (!LCMHasProtectionSession() && !LCMMatchesNewlyLockedSettings(request)))) return nil;
++        @synchronized (lcUserDefaults) {
++            return lcmActiveInstallID || lcmAppSigning ? nil : LCMJITScriptRequest(request, lcmHostHome, lcAppGroupPath,
++                [lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"], protectedApp);
++        }
++    }
++    return nil;
++}
++
+ static NSDictionary *LCMAppSigningRequest(NSData *data, NSURL **bundle) {
+diff --git a/TweakLoader/DocumentPicker.m b/TweakLoader/DocumentPicker.m
+index e0b1b55..bf2cd75 100644
+--- a/TweakLoader/DocumentPicker.m
++++ b/TweakLoader/DocumentPicker.m
+@@ -30,3 +30,4 @@ @implementation UIDocumentPickerViewController(LiveContainerHook)
+ - (instancetype)hook_initForOpeningContentTypes:(NSArray<UTType *> *)contentTypes asCopy:(BOOL)asCopy {
+-    if (!asCopy && contentTypes.count == 1 && [contentTypes.firstObject isEqual:UTTypeFolder] &&
++    if (!asCopy && contentTypes.count == 1 &&
++        ([contentTypes.firstObject isEqual:UTTypeFolder] || [contentTypes.firstObject isEqual:UTTypeJavaScript]) &&
+         [NSUserDefaults.lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
