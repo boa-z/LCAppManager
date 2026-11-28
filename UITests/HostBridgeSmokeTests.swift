@@ -521,6 +521,34 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testClearIconCacheUsesHost() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let apps = URL(fileURLWithPath: fixture).appendingPathComponent("Bulk/Home/Documents/Applications")
+        let bundle = apps.appendingPathComponent("IconVisible.app")
+        let cache = bundle.appendingPathComponent("LCAppIconLight.png")
+        let original = bundle.appendingPathComponent("AppIcon.png")
+        let hidden = apps.appendingPathComponent("IconHidden.app/LCAppIconLight.png")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Data Management"].tap()
+        let clear = app.buttons["Clear Icon Cache"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        let removed = NSPredicate { _, _ in !FileManager.default.fileExists(atPath: cache.path) }
+        expectation(for: removed, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: hidden.path))
+    }
+
+    @MainActor
     func testAppGroupTransferRoundTrip() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)

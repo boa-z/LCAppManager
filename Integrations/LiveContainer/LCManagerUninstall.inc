@@ -188,6 +188,50 @@ static NSDictionary *LCMUnusedContainerSnapshot(int root, NSString *home, NSStri
     return snapshot;
 }
 
+static BOOL LCMClearAppIconCache(int app, NSString *name, NSString *scope) {
+    NSDictionary *original = LCMReadPlist(app, "LCAppInfo.plist");
+    if (!LCMValidVisibility(original, YES) || [original[@"isHidden"] boolValue] ||
+        !LCMAppEntryWithProtection(app, name, scope, NULL, YES)) {
+        return YES;
+    }
+    if (![original isEqual:LCMReadPlist(app, "LCAppInfo.plist")]) {
+        return NO;
+    }
+    NSMutableDictionary *updated = [original mutableCopy];
+    [updated removeObjectsForKeys:@[@"cachedColor", @"cachedColorDark"]];
+    if (!LCMWriteMetadata(app, "LCAppInfo.plist", original, updated)) {
+        return NO;
+    }
+    BOOL complete = YES;
+    for (NSString *filename in @[@"LCAppIconLight.png", @"LCAppIconDark.png"]) {
+        if (unlinkat(app, filename.fileSystemRepresentation, 0) != 0 && errno != ENOENT) {
+            complete = NO;
+        }
+    }
+    return complete;
+}
+
+static BOOL LCMClearIconCacheRoot(NSURL *root, NSString *scope) {
+    int directory = open(root.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (directory < 0) {
+        return NO;
+    }
+    NSArray *names = LCMDirectoryNames(directory);
+    BOOL complete = names != nil;
+    for (NSString *name in names) {
+        if (!LCMIsAppDirectory(name)) {
+            continue;
+        }
+        int app = openat(directory, name.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (app >= 0) {
+            complete = LCMClearAppIconCache(app, name, scope) && complete;
+            close(app);
+        }
+    }
+    close(directory);
+    return complete;
+}
+
 static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSString *group, BOOL primary,
                                               BOOL (^inUse)(NSString *), BOOL (^clearKeychain)(NSString *)) {
     if (!primary || !inUse || !clearKeychain || ![data isKindOfClass:NSData.class] || data.length > 1024) {
@@ -199,7 +243,21 @@ static NSDictionary *LCMCleanupUnusedRequest(NSData *data, NSString *home, NSStr
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"capabilities"]) {
-        return @{@"cleanup": @YES};
+        return @{@"cleanup": @YES, @"clearIconCache": @YES};
+    }
+    if ([operation isEqual:@"clearIconCache"]) {
+        @synchronized (NSUserDefaults.class) {
+            NSURL *privateRoot = LCMApplicationsRoot(home, @"Documents");
+            if (!privateRoot) {
+                return nil;
+            }
+            NSURL *sharedRoot = LCMApplicationsRoot(group, @"LiveContainer");
+            BOOL complete = LCMClearIconCacheRoot(privateRoot, @"private");
+            if (sharedRoot && ![privateRoot.path isEqual:sharedRoot.path]) {
+                complete = LCMClearIconCacheRoot(sharedRoot, @"shared") && complete;
+            }
+            return @{@"complete": @(complete)};
+        }
     }
     BOOL review = [operation isEqual:@"review"];
     if (!review && ![operation isEqual:@"clean"]) {

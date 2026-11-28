@@ -9,7 +9,19 @@ public struct HostActionClient: Sendable {
     public init() {}
 
     public var canCleanUnusedData: Bool {
-        (invoke(["operation": "capabilities"], using: "lcManagerDataCleanupV1:") as? [String: Bool])?["cleanup"] == true
+        dataCleanupCapabilities["cleanup"] == true
+    }
+
+    public var canClearIconCache: Bool {
+        dataCleanupCapabilities["clearIconCache"] == true
+    }
+
+    private var dataCleanupCapabilities: [String: Bool] {
+        invoke(["operation": "capabilities"], using: "lcManagerDataCleanupV1:") as? [String: Bool] ?? [:]
+    }
+
+    public func clearIconCache() -> Bool? {
+        (invoke(["operation": "clearIconCache"], using: "lcManagerDataCleanupV1:") as? [String: Bool])?["complete"]
     }
 
     public struct UnusedDataReview: Sendable {

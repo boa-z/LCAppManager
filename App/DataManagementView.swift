@@ -2,6 +2,7 @@ import LCManagerKit
 import SwiftUI
 
 struct DataManagementView: View {
+    let artworkDidChange: () -> Void
     @State private var busy = false
     @State private var review: HostActionClient.UnusedDataReview?
     @State private var error = false
@@ -12,24 +13,34 @@ struct DataManagementView: View {
     @State private var migration: HostActionClient.DanglingFolderMigration?
     @State private var transferResult: HostActionClient.AppGroupTransferResult?
     @State private var transferFailed = false
+    @State private var canClearIconCache = false
+    @State private var iconCacheCleanupFailed = false
 
     var body: some View {
         Form {
-            if canTransfer {
-                Button("Move Private App Group to Shared Documents Folder") { transfer(.toShared) }
+            Section {
+                if canTransfer {
+                    Button("Move Private App Group to Shared Documents Folder") { transfer(.toShared) }
+                        .disabled(busy)
+                    Button("Move Shared App Group Files to Private Documents Folder") { transfer(.toPrivate) }
+                        .disabled(busy)
+                }
+                if canMove {
+                    Button("Move Dangling Folders Out of App Group", action: move)
+                        .disabled(busy)
+                }
+                Button("Clean Unused Data Folders", role: .destructive, action: prepare)
                     .disabled(busy)
-                Button("Move Shared App Group Files to Private Documents Folder") { transfer(.toPrivate) }
-                    .disabled(busy)
+                if busy {
+                    ProgressView()
+                        .accessibilityLabel("Processing Data Folders")
+                }
             }
-            if canMove {
-                Button("Move Dangling Folders Out of App Group", action: move)
-                    .disabled(busy)
-            }
-            Button("Clean Unused Data Folders", role: .destructive, action: prepare)
-                .disabled(busy)
-            if busy {
-                ProgressView()
-                    .accessibilityLabel("Processing Data Folders")
+            if canClearIconCache {
+                Section {
+                    Button("Clear Icon Cache", action: clearIconCache)
+                        .disabled(busy)
+                }
             }
         }
         .navigationTitle("Data Management")
@@ -38,6 +49,10 @@ struct DataManagementView: View {
             let actions = HostActionClient()
             canMove = actions.canMoveDanglingFolders
             canTransfer = actions.canTransferAppGroup
+            canClearIconCache = actions.canClearIconCache
+        }
+        .alert("Couldn’t Clear All Icon Caches", isPresented: $iconCacheCleanupFailed) {
+            Button("OK", role: .cancel) {}
         }
         .alert("Clean Unused Data Folders", isPresented: Binding(
             get: { review != nil },
@@ -107,6 +122,20 @@ struct DataManagementView: View {
             } else {
                 Text("Moved \(result.dataMoved) data items and \(result.tweaksMoved) tweak items. \(result.skipped) items remain in the App Group.")
             }
+        }
+    }
+
+    private func clearIconCache() {
+        busy = true
+        Task {
+            let complete = await Task.detached(priority: .userInitiated) {
+                HostActionClient().clearIconCache()
+            }.value
+            busy = false
+            if complete != nil {
+                artworkDidChange()
+            }
+            iconCacheCleanupFailed = complete != true
         }
     }
 

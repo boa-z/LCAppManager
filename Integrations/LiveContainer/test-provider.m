@@ -1109,6 +1109,66 @@ static void TestBulkCleanup(NSURL *base) {
           @"Could not restore orphan for UI fixture");
 }
 
+static void TestIconCacheCleanup(NSURL *base) {
+    NSURL *home = [base URLByAppendingPathComponent:@"Bulk/Home" isDirectory:YES];
+    NSURL *group = [base URLByAppendingPathComponent:@"Bulk/Group" isDirectory:YES];
+    NSURL *privateRoot = [home URLByAppendingPathComponent:@"Documents/Applications" isDirectory:YES];
+    NSURL *sharedRoot = [group URLByAppendingPathComponent:@"LiveContainer/Applications" isDirectory:YES];
+    NSURL *visible = [privateRoot URLByAppendingPathComponent:@"IconVisible.app" isDirectory:YES];
+    NSURL *locked = [sharedRoot URLByAppendingPathComponent:@"IconLocked.app" isDirectory:YES];
+    NSURL *hidden = [privateRoot URLByAppendingPathComponent:@"IconHidden.app" isDirectory:YES];
+    NSData *cache = [@"cache" dataUsingEncoding:NSUTF8StringEncoding];
+    NSDictionary *metadata = @{@"LCPatchRevision": @7, @"cachedColor": cache, @"cachedColorDark": cache,
+                               @"remark": @"Preserve me"};
+    void (^seed)(void) = ^{
+        MakeApp(privateRoot, @"IconVisible", metadata);
+        NSMutableDictionary *lockedMetadata = [metadata mutableCopy];
+        lockedMetadata[@"isLocked"] = @YES;
+        MakeApp(sharedRoot, @"IconLocked", lockedMetadata);
+        for (NSURL *bundle in @[visible, locked]) {
+            for (NSString *name in @[@"LCAppIconLight.png", @"LCAppIconDark.png", @"AppIcon.png"]) {
+                Check([cache writeToURL:[bundle URLByAppendingPathComponent:name] atomically:YES], @"Could not seed icon cache");
+            }
+        }
+    };
+    seed();
+    NSMutableDictionary *hiddenMetadata = [metadata mutableCopy];
+    hiddenMetadata[@"isHidden"] = @YES;
+    MakeApp(privateRoot, @"IconHidden", hiddenMetadata);
+    NSURL *hiddenIcon = [hidden URLByAppendingPathComponent:@"LCAppIconLight.png"];
+    Check([cache writeToURL:hiddenIcon atomically:YES], @"Could not seed hidden icon cache");
+
+    NSDictionary *(^run)(NSString *, BOOL) = ^NSDictionary *(NSString *operation, BOOL primary) {
+        NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": operation} options:0 error:NULL];
+        return LCMCleanupUnusedRequest(request, home.path, group.path, primary, ^BOOL(__unused NSString *name) {
+            return NO;
+        }, ^BOOL(__unused NSString *name) {
+            return NO;
+        });
+    };
+    NSFileManager *files = NSFileManager.defaultManager;
+    Check([run(@"capabilities", YES)[@"clearIconCache"] isEqual:@YES] && run(@"clearIconCache", NO) == nil,
+          @"Icon cleanup capability should be limited to the primary Host");
+    Check([run(@"clearIconCache", YES)[@"complete"] isEqual:@YES], @"Icon cleanup did not complete");
+    for (NSURL *bundle in @[visible, locked]) {
+        NSDictionary *updated = [NSDictionary dictionaryWithContentsOfURL:[bundle URLByAppendingPathComponent:@"LCAppInfo.plist"]];
+        Check(!updated[@"cachedColor"] && !updated[@"cachedColorDark"] &&
+              [updated[@"remark"] isEqual:metadata[@"remark"]] &&
+              ![files fileExistsAtPath:[bundle URLByAppendingPathComponent:@"LCAppIconLight.png"].path] &&
+              ![files fileExistsAtPath:[bundle URLByAppendingPathComponent:@"LCAppIconDark.png"].path] &&
+              [files fileExistsAtPath:[bundle URLByAppendingPathComponent:@"AppIcon.png"].path],
+              @"Icon cleanup removed source artwork or retained a generated cache");
+    }
+    Check([cache isEqual:[NSData dataWithContentsOfURL:hiddenIcon]] &&
+          [hiddenMetadata isEqual:[NSDictionary dictionaryWithContentsOfURL:[hidden URLByAppendingPathComponent:@"LCAppInfo.plist"]]],
+          @"Icon cleanup touched a hidden app");
+    NSURL *obstruction = [visible URLByAppendingPathComponent:@"LCAppIconLight.png" isDirectory:YES];
+    Check([files createDirectoryAtURL:obstruction withIntermediateDirectories:NO attributes:nil error:NULL] &&
+          [run(@"clearIconCache", YES)[@"complete"] isEqual:@NO] &&
+          [files removeItemAtURL:obstruction error:NULL], @"Icon cleanup failed to report a blocked removal");
+    seed();
+}
+
 static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSURL *tweaks = [home URLByAppendingPathComponent:@"Documents/Tweaks" isDirectory:YES];
     NSFileManager *files = NSFileManager.defaultManager;
@@ -1363,6 +1423,7 @@ int main(int argc, char *argv[]) {
         TestDataFolder(privateRoot, home);
         TestWorkspace(defaults, home);
         TestBulkCleanup(base);
+        TestIconCacheCleanup(base);
         TestDanglingFolderMigration(base);
         TestAppGroupTransfer(base);
         TestTweakImport(defaults, home);

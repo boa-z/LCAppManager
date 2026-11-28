@@ -17,7 +17,7 @@ struct AppArtworkLoader<Content: View>: View {
 
     var body: some View {
         content(image, options.dynamicColors ? tint : nil)
-            .task(id: "\(app.version)-\(app.installationDate?.timeIntervalSince1970 ?? 0)-\(app.isLocked)-\(app.isHidden)-\(dark)") {
+            .task(id: "\(app.version)-\(app.installationDate?.timeIntervalSince1970 ?? 0)-\(app.isLocked)-\(app.isHidden)-\(dark)-\(options.artworkRevision)") {
                 await loadArtwork(dark: dark)
             }
     }

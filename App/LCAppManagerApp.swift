@@ -11,6 +11,7 @@ struct LCAppManagerApp: App {
     @State private var tab = Tab.apps
     @State private var sourceInstallURL: URL?
     @State private var hostPreferences: [String: Bool]?
+    @State private var artworkRevision = 0
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -62,14 +63,16 @@ struct LCAppManagerApp: App {
                 .tag(Tab.tweaks)
             }
 
-            SettingsView(host: host, values: $hostPreferences) {
+            SettingsView(host: host, values: $hostPreferences, switchMode: {
                 isDemo.toggle()
-            }
+            }, artworkDidChange: {
+                artworkRevision += 1
+            })
             .id(isDemo)
             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             .tag(Tab.settings)
         }
-        .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences))
+        .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences, artworkRevision: artworkRevision))
         .task { reloadHostPreferences() }
         .onChange(of: scenePhase) { phase in
             if phase == .active {

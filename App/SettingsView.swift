@@ -5,6 +5,7 @@ struct SettingsView: View {
     let host: any LCHostClient
     @Binding var values: [String: Bool]?
     let switchMode: () -> Void
+    let artworkDidChange: () -> Void
     @State private var hostInfo: HostInfo?
     @State private var hasMultitaskSettings = false
     @State private var hasDataManagement = false
@@ -59,7 +60,7 @@ struct SettingsView: View {
                 if hasDataManagement {
                     Section {
                         NavigationLink("Data Management") {
-                            DataManagementView()
+                            DataManagementView(artworkDidChange: artworkDidChange)
                         }
                     }
                 }
