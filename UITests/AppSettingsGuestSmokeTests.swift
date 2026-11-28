@@ -372,7 +372,12 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         try XCTSkipUnless(environment["LCM_APP_SETTINGS_HOST"] != nil)
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
         let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
-        host.activate()
+        if let guest = environment["LCM_APP_SETTINGS_GUEST"] {
+            host.launchArguments = ["-selected", guest]
+            host.launch()
+        } else {
+            host.activate()
+        }
         let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
         card.press(forDuration: 1)
@@ -401,6 +406,14 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         reveal(hide, in: host)
         XCTAssertEqual(lock.value as? String, "1")
         XCTAssertTrue(settings.exists)
+        XCTAssertTrue(host.staticTexts["To completely hide apps, enable Strict Hiding mode in settings."].exists)
+        tapSwitch(lock)
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 8), host.debugDescription)
+        XCTAssertEqual(lock.value as? String, "0")
+        XCTAssertTrue(settings.exists)
+        tapSwitch(lock)
+        reveal(hide, in: host)
+        XCTAssertEqual(lock.value as? String, "1")
         host.swipeDown()
         let remark = host.textFields["app-remark"]
         XCTAssertTrue(remark.isHittable, host.debugDescription)

@@ -139,7 +139,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                                 Text(Locale(identifier: language).localizedString(forIdentifier: language) ?? language)
                                 Text("\(Locale.current.localizedString(forIdentifier: language) ?? "") - \(language)")
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.gray)
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("app-language-\(language)")
@@ -153,7 +153,7 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     Text("Language")
                     Spacer()
                     Text(current.isEmpty ? "Auto" : Locale.current.localizedString(forIdentifier: current) ?? current)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.gray)
                 }
             }
             .accessibilityIdentifier("app-language-picker")

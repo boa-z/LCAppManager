@@ -846,7 +846,7 @@ struct AppsView: View {
                 if action == .hide {
                     lockedPreviews?.removeAll { $0.id == app.id }
                 }
-                await refresh()
+                await refresh(movingDetails: nil, replacesPendingRefresh: true)
                 if action == .unlock || action == .hide {
                     closeNewlyLockedSettings()
                 }
@@ -1185,8 +1185,9 @@ struct AppsView: View {
     private var isRefreshing: Bool { refreshRequest != nil }
 
     @MainActor
-    private func refresh(movingDetails: (app: LCAppID, destination: LCAppID)?) async {
-        guard movingDetails != nil || !isRefreshing else { return }
+    private func refresh(movingDetails: (app: LCAppID, destination: LCAppID)?,
+                         replacesPendingRefresh: Bool = false) async {
+        guard replacesPendingRefresh || movingDetails != nil || !isRefreshing else { return }
         let request = UUID()
         refreshRequest = request
         defer {

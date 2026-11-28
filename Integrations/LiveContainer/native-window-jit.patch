@@ -1,0 +1,104 @@
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index 6270aef..e87cdf1 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -75,7 +75,6 @@ final class LCManagerMultitask: NSObject {
+         if app.isJITNeeded || app.is32bit {
+             let hostSettings = UserDefaults.lcShared() ?? UserDefaults.lc()
+             guard #available(iOS 17.4, *),
+-                  !(nativeMode && UIApplication.shared.supportsMultipleScenes),
+                   let backend = hostSettings?.integer(forKey: "LCJITEnablerType"),
+                   let selected = JITEnablerType(rawValue: backend)?.standaloneDebugger,
+                   let scheme = selected.schemeURL, UIApplication.shared.canOpenURL(scheme),
+@@ -109,9 +108,19 @@ final class LCManagerMultitask: NSObject {
+                     completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
+                     return
+                 }
++                let requestJIT: ((Int) async -> Bool)? = debugger.map { debugger in
++                    { pid in
++                        guard validate(container),
++                              let hostIdentifier = UserDefaults.lcMainBundle()?.bundleIdentifier,
++                              let url = debugger.requestURL(hostIdentifier: hostIdentifier, appName: app.displayName(),
++                                                            pid: pid, script: app.jitLaunchScriptJs) else { return false }
++                        return await UIApplication.shared.open(url)
++                    }
++                }
+                 if #available(iOS 16.1, *), UIApplication.shared.supportsMultipleScenes, nativeMode {
+                     let ticket = LCManagerNativeWindow.prepare(directory: directory, container: container,
+                                                               title: app.displayName(), bundle: bundle, openURL: openURL,
++                                                              requestJIT: requestJIT,
+                                                               validate: { validate(container) })
+                     completion(["state": "native", "ticket": ticket])
+                     return
+@@ -133,15 +142,9 @@ final class LCManagerMultitask: NSObject {
+                     completion(["state": "failed"])
+                     return
+                 }
+-                if let debugger {
+-                    guard validate(container),
+-                          let hostIdentifier = UserDefaults.lcMainBundle()?.bundleIdentifier,
+-                          let url = debugger.requestURL(hostIdentifier: hostIdentifier, appName: app.displayName(),
+-                                                        pid: pid.intValue, script: app.jitLaunchScriptJs),
+-                          await UIApplication.shared.open(url) else {
+-                        completion(["state": "failed", "message": "The guest window opened, but LiveContainer could not send its process to the JIT debugger."])
+-                        return
+-                    }
++                if let requestJIT, !(await requestJIT(pid.intValue)) {
++                    completion(["state": "failed", "message": "The guest window opened, but LiveContainer could not send its process to the JIT debugger."])
++                    return
+                 }
+                 app.lastLaunched = Date()
+                 app.save()
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+index e175cf3..c593200 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+@@ -13,16 +13,19 @@ final class LCManagerNativeWindow: NSObject {
+         let expiry = Date.now.addingTimeInterval(30)
+         var mounted = false
+         var openURL: String?
++        var requestJIT: ((Int) async -> Bool)?
+         var controller: AppSceneViewController?
+         var attachment: SceneAttachment?
+ 
+         init(directory: String, container: String, title: String, bundle: URL, openURL: String?,
++             requestJIT: ((Int) async -> Bool)?,
+              validate: @escaping () -> Bool) {
+             self.directory = directory
+             self.container = container
+             self.title = title
+             self.bundle = bundle
+             self.openURL = openURL
++            self.requestJIT = requestJIT
+             self.validate = validate
+         }
+     }
+@@ -76,10 +79,11 @@ final class LCManagerNativeWindow: NSObject {
+     }
+ 
+     static func prepare(directory: String, container: String, title: String, bundle: URL, openURL: String?,
++                        requestJIT: ((Int) async -> Bool)?,
+                         validate: @escaping () -> Bool) -> String {
+         let ticket = UUID().uuidString
+         windows[ticket] = Window(directory: directory, container: container, title: title, bundle: bundle,
+-                                 openURL: openURL, validate: validate)
++                                 openURL: openURL, requestJIT: requestJIT, validate: validate)
+         return ticket
+     }
+ 
+@@ -103,6 +107,15 @@ final class LCManagerNativeWindow: NSObject {
+                         window.controller?.openURLScheme(openURL)
+                     }
+                 }
++                if error == nil, let requestJIT = window.requestJIT {
++                    window.requestJIT = nil
++                    Task { @MainActor in
++                        guard windows[ticket] === window, pid > 0, window.controller?.pid == pid else { return }
++                        if !(await requestJIT(Int(pid))), windows[ticket] === window {
++                            status("The guest window opened, but LiveContainer could not send its process to the JIT debugger.")
++                        }
++                    }
++                }
+             }
+         }, onExit: {
+             if windows.removeValue(forKey: ticket) != nil {

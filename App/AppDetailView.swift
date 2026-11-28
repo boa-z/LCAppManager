@@ -232,6 +232,7 @@ struct AppDetailView: View {
             } footer: {
                 if app.isLocked {
                     Text("To completely hide apps, enable Strict Hiding mode in settings.")
+                        .transition(.opacity.combined(with: .slide))
                 }
             }
             .animation(.default, value: app.isLocked)
@@ -250,13 +251,20 @@ struct AppDetailView: View {
             Text(title)
             Spacer()
             if let date {
-                Text(date.formatted(date: .numeric, time: .standard))
-                    .foregroundStyle(.secondary)
+                Text(date, formatter: Self.statisticsDateFormatter)
+                    .foregroundStyle(.gray)
             } else {
-                Text("Unknown").foregroundStyle(.secondary)
+                Text("Unknown").foregroundStyle(.gray)
             }
         }
     }
+
+    private static let statisticsDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .medium
+        return formatter
+    }()
 
     private func setRemark(_ value: String) {
         guard value != savedRemark else { return }
