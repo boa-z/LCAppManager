@@ -162,6 +162,7 @@ final class AppsUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["Demo mode · Sample data"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Field Notes"].exists)
+        XCTAssertTrue(app.staticTexts["Data folder not created yet"].firstMatch.exists)
 
         app.buttons["refresh"].tap()
         app.buttons["host-diagnostics"].tap()

@@ -82,6 +82,7 @@
 "JIT Launch Script" = "JIT启动脚本";
 "Script Loaded" = "已选择脚本";
 "No file selected" = "未选择文件";
+"Data folder not created yet" = "数据文件夹未创建";
 "Waiting for JIT" = "等待JIT";
 "Please use your favorite way to enable JIT for current LiveContainer." = "请为LiveContainer启用JIT。";
 "Run without JIT" = "不带JIT启动";

@@ -14,6 +14,7 @@ struct AppsView: View {
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
     @State private var refreshRequest: UUID?
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showsHost = false
     @State private var showsInstall = false
     @State private var presentedInstallURL: URL?
@@ -593,14 +594,14 @@ struct AppsView: View {
             let host = HostActionClient()
             let canRun = isProtected ? host.canLaunchProtectedApps : host.canSwitchGuest
             return AppArtworkLoader(app: app) { image, tint in
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     if connection == .connected {
-                        appLabel(app, image: image)
+                        appLabel(app, image: image, tint: tint)
                             .onTapGesture(count: 2) { openAppDetails(app) }
                             .accessibilityRemoveTraits(.isButton)
                             .accessibilityAction(named: Text("Settings")) { openAppDetails(app) }
                     } else {
-                        detailsLink(app, image: image, isDemo: connection == .demo)
+                        detailsLink(app, image: image, tint: tint, isDemo: connection == .demo)
                     }
                     if connection == .connected,
                        app.bundleIdentifier != Bundle.main.bundleIdentifier,
@@ -616,9 +617,9 @@ struct AppsView: View {
                         .accessibilityIdentifier("\(isProtected ? "run-protected" : "run")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                     }
                 }
-                .padding(12)
-                .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 14)
+                .frame(height: 88)
+                .background(bannerBackground(tint), in: RoundedRectangle(cornerRadius: 22))
             }
             .contextMenu {
                 if app.containers.count > 1 {
@@ -675,8 +676,8 @@ struct AppsView: View {
 
     private func lockedPreviewCard(_ app: LCManagedApp) -> some View {
         AppArtworkLoader(app: app) { image, tint in
-            HStack(spacing: 12) {
-                appLabel(app, image: image)
+            HStack(spacing: 10) {
+                appLabel(app, image: image, tint: tint)
                     .onTapGesture(count: 2) { openProtection(for: app) }
                     .accessibilityRemoveTraits(.isButton)
                     .accessibilityAction(named: Text("Settings")) { openProtection(for: app) }
@@ -691,9 +692,9 @@ struct AppsView: View {
                     .accessibilityIdentifier("run-locked-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
                 }
             }
-            .padding(12)
-            .background(tint?.opacity(0.5) ?? .clear, in: RoundedRectangle(cornerRadius: 22))
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 14)
+            .frame(height: 88)
+            .background(bannerBackground(tint), in: RoundedRectangle(cornerRadius: 22))
             .disabled(updatingProtection || launchInProgress || closingProtection)
         }
         .contextMenu {
@@ -1023,15 +1024,15 @@ struct AppsView: View {
     }
 
     @ViewBuilder
-    private func detailsLink(_ app: LCManagedApp, image: UIImage?, isDemo: Bool) -> some View {
+    private func detailsLink(_ app: LCManagedApp, image: UIImage?, tint: Color?, isDemo: Bool) -> some View {
         Group {
             if #available(iOS 16, *) {
-                NavigationLink(value: app) { appLabel(app, image: image) }
+                NavigationLink(value: app) { appLabel(app, image: image, tint: tint) }
             } else {
                 NavigationLink {
                     details(for: app, isDemo: isDemo)
                 } label: {
-                    appLabel(app, image: image)
+                    appLabel(app, image: image, tint: tint)
                 }
             }
         }
@@ -1082,12 +1083,13 @@ struct AppsView: View {
         legacyAppDetails = nil
     }
 
-    private func appLabel(_ app: LCManagedApp, image: UIImage?) -> some View {
-        HStack(spacing: 12) {
-            AppArtworkView(image: image)
-            VStack(alignment: .leading, spacing: 4) {
+    private func appLabel(_ app: LCManagedApp, image: UIImage?, tint: Color?) -> some View {
+        let detailColor = bannerDetailColor(tint ?? Self.runAccent)
+        return HStack(spacing: 10) {
+            AppArtworkView(image: image, size: 60)
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 8) {
-                    Text(app.name).font(.headline)
+                    Text(app.name).font(.system(size: 16, weight: .bold))
                         .lineLimit(1)
                     if app.id.scope == .shared {
                         badge("Shared App", color: Color(red: 242.0 / 255, green: 153.0 / 255, blue: 16.0 / 255)) {
@@ -1109,31 +1111,59 @@ struct AppsView: View {
                         }
                     }
                 }
-                if let remark = app.remark {
-                    Text(remark)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
                 Text("\(app.version) - \(app.bundleIdentifier)")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(detailColor)
                     .lineLimit(1)
-                if let container = selectedContainer(for: app) {
-                    Text(container.name)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if let remark = app.remark, !remark.isEmpty {
+                    Text(remark)
+                        .font(.system(size: 10))
+                        .foregroundStyle(detailColor.opacity(0.8))
+                        .lineLimit(1)
                 }
+                (selectedContainer(for: app).map { Text(verbatim: $0.name) } ?? Text("Data folder not created yet"))
+                    .font(.system(size: 8))
+                    .foregroundStyle(detailColor)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .accessibilityIdentifier("\(app.isHidden || app.isLocked ? "protected-app" : "app")-\(app.id.scope.rawValue)-\(app.id.relativeBundleDirectory)")
+    }
+
+    private static let runAccent = Color(red: 0.4, green: 177.0 / 255, blue: 1)
+
+    private func bannerBackground(_ tint: Color?) -> Color {
+        if let tint { return tint.opacity(0.5) }
+        return colorScheme == .dark
+            ? Color(red: 26.0 / 255, green: 63.0 / 255, blue: 0.4)
+            : Color(red: 236.0 / 255, green: 245.0 / 255, blue: 1)
+    }
+
+    private func bannerDetailColor(_ tint: Color) -> Color {
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        UIColor(tint).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        var background: CGFloat = 0
+        UIColor.systemBackground.resolvedColor(with: traits).getWhite(&background, alpha: nil)
+        red = (red + background) / 2
+        green = (green + background) / 2
+        blue = (blue + background) / 2
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        let offset = luminance < 0.5 ? 0.4 : -0.4
+        return Color(red: min(max(red + offset, 0), 1),
+                     green: min(max(green + offset, 0), 1),
+                     blue: min(max(blue + offset, 0), 1))
     }
 
     private func runLabel(for appID: LCAppID, tint: Color?) -> some View {
         let busy = currentLaunch?.appID == appID
         let signing = busy ? currentLaunch?.signingProgress : nil
-        let color = tint ?? Color(red: 0.4, green: 177.0 / 255, blue: 1)
+        let color = tint ?? Self.runAccent
         return Group {
             if busy {
                 ProgressView().tint(.white)
@@ -1151,9 +1181,9 @@ struct AppsView: View {
             if let signing {
                 color.opacity(0.2)
                     .overlay(alignment: .leading) {
-                        GeometryReader { geometry in
-                            color.frame(width: geometry.size.width * signing)
-                        }
+                        Circle().fill(color)
+                            .frame(width: 140, height: 140)
+                            .offset(x: (signing - 2) * 70)
                     }
                     .clipShape(Capsule())
             } else {
