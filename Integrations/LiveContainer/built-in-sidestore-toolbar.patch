@@ -1,0 +1,64 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -142,6 +142,10 @@
+ + (instancetype)generateIconForBundleURL:(NSURL *)url style:(NSInteger)style hasBorder:(BOOL)hasBorder;
+ @end
+ 
++@protocol LCMBuiltInSideStoreMultitask
+++ (BOOL)isMultitasking;
++@end
++
+ static Class LCMHostAppInfoClass(void) {
+     Class source = NSClassFromString(@"LCAppInfo");
+     if (!source) {
+@@ -1165,6 +1169,49 @@
+     return LCMSourceSubscriptions(lcUserDefaults, request);
+ }
+ 
+++(NSDictionary *)lcManagerBuiltInSideStoreV1:(NSString *)operation {
++    if (!LCMCanUseHostSettings() || !NSThread.isMainThread || !sideStoreExist ||
++        ![operation isKindOfClass:NSString.class]) return nil;
++    NSURL *bundle = [lcMainBundle.privateFrameworksURL URLByAppendingPathComponent:@"SideStoreApp.framework"
++                                                                      isDirectory:YES];
++    if (!bundle) return nil;
++    NSString *executable = [NSBundle bundleWithURL:bundle].executablePath;
++    if (!executable.length || ![NSFileManager.defaultManager isExecutableFileAtPath:executable] ||
++        ![NSFileManager.defaultManager fileExistsAtPath:
++            [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"].path]) return nil;
++    if ([operation isEqual:@"probe"]) return @{};
++    if ([operation isEqual:@"iconLight"] || [operation isEqual:@"iconDark"]) {
++        if (!LCMHostAppInfoClass() ||
++            ![UIImage respondsToSelector:@selector(generateIconForBundleURL:style:hasBorder:)]) return nil;
++        @try {
++            UIImage *image = [UIImage generateIconForBundleURL:bundle
++                                                        style:[operation isEqual:@"iconDark"] ? 1 : 0 hasBorder:YES];
++            NSData *icon = image ? UIImagePNGRepresentation(image) : nil;
++            return icon ? @{@"icon": icon} : nil;
++        } @catch (NSException *exception) {
++            return nil;
++        }
++    }
++    BOOL confirmed = [operation isEqual:@"openConfirmed"];
++    if (!confirmed && ![operation isEqual:@"open"]) return nil;
++    Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
++    Class<LCMBuiltInSideStoreMultitask> multitask = NSClassFromString(@"MultitaskManager");
++    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive ||
++        lcmActiveInstallID || lcmAppSigning || [launcher isStartingGuest] ||
++        [lcUserDefaults objectForKey:@"selected"] ||
++        LCMPendingRequestIsCurrent([lcUserDefaults dictionaryForKey:LCMPendingRequestKey])) return nil;
++    if (!confirmed && [multitask isMultitasking]) return @{@"state": @"confirmRestart"};
++
++    [lcUserDefaults removeObjectForKey:@"selectedContainer"];
++    [lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
++    [lcUserDefaults setObject:@"builtinSideStore" forKey:@"selected"];
++    [lcUserDefaults synchronize];
++    if ([LCSharedUtils launchToGuestAppWithClassicMode:0]) return @{@"state": @"opened"};
++    [lcUserDefaults removeObjectForKey:@"selected"];
++    [lcUserDefaults synchronize];
++    return nil;
++}
++
+ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
+         ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||

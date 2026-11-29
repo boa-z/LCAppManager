@@ -15,8 +15,10 @@ struct AppsView: View {
     @State private var query = ""
     @State private var refreshRequest: UUID?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.hostInterface) private var hostInterface
     @State private var showsHost = false
     @State private var showsHelp = false
+    @State private var sideStoreIcon: UIImage?
     @State private var showsInstall = false
     @State private var presentedInstallURL: URL?
     @State private var showsFilePicker = false
@@ -273,12 +275,16 @@ struct AppsView: View {
             }
             ToolbarItem(placement: .navigationBarLeading) {
                 if snapshot?.host.connection == .connected {
-                    Button {
-                        showsHelp = true
-                    } label: {
-                        Label("Help", systemImage: "questionmark")
+                    if HostActionClient().hasBuiltInSideStore {
+                        sideStoreButton
+                    } else {
+                        Button {
+                            showsHelp = true
+                        } label: {
+                            Label("Help", systemImage: "questionmark")
+                        }
+                        .accessibilityIdentifier("apps-help")
                     }
-                    .accessibilityIdentifier("apps-help")
                 }
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -321,6 +327,27 @@ struct AppsView: View {
                     Label("Sort by", systemImage: "line.3.horizontal.decrease.circle")
                 }
             }
+        }
+    }
+
+    private var sideStoreButton: some View {
+        Button {
+            performLaunch { restartConfirmed in
+                HostActionClient().launchBuiltInSideStore(restartConfirmed: restartConfirmed)
+            }
+        } label: {
+            if let sideStoreIcon {
+                AppArtworkView(image: sideStoreIcon, size: UIFont.preferredFont(forTextStyle: .body).lineHeight)
+            } else {
+                Image(systemName: "shippingbox")
+            }
+        }
+        .accessibilityLabel("SideStore")
+        .accessibilityIdentifier("apps-built-in-sidestore")
+        .disabled(launchInProgress || isStagingInstall || installFraction != nil)
+        .task(id: hostInterface.darkAppIcons ?? (colorScheme == .dark)) {
+            let dark = hostInterface.darkAppIcons ?? (colorScheme == .dark)
+            sideStoreIcon = HostActionClient().builtInSideStoreIcon(dark: dark).flatMap { UIImage(data: $0) }
         }
     }
 

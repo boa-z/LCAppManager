@@ -1323,6 +1323,31 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
+    public var hasBuiltInSideStore: Bool {
+        builtInSideStore("probe") != nil
+    }
+
+    @MainActor
+    public func builtInSideStoreIcon(dark: Bool) -> Data? {
+        guard let icon = builtInSideStore(dark ? "iconDark" : "iconLight")?["icon"] as? Data,
+              icon.count <= 1_000_000 else { return nil }
+        return icon
+    }
+
+    @MainActor
+    public func launchBuiltInSideStore(restartConfirmed: Bool) -> GuestLaunchResult {
+        switch builtInSideStore(restartConfirmed ? "openConfirmed" : "open")?["state"] as? String {
+        case "opened": return .opened
+        case "confirmRestart": return .confirmRestart
+        default: return .refused(nil)
+        }
+    }
+
+    private func builtInSideStore(_ operation: String) -> [String: Any]? {
+        invoke(operation as NSString, using: "lcManagerBuiltInSideStoreV1:") as? [String: Any]
+    }
+
+    @MainActor
     public func launcherSettings() -> (enabled: Bool, canEnable: Bool)? {
         guard let reply = invoke("read" as NSString, using: "lcManagerLauncherV1:") as? [String: Bool],
               let enabled = reply["enabled"], let canEnable = reply["canEnable"] else { return nil }
