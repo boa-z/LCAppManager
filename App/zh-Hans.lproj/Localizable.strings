@@ -125,6 +125,7 @@
 "Auto" = "自动";
 "Language" = "语言";
 "Loading..." = "正在加载...";
+"Loading…" = "加载中…";
 "LiveContainer couldn’t load this app’s languages." = "LiveContainer 无法读取此 App 支持的语言。";
 "Fix File Picker" = "修复文件导入";
 "Fix Local Notifications" = "修复本地通知";
@@ -159,6 +160,19 @@
 "Enter the name of new folder" = "输入新文件夹的名称";
 "Move" = "移动";
 "Cancel" = "取消";
+"Uninstall" = "卸载";
+"Confirm Uninstallation" = "确认卸载";
+"Are you sure you want to uninstall %@?" = "你确定要卸载%@吗？";
+"Delete Data Folder" = "删除数据";
+"Do you also want to delete data folder of %@? You can keep it for future use." = "你希望删除%@的数据吗？你可以保留以便以后使用";
+"Add to Home Screen" = "添加到主屏幕";
+"Copy Launch URL" = "复制启动链接";
+"Save App Icon" = "保存App图标";
+"Create App Clip" = "创建AppClip";
+"Please select an icon style" = "请选择一个图标样式";
+"Light" = "浅色";
+"Dark" = "深色";
+"Original" = "原版";
 "Moving this app to App Group allows other LiveContainers to run this app with all its data and tweak preserved. If you want to access its data and tweak again from the file app, move it back." = "将此App移动到AppGroup以允许其他LiveContainers运行此App，并保留其所有数据和模块。如果你想访问它的数据和模块，请将其转换为私有App。";
 "Moving this app to Private Document Folder allows you to access its data and tweaks in the Files app, but it can not be run by other LiveContainers." = "将App此转换为私有App允许您在文件App中访问其数据和模块，但它不能由其他LiveContainers运行。";
 "This app is not signed, do you want to sign it anyway?" = "此App未被签名，你确定要签名吗？";

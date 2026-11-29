@@ -273,9 +273,9 @@ struct AppsView: View {
             } message: {
                 Text("Refresh the app list and check that the selected copy and container are still available.")
             }
-            .alert("Icon Style", isPresented: $showsIconStyle, presenting: homeScreenRequest) { request in
+            .alert("Please select an icon style", isPresented: $showsIconStyle, presenting: homeScreenRequest) { request in
                 ForEach(HostActionClient.ShortcutIconStyle.allCases, id: \.self) { style in
-                    Button(style.rawValue.capitalized) { exportHomeScreenItem(request, style: style) }
+                    Button(iconStyleTitle(style)) { exportHomeScreenItem(request, style: style) }
                 }
                 Button("Cancel", role: .cancel) { homeScreenRequest = nil }
             }
@@ -573,55 +573,53 @@ struct AppsView: View {
             }
             .contextMenu {
                 if app.containers.count > 1 {
-                    Section("Containers") {
+                    Picker("Containers", selection: Binding(
+                        get: { selectedContainer(for: app)?.id },
+                        set: { chosenContainers[app.id] = $0 }
+                    )) {
                         ForEach(app.containers) { container in
-                            Button {
-                                chosenContainers[app.id] = container.id
-                            } label: {
-                                if selectedContainer(for: app)?.id == container.id {
-                                    Label(container.name, systemImage: "checkmark")
-                                } else {
-                                    Text(container.name)
-                                }
-                            }
+                            Text(container.name).tag(Optional(container.id))
                         }
                     }
-                }
-                if connection == .connected, app.id.scope == .private, let container = selectedContainer(for: app) {
-                    OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
+                    .pickerStyle(.inline)
                 }
                 if connection == .connected {
-                    if app.bundleIdentifier != Bundle.main.bundleIdentifier,
-                       canRun,
-                       let alternate = host.alternateLaunchUsesMultitask(for: app) {
-                        Button {
-                            run(app, multitaskOverride: alternate)
-                        } label: {
-                            if alternate {
-                                Label("Multitask", systemImage: "macwindow.badge.plus")
-                            } else {
-                                Label("Run", systemImage: "play.fill")
-                            }
+                    Section(app.id.relativeBundleDirectory) {
+                        if app.id.scope == .private, let container = selectedContainer(for: app) {
+                            OpenDataFolderButton(app: app, container: container, failed: $failedOpenDataFolder)
                         }
-                        .disabled(installFraction != nil || launchInProgress)
+                        if app.bundleIdentifier != Bundle.main.bundleIdentifier,
+                           canRun,
+                           let alternate = host.alternateLaunchUsesMultitask(for: app) {
+                            Button {
+                                run(app, multitaskOverride: alternate)
+                            } label: {
+                                if alternate {
+                                    Label("Multitask", systemImage: "macwindow.badge.plus")
+                                } else {
+                                    Label("Run", systemImage: "play.fill")
+                                }
+                            }
+                            .disabled(installFraction != nil || launchInProgress)
+                        }
+                        if !isProtected {
+                            homeScreenMenu(for: app)
+                        }
+                        Button {
+                            openAppDetails(app)
+                        } label: {
+                            Label("Settings", systemImage: "gear")
+                        }
+                        if !isProtected, app.id.scope == .private,
+                           app.bundleIdentifier != Bundle.main.bundleIdentifier, host.canUninstallApps {
+                            Button(role: .destructive) {
+                                Task { await uninstall(app) }
+                            } label: {
+                                Label("Uninstall", systemImage: "trash")
+                            }
+                            .disabled(isUninstalling || isStagingInstall || installFraction != nil)
+                        }
                     }
-                    if !isProtected {
-                        homeScreenMenu(for: app)
-                    }
-                    Button {
-                        openAppDetails(app)
-                    } label: {
-                        Label("Settings", systemImage: "gear")
-                    }
-                }
-                if connection == .connected, !isProtected, app.id.scope == .private,
-                   app.bundleIdentifier != Bundle.main.bundleIdentifier, host.canUninstallApps {
-                    Button(role: .destructive) {
-                        Task { await uninstall(app) }
-                    } label: {
-                        Label("Uninstall", systemImage: "trash")
-                    }
-                    .disabled(isUninstalling || isStagingInstall || installFraction != nil)
                 }
             }
     }
@@ -909,6 +907,14 @@ struct AppsView: View {
             showsIconStyle = true
         } else {
             exportHomeScreenItem(request, style: .light)
+        }
+    }
+
+    private func iconStyleTitle(_ style: HostActionClient.ShortcutIconStyle) -> LocalizedStringKey {
+        switch style {
+        case .light: "Light"
+        case .dark: "Dark"
+        case .original: "Original"
         }
     }
 

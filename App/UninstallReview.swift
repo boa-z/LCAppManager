@@ -8,13 +8,17 @@ enum UninstallReview {
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive && $0.keyWindow != nil })?
             .keyWindow?.rootViewController,
-            await confirm("Uninstall App?", message: "Uninstall \(app.name) from LiveContainer?",
-                          action: "Uninstall", cancel: "Cancel", on: presenter) == true else {
+            await confirm(String(localized: "Confirm Uninstallation"),
+                          message: String(localized: "Are you sure you want to uninstall \(app.name)?"),
+                          action: String(localized: "Uninstall"), cancel: String(localized: "Cancel"),
+                          on: presenter) == true else {
             return nil
         }
         guard !app.containers.isEmpty else { return false }
-        return await confirm("Delete App Data?", message: "Remove the data and Keychain items for \(app.name)?",
-                             action: "Delete Data", cancel: "Keep Data", on: presenter)
+        return await confirm(String(localized: "Delete Data Folder"),
+                             message: String(localized: "Do you also want to delete data folder of \(app.name)? You can keep it for future use."),
+                             action: String(localized: "Delete"), cancel: String(localized: "No"),
+                             on: presenter)
     }
 
     private static func confirm(_ title: String, message: String, action: String, cancel: String,

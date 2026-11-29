@@ -20,7 +20,7 @@ struct AppLanguageView: View {
                         set: { language in save(language) }
                     )) {
                         Text("Auto").tag("")
-                        ForEach(languages, id: \.self) { language in
+                        ForEach(languages.filter { $0 != "Base" }, id: \.self) { language in
                             languageRow(language).tag(language)
                         }
                         if !selected.isEmpty && !languages.contains(selected) {
@@ -30,7 +30,7 @@ struct AppLanguageView: View {
                     .pickerStyle(.inline)
                 }
             } else if isLoading {
-                Text("Loading...")
+                Text("Loading…")
             } else {
                 Text("LiveContainer couldn’t load this app’s languages.")
             }

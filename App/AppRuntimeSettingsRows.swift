@@ -22,14 +22,14 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                         Toggle("Launch with JIT", isOn: runtime(\.isJITNeeded, in: preferences))
                             .disabled(app.is32Bit)
                     }
-                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true, !app.is32Bit {
+                    if showsJITScript(in: preferences) {
                         AppJITScriptRow(app: app, failed: $failed, status: $jitScript)
                     }
                     if app.is32Bit {
                         EmulatorPickerSection(app: app, canEdit: canEdit, setting: $emulator, includesSection: false)
                     }
                 } footer: {
-                    if #available(iOS 26, *), preferences.runtime?.isJITNeeded == true {
+                    if showsJITScript(in: preferences) {
                         Text("LiveContainer will try to acquire JIT permission before launching the app.\nAn JavaScript file passed to StikDebug when JIT launching the app.")
                     } else {
                         Text("LiveContainer will try to acquire JIT permission before launching the app.")
@@ -103,18 +103,11 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
                     }
                     .disabled(!canEdit)
                 }
-                if #available(iOS 16, *) {
+                if #available(iOS 16, *), let classicMode = preferences.classicMode {
                     Section {
-                        if preferences.classicMode != nil {
-                            Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: false))
-                                .accessibilityIdentifier("app-compatibility-mode")
-                                .disabled(preferences.classicModeProbeUnavailable == true && preferences.classicMode == false)
-                        } else {
-                            LabeledContent("(Experimental) Compatibility Mode") {
-                                Text("Unavailable")
-                            }
+                        Toggle("(Experimental) Compatibility Mode", isOn: setting(\.classicMode, in: preferences, fallback: classicMode))
                             .accessibilityIdentifier("app-compatibility-mode")
-                        }
+                            .disabled(preferences.classicModeProbeUnavailable == true && !classicMode)
                     } footer: {
                         Text("(Experimental) Guides the system to display the app at the appropriate resolution. On iPad OS, the app will be displayed in iPhone mode if it does not natively support iPad.")
                         if preferences.classicModeProbeUnavailable == true {
@@ -142,6 +135,11 @@ struct AppRuntimeSettingsRows<Protection: View>: View {
             }
         }
         .task(id: app) { load() }
+    }
+
+    private func showsJITScript(in preferences: HostLaunchPreferences) -> Bool {
+        guard #available(iOS 26, *) else { return false }
+        return preferences.runtime?.isJITNeeded == true && !app.is32Bit && jitScript != nil
     }
 
     private func languageSection(_ current: String) -> some View {
