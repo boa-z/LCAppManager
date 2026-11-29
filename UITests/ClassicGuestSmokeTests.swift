@@ -31,6 +31,18 @@ final class ClassicGuestSmokeTests: XCTestCase {
             let alternate = host.buttons["Run"].firstMatch
             XCTAssertTrue(alternate.waitForExistence(timeout: 5), host.debugDescription)
             alternate.tap()
+            if environment["LCM_CLASSIC_RETURN_CANCEL_AUTH"] == "1" {
+                let authentication = XCUIApplication(bundleIdentifier: "com.apple.LocalAuthenticationUIService")
+                let cancel = authentication.buttons["Cancel"].firstMatch
+                XCTAssertTrue(cancel.waitForExistence(timeout: 8), authentication.debugDescription)
+                cancel.tap()
+                XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: run)
+                XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+                XCTAssertTrue(run.identifier.hasPrefix("run-locked-"), host.debugDescription)
+                XCTAssertFalse(host.staticTexts["Classic Guest Ready"].exists)
+                return
+            }
         } else {
             run.tap()
         }
