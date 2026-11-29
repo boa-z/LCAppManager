@@ -96,7 +96,7 @@ final class MultitaskGuestSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testVirtualWindowDispatchesJITToDebuggerGuest() throws {
+    func testMultitaskWindowDispatchesJITToDebuggerGuest() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_MULTITASK_JIT_RECEIPT"] != nil)
         let bundleID = try XCTUnwrap(environment["LCM_MULTITASK_HOST"])
@@ -130,5 +130,38 @@ final class MultitaskGuestSmokeTests: XCTestCase {
         XCTAssertGreaterThan(Int(query.first { $0.name == "pid" }?.value ?? "") ?? 0, 0)
         XCTAssertEqual(host.state, .runningForeground)
         XCTAssertFalse(host.alerts.firstMatch.exists, host.debugDescription)
+    }
+
+    @MainActor
+    func testManagerRecoversAfterNativeGuestWindowRelaunch() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_NATIVE_WINDOW_RELAUNCH"] == "1")
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_MULTITASK_HOST"]))
+        let target = try XCTUnwrap(environment["LCM_MULTITASK_APP"])
+        let manager = try XCTUnwrap(environment["LCM_MULTITASK_JIT_MANAGER"])
+        let metadata = try XCTUnwrap(environment["LCM_NATIVE_WINDOW_METADATA"])
+        func launchDate() -> Date? {
+            guard let data = FileManager.default.contents(atPath: metadata),
+                  let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+                return nil
+            }
+            return values["lastLaunched"] as? Date
+        }
+        let original = launchDate() ?? .distantPast
+        host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let run = host.buttons["Run \(target)"]
+        XCTAssertTrue(run.waitForExistence(timeout: 15), host.debugDescription)
+        run.tap()
+        let launched = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (launchDate() ?? .distantPast) > original
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [launched], timeout: 15), .completed, host.debugDescription)
+        host.terminate()
+        host.launch()
+        XCTAssertTrue(run.waitForExistence(timeout: 15), host.debugDescription)
+        XCTAssertTrue(run.isHittable, host.debugDescription)
+        XCTAssertFalse(host.staticTexts["This guest window is no longer available."].exists)
     }
 }

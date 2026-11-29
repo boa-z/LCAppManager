@@ -30,13 +30,16 @@ struct NativeGuestWindow: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
+    @State private var unavailable = false
     let ticket: String
 
     var body: some View {
-        HostedGuestContent(ticket: ticket) { failure = $0 }
+        HostedGuestContent(ticket: ticket, failure: { failure = $0 }, unavailable: { unavailable = true })
             .ignoresSafeArea()
             .overlay {
-                if let failure {
+                if #available(iOS 17, *), unavailable {
+                    UnavailableGuestWindow(ticket: ticket)
+                } else if let failure = unavailable ? "This guest window is no longer available." : failure {
                     VStack(spacing: 16) {
                         Text(verbatim: failure)
                         Button("Close") { dismiss() }
@@ -50,10 +53,41 @@ struct NativeGuestWindow: View {
     }
 }
 
+@available(iOS 17, *)
+private struct UnavailableGuestWindow: View {
+    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var closing = false
+    let ticket: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("This guest window is no longer available.")
+            Button("Close", action: close)
+                .buttonStyle(.bordered)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+        .task(id: scenePhase) {
+            if scenePhase == .active { close() }
+        }
+    }
+
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        openWindow(id: "manager")
+        dismissWindow(id: NativeGuestWindow.sceneID, value: ticket)
+    }
+}
+
 @available(iOS 16.1, *)
 private struct HostedGuestContent: UIViewControllerRepresentable {
     let ticket: String
     let failure: (String) -> Void
+    let unavailable: () -> Void
 
     func makeCoordinator() -> String { ticket }
 
@@ -62,7 +96,7 @@ private struct HostedGuestContent: UIViewControllerRepresentable {
             return controller
         }
         Task { @MainActor in
-            failure("This guest window is no longer available.")
+            unavailable()
         }
         return UIViewController()
     }
