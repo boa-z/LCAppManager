@@ -152,6 +152,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let fixture = try XCTUnwrap(environment["LCM_JIT_SCRIPT_APP"])
         let file = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_JIT_SCRIPT_PATH"]))
         let metadata = URL(fileURLWithPath: try XCTUnwrap(environment["LCM_JIT_SCRIPT_METADATA"]))
+        let originalScript = try Data(contentsOf: file)
         func storedScript() throws -> String? {
             let document = try PropertyListSerialization.propertyList(from: Data(contentsOf: metadata),
                                                                       options: [], format: nil)
@@ -165,6 +166,12 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         let select = host.buttons["Select JIT Launch Script"]
         reveal(select, in: host)
         XCTAssertTrue(host.staticTexts["No file selected"].exists)
+        select.tap()
+        let cancel = host.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), host.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertNil(try storedScript())
         select.tap()
         let filename = file.deletingPathExtension().lastPathComponent
         let item = host.cells.matching(NSPredicate(format: "label BEGINSWITH %@", filename)).firstMatch
@@ -188,7 +195,8 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         if open.waitForExistence(timeout: 3), open.isHittable { open.tap() }
         let loaded = host.staticTexts["Script Loaded"]
         XCTAssertTrue(loaded.waitForExistence(timeout: 8), host.debugDescription)
-        XCTAssertEqual(try storedScript(), try Data(contentsOf: file).base64EncodedString())
+        XCTAssertEqual(try storedScript(), originalScript.base64EncodedString())
+        XCTAssertEqual(try Data(contentsOf: file), originalScript)
         let toggle = host.switches["Launch with JIT"]
         tapSwitch(toggle)
         XCTAssertTrue(select.waitForNonExistence(timeout: 5))

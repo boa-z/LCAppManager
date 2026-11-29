@@ -33,7 +33,9 @@ struct AppJITScriptRow: View {
                     .buttonStyle(.borderless)
             }
             .disabled(isReading)
-            .fileImporter(isPresented: $showsPicker, allowedContentTypes: [.javaScript], onCompletion: selectScript)
+            .sheet(isPresented: $showsPicker) {
+                CopiedDocumentPicker(types: [.javaScript], select: selectScript)
+            }
             .alert("Error", isPresented: Binding(
                 get: { fileError != nil }, set: { if !$0 { fileError = nil } }
             )) {
@@ -44,18 +46,16 @@ struct AppJITScriptRow: View {
         }
     }
 
-    private func selectScript(_ result: Result<URL, Error>) {
-        guard let status else { return }
+    private func selectScript(_ url: URL?) {
+        showsPicker = false
+        guard let url, let status, !isReading else { return }
         isReading = true
         Task {
             defer { isReading = false }
             do {
-                let url = try result.get()
                 let script = try await Task.detached(priority: .userInitiated) {
-                    guard url.startAccessingSecurityScopedResource() else {
-                        throw CocoaError(.fileReadNoPermission)
-                    }
-                    defer { url.stopAccessingSecurityScopedResource() }
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                     let input = try FileHandle(forReadingFrom: url)
                     defer { try? input.close() }
                     return try input.read(upToCount: HostActionClient.maximumJITScriptBytes + 1) ?? Data()
@@ -65,8 +65,6 @@ struct AppJITScriptRow: View {
                     return
                 }
                 save(script, expected: status)
-            } catch CocoaError.userCancelled {
-                return
             } catch {
                 fileError = error.localizedDescription
             }
