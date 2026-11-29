@@ -1,6 +1,9 @@
 diff --git a/LiveContainer.xcodeproj/project.pbxproj b/LiveContainer.xcodeproj/project.pbxproj
 --- a/LiveContainer.xcodeproj/project.pbxproj
 +++ b/LiveContainer.xcodeproj/project.pbxproj
-@@ -925 +925 @@
+@@ -916,0 +917,2 @@
++				"$(SRCROOT)/.lcmanager-source-version",
++				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+@@ -925 +927 @@
 -			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\nINFO_PLIST=\"${TARGET_BUILD_DIR}\"/\"${INFOPLIST_PATH}\"\n\n# Get current Git branch and commit hash\nCONFIG_BRANCH=$(git rev-parse --abbrev-ref HEAD)\nCONFIG_COMMIT=$(git log -1 --format=%h)\n\n# Combine values into a version info string\nLCVersionInfo=\"$CONFIGURATION ($CONFIG_BRANCH/$CONFIG_COMMIT)\"\n\n/usr/libexec/PlistBuddy -c \"Add :LCVersionInfo string $LCVersionInfo\" \"${INFO_PLIST}\"\ncp -n -r \"$SRCROOT\"/Resources/*.lproj \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"\necho 1\n";
 +			shellScript = "set -e\nINFO_PLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nSOURCE_VERSION=$(cat \"$SRCROOT/.lcmanager-source-version\")\nLCVersionInfo=\"$CONFIGURATION ($SOURCE_VERSION)\"\n/usr/libexec/PlistBuddy -c \"Set :LCVersionInfo $LCVersionInfo\" \"$INFO_PLIST\" 2>/dev/null || /usr/libexec/PlistBuddy -c \"Add :LCVersionInfo string $LCVersionInfo\" \"$INFO_PLIST\"\ncp -n -r \"$SRCROOT\"/Resources/*.lproj \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"\n";
