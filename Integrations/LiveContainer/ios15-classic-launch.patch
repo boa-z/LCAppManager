@@ -1,0 +1,97 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1354,7 +1354,7 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+         completion(@{@"state": @"failed"});
+         return;
+     }
+-    if (@available(iOS 16.0, *)) {
++    if (@available(iOS 15.0, *)) {
+         if (lcAppUrlScheme.length) {
+             id request = [data isKindOfClass:NSData.class] && data.length <= 8192
+                 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+@@ -1446,7 +1446,7 @@
+
+ +(NSNumber *)lcManagerStartClassicJITV1:(NSString *)ticket log:(void (^)(NSString *))log {
+     if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
+-        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        !lcAppUrlScheme.length ||
+         ![ticket isKindOfClass:NSString.class] || ticket.length != 36 || !log) return @NO;
+     Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
+     return @([launcher startClassicJIT:ticket debuggerGuest:^NSDictionary *(NSString *scheme) {
+@@ -1456,7 +1456,7 @@
+
+ +(NSNumber *)lcManagerFinishClassicJITV1:(NSString *)ticket run:(NSNumber *)run {
+     if (!LCMCanUseHostSettings() || !NSThread.isMainThread ||
+-        ![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"] ||
++        !lcAppUrlScheme.length ||
+         ![ticket isKindOfClass:NSString.class] || ticket.length != 36 || !LCMIsBoolean(run)) return @NO;
+     Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
+     return @([launcher finishClassicJIT:ticket run:run.boolValue]);
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -1,6 +1,5 @@
+ import UIKit
+
+-@available(iOS 16.0, *)
+ @MainActor
+ @objc(LCManagerMultitask)
+ final class LCManagerMultitask: NSObject {
+@@ -35,6 +34,15 @@
+
+     @objc static var isStartingGuest: Bool { launchInProgress || debuggerLaunchInProgress || classicJIT != nil }
+
++    private static var supportsMultitask: Bool {
++        #if targetEnvironment(simulator) && LCM_SIMULATE_IOS15_CLASSIC
++        return false
++        #else
++        if #available(iOS 16.0, *) { return true }
++        return false
++        #endif
++    }
++
+     @objc(startClassicJIT:debuggerGuest:log:)
+     static func startClassicJIT(ticket: String, debuggerGuest: @escaping (String) -> NSDictionary?,
+                                 log: @escaping (String) -> Void) -> Bool {
+@@ -120,7 +128,7 @@
+         let appTweaks = shared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
+             .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
+         func launchClassic() {
+-            if MultitaskManager.isMultitasking(), !restartConfirmed {
++            if supportsMultitask, MultitaskManager.isMultitasking(), !restartConfirmed {
+                 guard shared, !authorizedProtection, let container = requestedContainer ?? app.dataUUID,
+                       LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
+                     completion(["state": "confirmRestart"])
+@@ -192,12 +200,12 @@
+         }
+         if let container = requestedContainer ?? app.dataUUID,
+            app.containers.contains(where: { $0.folderName == container }) {
+-            if #available(iOS 16.1, *), canOpenNative,
++            if #available(iOS 16.1, *), supportsMultitask, canOpenNative,
+                let ticket = LCManagerNativeWindow.ticket(directory: directory, container: container, openURL: openURL) {
+                 completion(["state": "native", "ticket": ticket])
+                 return
+             }
+-            if MultitaskManager.isUsing(container: container),
++            if #available(iOS 16.0, *), supportsMultitask, MultitaskManager.isUsing(container: container),
+                MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: container, launchURL: openURL) {
+                 completion(["state": "opened"])
+                 return
+@@ -224,7 +232,7 @@
+         }
+         let prefersMultitask = multitaskOverride ?? (app.multitaskSpecified == .yes ||
+             (app.multitaskSpecified == .default && defaultMultitask))
+-        guard prefersMultitask, app.defaultClassicMode == 0 else {
++        guard #available(iOS 16.0, *), supportsMultitask, prefersMultitask, app.defaultClassicMode == 0 else {
+             launchClassic()
+             return
+         }
+@@ -340,6 +348,7 @@
+         }
+     }
+
++    @available(iOS 16.0, *)
+     private static func launchDebuggerGuest(_ url: URL, hostDocuments: URL,
+                                             rootController: UIViewController?,
+                                             resolve: (String, Bool) -> NSDictionary?,
