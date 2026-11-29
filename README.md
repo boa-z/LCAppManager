@@ -4,7 +4,9 @@ Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-
 
 Tap **Run** on an app card in classic mode to switch Guests from LCAppManager. LiveContainer handles its normal switch confirmation and the **Switch App Without Asking** preference. The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
 
-On the primary classic-mode Host, choose **Add → Install IPA File** to select an `.ipa` or `.tipa` from Files. **Open LiveContainer** requests the native launcher transition. Review the archive there to start LiveContainer’s installer, which handles duplicate copies and signing. The original file stays in Files.
+On a primary Host with in-place installation, choose **Add → Install IPA File** to select an `.ipa` or `.tipa` from Files and confirm in LCAppManager. LiveContainer’s installer handles duplicate copies and signing and refreshes My Apps when it finishes. The original file stays in Files. Cases that require native review use **Review in LiveContainer**.
+
+Long-press an app card and choose **Settings** to open the app’s settings. **Lock App** is in that form, and turning it on reveals **Hide App** and the Strict Hiding help text. Changing visibility returns to My Apps. Turning off **Lock App** uses the Host’s device-owner authentication.
 
 On a compatible primary Host, **Tweaks** browses folders and lets you create, rename, enable, or disable entries. **Settings** writes the Host’s shortcut framing, Guest switch confirmation, and webpage confirmation preferences. Host diagnostics and the sample-data mode remain accessible from Settings. See [the interface coverage table](docs/architecture.md#livecontainer-interface-coverage) for remaining gaps.
 
@@ -16,7 +18,7 @@ With a compatible development Host, Sources uses LiveContainer’s subscription 
 
 Use **Add Source → Transfer Sources** to import a pasted list or a UTF-8 text file with one HTTPS URL per line, or to export your subscriptions. Review the new URLs before confirming the import. The Manager fetches catalogs after the subscriptions are saved. Exports include the original source URLs and their query parameters.
 
-With a compatible Host Bridge, source app details show matching installed copies and flag newer dotted numeric versions. A version's **Install** button opens the same download form as **Apps → Add → Install from URL** and fills in the address. The form accepts HTTPS IPA and TIPA downloads, HTTPS `.plist` manifests, and `itms-services` links to HTTPS manifests. After the download, the Host handles archive validation, installation choices, and signing. Hosts with only the queued request interface still offer review through the LiveContainer launcher.
+With a compatible Host Bridge, source app details show matching installed copies and flag newer dotted numeric versions. On Hosts that support in-place installation, a source release’s **Install** button starts its download immediately and hands the finished archive to LiveContainer for validation, installation choices, and signing. **Apps → Add → Install from URL** also accepts manually entered HTTPS IPA and TIPA downloads, HTTPS `.plist` manifests, and `itms-services` links to HTTPS manifests. Hosts with only the queued request interface offer review through the LiveContainer launcher.
 
 ## Build
 
