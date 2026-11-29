@@ -10,12 +10,20 @@ final class ClassicGuestSmokeTests: XCTestCase {
         let fixture = try XCTUnwrap(environment["LCM_CLASSIC_RETURN_FIXTURE"])
         host.launch()
 
+        let toolbar = host.navigationBars["My Apps"]
+        let openLink = toolbar.buttons["open-guest-link"]
+        XCTAssertTrue(openLink.waitForExistence(timeout: 12), host.debugDescription)
         let run = host.buttons["Run \(fixture)"]
-        XCTAssertTrue(run.waitForExistence(timeout: 12), host.debugDescription)
+        if !run.isHittable {
+            let search = host.searchFields.firstMatch
+            search.tap()
+            search.typeText("\(fixture)\n")
+        }
+        XCTAssertTrue(run.waitForExistence(timeout: 8), host.debugDescription)
         run.tap()
         let guestReady = host.staticTexts["Classic Guest Ready"]
         XCTAssertTrue(guestReady.waitForExistence(timeout: 15), host.debugDescription)
-        XCTAssertFalse(run.exists)
+        XCTAssertFalse(openLink.exists)
 
         let returnButton = host.buttons["Return to LCAppManager"]
         returnButton.tap()
@@ -23,12 +31,12 @@ final class ClassicGuestSmokeTests: XCTestCase {
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8), host.debugDescription)
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(guestReady.exists)
-        XCTAssertFalse(run.exists)
+        XCTAssertFalse(openLink.exists)
 
         returnButton.tap()
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8), host.debugDescription)
         confirmation.buttons["OK"].tap()
-        XCTAssertTrue(run.waitForExistence(timeout: 15), host.debugDescription)
+        XCTAssertTrue(openLink.waitForExistence(timeout: 15), host.debugDescription)
         XCTAssertFalse(guestReady.exists)
     }
 }
