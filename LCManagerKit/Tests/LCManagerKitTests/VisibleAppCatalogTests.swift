@@ -41,6 +41,10 @@ struct VisibleAppCatalogTests {
         let privateKey = AppSortOrder.customIdentifier(for: privateReader)
         #expect(AppSortOrder.custom.sort(apps, customOrder: [privateKey, "removed", privateKey])
                 == [privateReader, notes, sharedReader])
+        let nativeKey = AppSortOrder.nativeIdentifier(for: privateReader)
+        #expect(nativeKey == "test.reader:Reader.app")
+        #expect(HostAppSort(mode: .custom, order: [nativeKey]).sort(apps) == [sharedReader, notes, privateReader])
+        #expect(HostAppSort(mode: .custom, order: [nativeKey, nativeKey]).sort(apps) == [sharedReader, privateReader, notes])
     }
 
     @Test

@@ -1,0 +1,67 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 87885c6..07c0476 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -329,6 +329,62 @@ +(NSData *)lcVisibleAppCatalogV1 {
+     return LCMVisibleAppCatalog(lcmHostHome, lcAppGroupPath);
+ }
+
+++(NSDictionary *)lcManagerAppSortV1:(NSData *)data {
++    if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
++        ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
++        ![data isKindOfClass:NSData.class] || data.length > 1000000) return nil;
++    id request = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++    if (![request isKindOfClass:NSDictionary.class]) return nil;
++
++    NSUserDefaults *defaults = lcSharedDefaults ?: lcUserDefaults;
++    if (!defaults) return nil;
++    NSArray *modes = @[@"default", @"alphabetical", @"reverse_alphabetical",
++                       @"last_launched", @"installationDate", @"custom"];
++    NSString *mode = [defaults stringForKey:@"LCAppSortType"];
++    if (!mode || ![modes containsObject:mode]) mode = @"default";
++    id requestedMode = request[@"mode"];
++    id requestedOrder = request[@"order"];
++    if (requestedMode && ![modes containsObject:requestedMode]) return nil;
++    if (requestedOrder && (![requestedMode isEqual:@"custom"] ||
++        ![requestedOrder isKindOfClass:NSArray.class])) return nil;
++
++    NSData *catalog = LCMAppCatalog(lcmHostHome, lcAppGroupPath, LCMCatalogAppList);
++    if (!catalog) return nil;
++    NSArray *apps = [NSJSONSerialization JSONObjectWithData:catalog options:0 error:NULL][@"apps"];
++    if ([request[@"includeHidden"] isEqual:@YES] && LCMHasProtectionSession()) {
++        NSData *protectedCatalog = LCMAppCatalog(lcmHostHome, lcAppGroupPath, LCMCatalogProtected);
++        if (!protectedCatalog) return nil;
++        NSArray *protectedApps = [NSJSONSerialization JSONObjectWithData:protectedCatalog options:0 error:NULL][@"apps"];
++        apps = [apps arrayByAddingObjectsFromArray:protectedApps];
++    }
++    NSMutableSet *allowed = [NSMutableSet set];
++    for (NSDictionary *app in apps) {
++        [allowed addObject:[NSString stringWithFormat:@"%@:%@", app[@"bundleIdentifier"], app[@"directory"]]];
++    }
++
++    NSArray *storedOrder = [defaults arrayForKey:@"LCCustomSortOrder"] ?: @[];
++    if (requestedOrder) {
++        for (id identifier in requestedOrder) {
++            if (![allowed containsObject:identifier]) return nil;
++        }
++        NSMutableArray *merged = [requestedOrder mutableCopy];
++        for (id identifier in storedOrder) {
++            if (![allowed containsObject:identifier]) [merged addObject:identifier];
++        }
++        [defaults setObject:merged forKey:@"LCCustomSortOrder"];
++        storedOrder = requestedOrder;
++    }
++    if (requestedMode) {
++        mode = requestedMode;
++        [defaults setObject:mode forKey:@"LCAppSortType"];
++    }
++    NSMutableArray *visibleOrder = [NSMutableArray array];
++    for (id identifier in storedOrder) {
++        if ([allowed containsObject:identifier]) [visibleOrder addObject:identifier];
++    }
++    return @{@"mode": mode, @"order": visibleOrder};
++}
++
+ +(NSData *)lcManagerAppListV1 {
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"] ||
+         ![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {

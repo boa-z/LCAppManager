@@ -19,6 +19,21 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
+    public func appSort(mode: AppSortOrder? = nil, orderedApps: [LCManagedApp]? = nil,
+                        includeHidden: Bool = false) -> HostAppSort? {
+        var fields: [String: Any] = ["includeHidden": includeHidden]
+        if let mode { fields["mode"] = mode.nativeValue }
+        if let orderedApps {
+            fields["order"] = orderedApps.map(AppSortOrder.nativeIdentifier(for:))
+        }
+        guard let reply = invoke(fields, using: "lcManagerAppSortV1:") as? [String: Any],
+              let value = reply["mode"] as? String,
+              let mode = AppSortOrder.allCases.first(where: { $0.nativeValue == value }),
+              let order = reply["order"] as? [String] else { return nil }
+        return HostAppSort(mode: mode, order: order)
+    }
+
+    @MainActor
     public var isSecondaryHost: Bool {
         hostScheme.map { $0 != "livecontainer" } ?? false
     }

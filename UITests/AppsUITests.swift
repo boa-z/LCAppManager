@@ -24,8 +24,8 @@ final class AppsUITests: XCTestCase {
 
         let editor = app.navigationBars["Custom"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["2.4 · example.atlas"].exists)
-        XCTAssertTrue(app.staticTexts["2.3 · example.atlas"].exists)
+        XCTAssertTrue(app.staticTexts["2.4 - example.atlas"].exists)
+        XCTAssertTrue(app.staticTexts["2.3 - example.atlas"].exists)
         app.buttons["Reset"].tap()
         editor.buttons["Done"].tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
@@ -35,6 +35,56 @@ final class AppsUITests: XCTestCase {
         XCTAssertTrue(sort.waitForExistence(timeout: 10))
         sort.tap()
         XCTAssertTrue(manage.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testCustomSortFollowsNativeLauncher() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_SORT_HOST"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_SORT_HOST"]))
+        let guest = try XCTUnwrap(environment["LCM_SORT_GUEST"])
+        let first = try XCTUnwrap(environment["LCM_SORT_FIRST"])
+        let second = try XCTUnwrap(environment["LCM_SORT_SECOND"])
+        let editor = host.navigationBars["Custom"]
+
+        func launch(_ selection: String) {
+            host.launchArguments = ["-selected", selection, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            host.launch()
+            XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 10), host.debugDescription)
+        }
+
+        func assertOrder(_ upper: String, _ lower: String) {
+            func row(_ name: String) -> XCUIElement {
+                host.descendants(matching: .any).matching(NSPredicate(
+                    format: "label == %@ OR label BEGINSWITH %@", name, "\(name), "
+                )).firstMatch
+            }
+            let upperRow = row(upper)
+            let lowerRow = row(lower)
+            XCTAssertTrue(upperRow.waitForExistence(timeout: 5), host.debugDescription)
+            XCTAssertTrue(lowerRow.exists, host.debugDescription)
+            XCTAssertLessThan(upperRow.frame.minY, lowerRow.frame.minY)
+        }
+
+        launch(guest)
+        assertOrder(second, first)
+        host.navigationBars["My Apps"].buttons["Sort by"].tap()
+        let rearrange = host.buttons["Rearrange"]
+        XCTAssertTrue(rearrange.waitForExistence(timeout: 5), host.debugDescription)
+        rearrange.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), host.debugDescription)
+        assertOrder(second, first)
+        let reset = host.buttons["Reset"]
+        for _ in 0..<6 where !reset.isHittable { host.swipeUp() }
+        reset.tap()
+        editor.buttons["Done"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        assertOrder(first, second)
+
+        host.terminate()
+        launch("ui")
+        assertOrder(first, second)
     }
 
     @MainActor

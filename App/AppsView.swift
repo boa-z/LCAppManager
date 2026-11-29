@@ -33,6 +33,8 @@ struct AppsView: View {
     @State private var localInstallFailed = false
     @State private var localInstallHandoffFailed = false
     @State private var showsCustomSort = false
+    @State private var hostSort: HostAppSort?
+    @State private var sortingFailed = false
     @State private var showsOpenLink = false
     @State private var invalidOpenLink = false
     @State private var showsPrimaryHostNotice = false
@@ -91,6 +93,7 @@ struct AppsView: View {
     }
 
     private var sortMode: AppSortOrder {
+        if let hostSort { return hostSort.mode }
         if let savedSortMode, let mode = AppSortOrder(rawValue: savedSortMode) {
             return mode
         }
@@ -102,6 +105,37 @@ struct AppsView: View {
 
     private var customOrder: [String] {
         (try? JSONDecoder().decode([String].self, from: savedCustomOrder)) ?? []
+    }
+
+    private var sortableHiddenApps: [LCManagedApp] {
+        guard protectionTarget == nil else { return [] }
+        return protectedApps?.filter(\.isHidden) ?? []
+    }
+
+    private func sorted(_ apps: [LCManagedApp], mode: AppSortOrder? = nil) -> [LCManagedApp] {
+        hostSort?.sort(apps, mode: mode) ?? (mode ?? sortMode).sort(apps, customOrder: customOrder)
+    }
+
+    private func reloadSort() {
+        hostSort = snapshot?.host.connection == .connected
+            ? HostActionClient().appSort(includeHidden: !sortableHiddenApps.isEmpty) : nil
+    }
+
+    private func setSort(_ mode: AppSortOrder, orderedApps: [LCManagedApp]? = nil) {
+        if hostSort != nil {
+            guard let updated = HostActionClient().appSort(mode: mode, orderedApps: orderedApps,
+                                                           includeHidden: !sortableHiddenApps.isEmpty) else {
+                sortingFailed = true
+                return
+            }
+            hostSort = updated
+        } else {
+            savedSortMode = mode.rawValue
+            if let orderedApps, let data = try? JSONEncoder().encode(orderedApps.map(AppSortOrder.customIdentifier(for:))) {
+                savedCustomOrder = data
+            }
+        }
+        if mode == .custom && orderedApps == nil { showsCustomSort = true }
     }
 
     var body: some View {
@@ -135,6 +169,7 @@ struct AppsView: View {
             if phase == .background { closeProtection() }
             if phase == .active, snapshot?.host.connection == .connected {
                 HostActionClient().markLauncherReady()
+                reloadSort()
             }
         }
         .onChange(of: isSelected) { selected in
@@ -255,10 +290,7 @@ struct AppsView: View {
                         .accessibilityIdentifier("open-guest-link")
                         .disabled(launchInProgress)
                     }
-                    Picker("Sort by", selection: Binding(get: { sortMode }, set: { mode in
-                        savedSortMode = mode.rawValue
-                        if mode == .custom { showsCustomSort = true }
-                    })) {
+                    Picker("Sort by", selection: Binding(get: { sortMode }, set: { setSort($0) })) {
                         ForEach(AppSortOrder.allCases, id: \.self) { mode in
                             Label(mode.title, systemImage: mode.systemImage).tag(mode)
                         }
@@ -427,11 +459,15 @@ struct AppsView: View {
             Text(signingWarning ?? "")
         }
         .sheet(isPresented: $showsCustomSort) {
-            CustomAppSortView(apps: sortMode.sort(snapshot.map(appList) ?? [], customOrder: customOrder)) { apps in
-                if let data = try? JSONEncoder().encode(apps.map(AppSortOrder.customIdentifier(for:))) {
-                    savedCustomOrder = data
-                }
+            CustomAppSortView(apps: sorted(snapshot.map(appList) ?? [], mode: .custom),
+                              hiddenApps: sorted(sortableHiddenApps, mode: .custom)) { apps in
+                setSort(.custom, orderedApps: apps)
             }
+        }
+        .alert("Couldn’t Save Sort Order", isPresented: $sortingFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The LiveContainer app list changed. Refresh the list and try again.")
         }
     }
 
@@ -519,9 +555,9 @@ struct AppsView: View {
     private func appsSection(_ snapshot: AppRepository.Snapshot) -> some View {
         let supportsProtection = snapshot.host.connection == .connected && HostActionClient().canManageProtectedApps
         let catalog = appList(snapshot)
-        let apps = sortMode.sort(AppRepository.filter(catalog, query: query), customOrder: customOrder)
+        let apps = sorted(AppRepository.filter(catalog, query: query))
         let protectedMatches = protectedApps.map {
-            sortMode.sort(AppRepository.filter($0, query: query), customOrder: customOrder)
+            sorted(AppRepository.filter($0, query: query))
         }
         if snapshot.host.connection != .connected && apps.isEmpty && protectedMatches?.isEmpty != false {
             Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
@@ -808,6 +844,7 @@ struct AppsView: View {
             }
         } else {
             protectedApps = apps
+            reloadSort()
         }
     }
 
@@ -827,7 +864,9 @@ struct AppsView: View {
         for app in protectedApps ?? [] {
             chosenContainers.removeValue(forKey: app.id)
         }
+        if protectedApps?.contains(where: \.isHidden) == true { showsCustomSort = false }
         protectedApps = nil
+        reloadSort()
         closingProtection = true
         Task {
             await HostActionClient().closeProtectionSession()
@@ -1371,6 +1410,7 @@ struct AppsView: View {
                 movedDetails = movingDetails
             }
             snapshot = updated
+            reloadSort()
             await refreshHiddenAppPresentation()
         }
     }

@@ -111,9 +111,12 @@ cp "$integration/LCStandaloneJITDebugger.swift" "$output/LiveContainerSwiftUI/Ut
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/classic-jit-termination.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/multitask-debugger-guest.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply --unidiff-zero "$integration/native-window-debugger-scene.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/secondary-host-install-links.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/app-sort.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"
+grep -Fq 'lcManagerAppSortV1:' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'LCManagerApproval(' "$output/LiveContainerSwiftUI/Views/LCTabView.swift"
 grep -Fq 'lcManagerInPlaceInstallV1:' "$output/LiveContainer/LCBootstrap.m"
 printf 'Prepared isolated LiveContainer PoC at %s\n' "$output"

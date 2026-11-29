@@ -1,0 +1,29 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 516881c..87885c6 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1107,7 +1107,7 @@ +(NSDictionary *)lcManagerLauncherV1:(NSString *)operation {
+     if (isLiveProcess || isSideStore || !NSThread.isMainThread ||
+         ![lcGuestAppId isEqual:@"com.boa-z.LCAppManager"] ||
+         ![operation isKindOfClass:NSString.class]) return nil;
+-    if ([operation isEqual:@"handlesSourceURL"]) return @{};
++    if ([operation isEqual:@"handlesSourceURL"] || [operation isEqual:@"handlesInstallURL"]) return @{};
+     if (![lcAppUrlScheme.lowercaseString isEqual:@"livecontainer"]) return nil;
+     if ([operation isEqual:@"handlesURL"]) return @{};
+     if ([operation isEqual:@"openStock"] && !lcmActiveInstallID && !lcmAppSigning) {
+diff --git a/TweakLoader/UIKit+GuestHooks.m b/TweakLoader/UIKit+GuestHooks.m
+index f555b18..058c325 100644
+--- a/TweakLoader/UIKit+GuestHooks.m
++++ b/TweakLoader/UIKit+GuestHooks.m
+@@ -436,6 +436,11 @@ static BOOL LCManagerHandlesSourceURL(NSURL *url) {
+
+ static BOOL LCManagerHandlesLauncherURL(NSURL *url) {
+     if (LCManagerHandlesSourceURL(url)) return YES;
++    if ([url.host.lowercaseString isEqual:@"install"] &&
++        [url.scheme.lowercaseString isEqual:NSUserDefaults.lcAppUrlScheme.lowercaseString] &&
++        url.absoluteString.length <= 16384 &&
++        [NSUserDefaults respondsToSelector:@selector(lcManagerLauncherV1:)] &&
++        [NSUserDefaults lcManagerLauncherV1:@"handlesInstallURL"] != nil) return YES;
+     return [url.scheme.lowercaseString isEqual:@"livecontainer"] &&
+         [@[@"livecontainer-launch", @"open-web-page", @"install"] containsObject:url.host.lowercaseString ?: @""] &&
+         [NSUserDefaults respondsToSelector:@selector(lcManagerLauncherV1:)] &&

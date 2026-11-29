@@ -12,6 +12,19 @@ public enum AppSortOrder: String, CaseIterable, Sendable {
         "\(app.id.scope.rawValue)/\(app.id.relativeBundleDirectory)/\(app.bundleIdentifier)"
     }
 
+    static func nativeIdentifier(for app: LCManagedApp) -> String {
+        "\(app.bundleIdentifier):\(app.id.relativeBundleDirectory)"
+    }
+
+    var nativeValue: String {
+        switch self {
+        case .defaultOrder: "default"
+        case .reverseAlphabetical: "reverse_alphabetical"
+        case .lastLaunched: "last_launched"
+        default: rawValue
+        }
+    }
+
     public func sort(_ apps: [LCManagedApp], customOrder: [String] = []) -> [LCManagedApp] {
         switch self {
         case .defaultOrder:
@@ -45,5 +58,24 @@ public enum AppSortOrder: String, CaseIterable, Sendable {
             guard let rightDate = right[keyPath: date] else { return true }
             return leftDate > rightDate
         }
+    }
+}
+
+public struct HostAppSort: Equatable, Sendable {
+    public let mode: AppSortOrder
+    let order: [String]
+
+    public func sort(_ apps: [LCManagedApp], mode: AppSortOrder? = nil) -> [LCManagedApp] {
+        let mode = mode ?? self.mode
+        guard mode == .custom else { return mode.sort(apps) }
+        var matches = Dictionary(grouping: apps, by: AppSortOrder.nativeIdentifier(for:))
+        var ranked: [LCManagedApp] = []
+        for identifier in order {
+            guard let app = matches[identifier]?.first else { continue }
+            ranked.append(app)
+            matches[identifier]?.removeFirst()
+        }
+        let rankedIDs = Set(ranked.map(\.id))
+        return ranked + AppSortOrder.alphabetical.sort(apps.filter { !rankedIDs.contains($0.id) })
     }
 }
