@@ -16,6 +16,7 @@ struct AppsView: View {
     @State private var refreshRequest: UUID?
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsHost = false
+    @State private var showsHelp = false
     @State private var showsInstall = false
     @State private var presentedInstallURL: URL?
     @State private var showsFilePicker = false
@@ -202,10 +203,12 @@ struct AppsView: View {
                     ProgressView("Installing \(installArchiveName)…", value: installFraction)
                 }
                 if let snapshot {
-                    Text(message(for: snapshot.host.connection))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("connection-message")
+                    if snapshot.host.connection != .connected {
+                        Text(message(for: snapshot.host.connection))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("connection-message")
+                    }
                     if let error = snapshot.error {
                         Text(error == .disconnected ? "No compatible host is connected." : "The host cannot supply a filtered app list.")
                             .multilineTextAlignment(.center)
@@ -268,29 +271,42 @@ struct AppsView: View {
                     .disabled(isStagingInstall || installFraction != nil)
                 }
             }
+            ToolbarItem(placement: .navigationBarLeading) {
+                if snapshot?.host.connection == .connected {
+                    Button {
+                        showsHelp = true
+                    } label: {
+                        Label("Help", systemImage: "questionmark")
+                    }
+                    .accessibilityIdentifier("apps-help")
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .disabled(isRefreshing)
-                .accessibilityIdentifier("refresh")
-                Button {
-                    showsHost = true
-                } label: {
-                    Label("Host diagnostics", systemImage: "info.circle")
-                }
-                .disabled(snapshot == nil)
-                .accessibilityIdentifier("host-diagnostics")
-                Menu {
-                    if snapshot?.host.connection == .connected && HostActionClient().canOpenManualGuestLinks {
+                if snapshot?.host.connection == .connected {
+                    if HostActionClient().canOpenManualGuestLinks {
                         Button { showsOpenLink = true } label: {
                             Label("Open Link", systemImage: "link")
                         }
                         .accessibilityIdentifier("open-guest-link")
                         .disabled(launchInProgress)
                     }
+                } else {
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isRefreshing)
+                    .accessibilityIdentifier("refresh")
+                    Button {
+                        showsHost = true
+                    } label: {
+                        Label("Host diagnostics", systemImage: "info.circle")
+                    }
+                    .disabled(snapshot == nil)
+                    .accessibilityIdentifier("host-diagnostics")
+                }
+                Menu {
                     Picker("Sort by", selection: Binding(get: { sortMode }, set: { setSort($0) })) {
                         ForEach(AppSortOrder.allCases, id: \.self) { mode in
                             Label(mode.title, systemImage: mode.systemImage).tag(mode)
@@ -331,7 +347,7 @@ struct AppsView: View {
                 if case .failure = result { failedHomeScreenItem = true }
             }
             .sheet(isPresented: $showsWebClipInstaller, onDismiss: { webClipURL = nil }) {
-                if let webClipURL { WebClipInstaller(url: webClipURL).ignoresSafeArea() }
+                if let webClipURL { SafariSheet(url: webClipURL).ignoresSafeArea() }
             }
     }
 
@@ -384,6 +400,11 @@ struct AppsView: View {
         .sheet(isPresented: $showsHost) {
             if let host = snapshot?.host {
                 HostStatusView(host: host, switchMode: switchMode)
+            }
+        }
+        .sheet(isPresented: $showsHelp) {
+            if let url = URL(string: "https://livecontainer.github.io/docs/faq") {
+                SafariSheet(url: url).ignoresSafeArea()
             }
         }
         .sheet(isPresented: $showsClassicJIT, onDismiss: finishClassicJIT) {

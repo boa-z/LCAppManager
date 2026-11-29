@@ -197,6 +197,7 @@
 "Adding a container in a non-local storage is not supported by most apps and will result in undefined behavior including crash. Continue?" = "添加不处于本地存储的数据文件夹不被大多数App支持，且会导致包括崩溃等的未定义行为。要继续吗？";
 "Unknown" = "未知";
 "Open Link" = "打开链接";
+"Help" = "帮助";
 "Enter URL or URL Scheme" = "请输入链接";
 "The input url is invalid. Please check and try again" = "输入的链接无效，请检查后重试。";
 "Run App" = "启动App";

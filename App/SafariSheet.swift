@@ -1,7 +1,7 @@
 import SafariServices
 import SwiftUI
 
-struct WebClipInstaller: UIViewControllerRepresentable {
+struct SafariSheet: UIViewControllerRepresentable {
     let url: URL
 
     func makeUIViewController(context: Context) -> SFSafariViewController {

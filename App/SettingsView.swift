@@ -141,6 +141,7 @@ struct SettingsView: View {
                         Label("Host Diagnostics", systemImage: "info.circle")
                     }
                     .disabled(hostInfo == nil)
+                    .accessibilityIdentifier("settings-host-diagnostics")
                     if let launcher {
                         if launcher.canEnable || launcher.enabled {
                             Toggle("Open LCAppManager by Default", isOn: Binding(

@@ -15,7 +15,7 @@ final class MultipleLiveContainersGuestSmokeTests: XCTestCase {
 
         let apps = host.navigationBars["My Apps"]
         XCTAssertTrue(apps.waitForExistence(timeout: 10), host.debugDescription)
-        XCTAssertEqual(host.staticTexts["connection-message"].label, "Connected to LiveContainer")
+        XCTAssertTrue(apps.buttons["apps-help"].waitForExistence(timeout: 10), host.debugDescription)
         XCTAssertFalse(apps.buttons["Add"].exists)
         let tabs = host.tabBars
         XCTAssertTrue(tabs.buttons["Apps"].exists)

@@ -2,6 +2,24 @@ import XCTest
 
 final class OpenLinkGuestSmokeTests: XCTestCase {
     @MainActor
+    func testOpenLinkUsesItsOwnToolbarButton() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_OPEN_LINK_HOST"] != nil)
+        let host = try openManager(environment)
+        let toolbar = host.navigationBars["My Apps"]
+        XCTAssertTrue(toolbar.buttons["apps-help"].waitForExistence(timeout: 10), host.debugDescription)
+        XCTAssertFalse(toolbar.buttons["host-diagnostics"].exists)
+        XCTAssertFalse(toolbar.buttons["refresh"].exists)
+        let open = toolbar.buttons["open-guest-link"]
+        XCTAssertTrue(open.exists, host.debugDescription)
+        open.tap()
+        let prompt = host.alerts["Enter URL or URL Scheme"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5), host.debugDescription)
+        prompt.buttons["Cancel"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testClassicSharedLinksReachTheSameSecondaryGuest() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_OPEN_LINK_SHARED_SECONDARY"] != nil)
@@ -95,10 +113,9 @@ final class OpenLinkGuestSmokeTests: XCTestCase {
 
     @MainActor
     private func submit(_ url: String, in host: XCUIApplication) {
-        let menu = host.buttons["Sort by"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), host.debugDescription)
-        menu.tap()
-        host.buttons["open-guest-link"].tap()
+        let open = host.navigationBars["My Apps"].buttons["open-guest-link"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), host.debugDescription)
+        open.tap()
         let alert = host.alerts["Enter URL or URL Scheme"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5), host.debugDescription)
         let field = alert.textFields.firstMatch

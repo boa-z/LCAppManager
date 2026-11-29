@@ -77,11 +77,8 @@ final class MultitaskGuestSmokeTests: XCTestCase {
         let name = try XCTUnwrap(environment["LCM_MULTITASK_APP"])
         host.activate()
 
-        let status = host.staticTexts["connection-message"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10), host.debugDescription)
-        XCTAssertEqual(status.label, "Connected to LiveContainer")
         let run = host.buttons["Run \(name)"]
-        XCTAssertTrue(run.waitForExistence(timeout: 5), host.debugDescription)
+        XCTAssertTrue(run.waitForExistence(timeout: 10), host.debugDescription)
         run.tap()
 
         let minimize = host.images["Rectangle Stack With A Minus Badge"].firstMatch

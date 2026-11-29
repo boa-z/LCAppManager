@@ -102,12 +102,12 @@ final class GuestInstallerSmokeTests: XCTestCase {
         let version = try XCTUnwrap(environment["LCM_REPLACEMENT_VERSION"])
         host.activate()
 
-        let status = host.staticTexts["connection-message"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        XCTAssertEqual(status.label, "Connected to LiveContainer")
-        let app = host.buttons.containing(NSPredicate(format: "identifier CONTAINS %@", "app-Private-\(directory)")).firstMatch
-        XCTAssertTrue(app.exists)
-        XCTAssertFalse(app.label.contains("Private · \(version)"))
+        let identifier = "app-Private-\(directory)"
+        XCTAssertTrue(host.staticTexts[identifier].firstMatch.waitForExistence(timeout: 10))
+        let updatedVersion = host.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label BEGINSWITH %@", identifier, "\(version) - "
+        )).firstMatch
+        XCTAssertFalse(updatedVersion.exists)
         let count = host.staticTexts["protected-app-count"].label
 
         host.navigationBars["My Apps"].buttons["Add"].tap()
@@ -130,9 +130,7 @@ final class GuestInstallerSmokeTests: XCTestCase {
         let choices = host.alerts["Installation"]
         XCTAssertTrue(choices.buttons["Install as New App"].waitForExistence(timeout: 10))
         choices.buttons[directory].tap()
-        let expectedVersion = NSPredicate(format: "label CONTAINS %@", "Private · \(version)")
-        let updated = XCTNSPredicateExpectation(predicate: expectedVersion, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 15), .completed)
+        XCTAssertTrue(updatedVersion.waitForExistence(timeout: 15), host.debugDescription)
         XCTAssertEqual(host.staticTexts["protected-app-count"].label, count)
     }
 }

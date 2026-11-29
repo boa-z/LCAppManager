@@ -591,18 +591,29 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
         app.launchEnvironment["LCM_BRIDGE_EXPECT_CONTAINER"] = "sandbox"
         app.launch()
-        XCTAssertTrue(app.staticTexts["Connected to LiveContainer"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["app-Private-Launch & Read.app"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["app-Shared-Reader.app"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Hidden"].exists)
-        app.buttons["host-diagnostics"].tap()
+        app.tabBars.buttons["Settings"].tap()
+        let diagnostics = app.buttons["settings-host-diagnostics"]
+        for _ in 0..<6 where !diagnostics.isHittable { app.swipeUp() }
+        XCTAssertTrue(diagnostics.isHittable, app.debugDescription)
+        diagnostics.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Read only"))
             .firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
-        app.buttons["run-Shared-Reader.app"].tap()
+        app.tabBars.buttons["Apps"].tap()
+        let list = app.scrollViews.firstMatch
+        let sharedRun = app.buttons["run-Shared-Reader.app"]
+        for _ in 0..<5 where !sharedRun.isHittable { list.swipeUp() }
+        XCTAssertTrue(sharedRun.isHittable, app.debugDescription)
+        sharedRun.tap()
         XCTAssertTrue(app.alerts["Couldn’t Open App"].waitForExistence(timeout: 5))
         app.alerts.buttons["OK"].tap()
-        app.descendants(matching: .any)["Launch & Read"].firstMatch.press(forDuration: 1)
+        let launchCard = app.staticTexts["Launch & Read"].firstMatch
+        for _ in 0..<5 where !launchCard.isHittable { list.swipeDown() }
+        XCTAssertTrue(launchCard.isHittable, app.debugDescription)
+        launchCard.press(forDuration: 1)
         app.buttons["Sandbox"].tap()
         XCTAssertTrue(app.staticTexts["Sandbox"].exists)
         let run = app.buttons["run-Private-Launch & Read.app"]

@@ -9,7 +9,6 @@ final class HomeScreenGuestSmokeTests: XCTestCase {
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_HOME_SCREEN_HOST"]))
         let appName = try XCTUnwrap(environment["LCM_HOME_SCREEN_APP"])
         host.activate()
-        XCTAssertTrue(host.staticTexts["connection-message"].waitForExistence(timeout: 10), host.debugDescription)
         let card = host.staticTexts[appName].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
 
