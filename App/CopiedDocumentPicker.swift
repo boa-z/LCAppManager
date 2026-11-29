@@ -4,14 +4,26 @@ import UniformTypeIdentifiers
 
 struct CopiedDocumentPicker: UIViewControllerRepresentable {
     let types: [UTType]
-    let select: (URL?) -> Void
+    let allowsMultipleSelection: Bool
+    let selectFiles: ([URL]) -> Void
+
+    init(types: [UTType], select: @escaping (URL?) -> Void) {
+        self.init(types: types, allowsMultipleSelection: false) { select($0.first) }
+    }
+
+    init(types: [UTType], allowsMultipleSelection: Bool, selectFiles: @escaping ([URL]) -> Void) {
+        self.types = types
+        self.allowsMultipleSelection = allowsMultipleSelection
+        self.selectFiles = selectFiles
+    }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(select: select)
+        Coordinator(selectFiles: selectFiles)
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.allowsMultipleSelection = allowsMultipleSelection
         picker.delegate = context.coordinator
         return picker
     }
@@ -19,18 +31,18 @@ struct CopiedDocumentPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        private let select: (URL?) -> Void
+        private let selectFiles: ([URL]) -> Void
 
-        init(select: @escaping (URL?) -> Void) {
-            self.select = select
+        init(selectFiles: @escaping ([URL]) -> Void) {
+            self.selectFiles = selectFiles
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            select(urls.first)
+            selectFiles(urls)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            select(nil)
+            selectFiles([])
         }
     }
 }

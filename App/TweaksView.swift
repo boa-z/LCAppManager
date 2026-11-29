@@ -6,12 +6,16 @@ struct TweaksView: View {
     let path: [String]
     let title: String
     @State private var items: [HostTweakItem]?
-    @State private var nameEditor: TweakNameEdit?
+    @State private var editingItem: HostTweakItem?
+    @State private var editingName = ""
+    @State private var showsNameEditor = false
     @State private var failed = false
     @State private var deletionFailed = false
     @State private var canDelete = false
     @State private var canImport = false
     @State private var showsImporter = false
+    @State private var isImporterOnScreen = false
+    @State private var pickedTweaks: [URL] = []
     @State private var importing = false
     @State private var importFailure = ""
     @State private var showsImportFailure = false
@@ -28,10 +32,6 @@ struct TweaksView: View {
         List {
             Section {
                 if let items {
-                    if items.isEmpty {
-                        Text("No tweaks in this folder.")
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(items) { item in
                         row(item)
                     }
@@ -41,8 +41,11 @@ struct TweaksView: View {
                 }
             } footer: {
                 if items != nil {
-                    Text(path.isEmpty ? "Global tweaks are available to all apps."
-                                      : "This folder can contain app-specific tweaks.")
+                    Text(path.isEmpty
+                         ? "This is the global folder. All tweaks put here will be injected to all guest apps. Create a new folder if you use app-specific tweaks."
+                         : "This is the app-specific folder. Set the tweak folder and the guest app will pick them up recursively.")
+                        .font(.caption)
+                        .foregroundStyle(.gray)
                 }
             }
         }
@@ -50,11 +53,7 @@ struct TweaksView: View {
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                if signing {
-                    ProgressView()
-                        .accessibilityLabel("Signing Tweaks")
-                        .accessibilityIdentifier("tweak-signing-progress")
-                } else if canSign {
+                if !signing && canSign {
                     Button(action: sign) {
                         Label("Sign", systemImage: "signature")
                     }
@@ -62,16 +61,23 @@ struct TweaksView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                if items != nil && !signing {
+                if signing {
+                    ProgressView()
+                        .accessibilityLabel("Signing Tweaks")
+                        .accessibilityIdentifier("tweak-signing-progress")
+                } else if items != nil {
                     Menu {
                         if canImport {
-                            Button { showsImporter = true } label: {
-                                Label("Import Tweaks", systemImage: "square.and.arrow.down")
+                            Button {
+                                isImporterOnScreen = true
+                                showsImporter = true
+                            } label: {
+                                Label("Import Tweak", systemImage: "square.and.arrow.down")
                             }
                             .disabled(importing)
                         }
-                        Button { nameEditor = .init(item: nil) } label: {
-                            Label("New Folder", systemImage: "folder.badge.plus")
+                        Button { editName(for: nil) } label: {
+                            Label("New folder", systemImage: "folder.badge.plus")
                         }
                     } label: {
                         Label("Add", systemImage: "plus")
@@ -81,8 +87,13 @@ struct TweaksView: View {
         }
         .task { reload() }
         .refreshable { reload() }
-        .fileImporter(isPresented: $showsImporter, allowedContentTypes: importTypes,
-                      allowsMultipleSelection: true, onCompletion: importFiles)
+        .sheet(isPresented: $showsImporter, onDismiss: importerDidDismiss) {
+            CopiedDocumentPicker(types: importTypes, allowsMultipleSelection: true) { urls in
+                pickedTweaks = urls
+                showsImporter = false
+                if !isImporterOnScreen { importPickedTweaks() }
+            }
+        }
         .alert("Couldn’t Import Tweak", isPresented: $showsImportFailure) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -111,17 +122,12 @@ struct TweaksView: View {
                 Text("LiveContainer could not sign the libraries in this folder.")
             }
         }
-        .sheet(item: $nameEditor) { edit in
-            TweakNameView(edit: edit) { name in
-                let success: Bool
-                if let item = edit.item {
-                    success = actions.renameTweak(item, to: name, in: path)
-                } else {
-                    success = actions.createTweakFolder(named: name, in: path)
-                }
-                reload()
-                return success
-            }
+        .background {
+            NameEntryAlert(isPresented: $showsNameEditor, name: $editingName,
+                           title: editingItem == nil ? String(localized: "Enter the name of new folder")
+                                                     : String(localized: "Enter New Name"),
+                           fieldIdentifier: "tweak-name", confirm: saveName)
+            .allowsHitTesting(false)
         }
     }
 
@@ -153,7 +159,7 @@ struct TweaksView: View {
         }
         .contextMenu {
             if item.editable {
-                Button { nameEditor = .init(item: item) } label: {
+                Button { editName(for: item) } label: {
                     Label("Rename", systemImage: "pencil")
                 }
                 if canDelete {
@@ -183,24 +189,50 @@ struct TweaksView: View {
         }
     }
 
-    private func importFiles(_ result: Result<[URL], any Error>) {
-        switch result {
-        case let .failure(error):
-            importFailure = error.localizedDescription
-            showsImportFailure = true
-        case let .success(urls):
-            let folder = path
-            importing = true
-            Task {
-                let rejected = await Task.detached(priority: .userInitiated) {
-                    urls.first { !HostActionClient().importTweak(from: $0, in: folder) }
-                }.value
-                importing = false
-                reload()
-                if let rejected {
-                    importFailure = "\(rejected.lastPathComponent) could not be imported. Check that it is a compatible iOS library and its name is available."
-                    showsImportFailure = true
+    private func editName(for item: HostTweakItem?) {
+        editingItem = item
+        editingName = item?.name ?? ""
+        showsNameEditor = true
+    }
+
+    private func saveName() {
+        let success = editingItem.map { actions.renameTweak($0, to: editingName, in: path) }
+            ?? actions.createTweakFolder(named: editingName, in: path)
+        reload()
+        failed = !success
+    }
+
+    private func importerDidDismiss() {
+        isImporterOnScreen = false
+        importPickedTweaks()
+    }
+
+    private func importPickedTweaks() {
+        let urls = pickedTweaks
+        pickedTweaks = []
+        guard !urls.isEmpty else { return }
+        let folder = path
+        importing = true
+        Task {
+            let rejected = await Task.detached(priority: .userInitiated) {
+                let files = FileManager.default
+                let temporary = files.temporaryDirectory.resolvingSymlinksInPath().path
+                defer {
+                    for url in urls {
+                        let copy = url.resolvingSymlinksInPath()
+                        if copy.isFileURL && copy.path.hasPrefix(temporary + "/") {
+                            try? files.removeItem(at: url)
+                        }
+                    }
                 }
+                let host = HostActionClient()
+                return urls.first { !host.importTweak(from: $0, in: folder) }
+            }.value
+            importing = false
+            reload()
+            if let rejected {
+                importFailure = "\(rejected.lastPathComponent) could not be imported. Check that it is a compatible iOS library and its name is available."
+                showsImportFailure = true
             }
         }
     }

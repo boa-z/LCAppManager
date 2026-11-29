@@ -664,7 +664,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launch()
         app.descendants(matching: .any).matching(identifier: "Tweaks").firstMatch.tap()
         app.navigationBars["Tweaks"].buttons["Add"].tap()
-        app.buttons["Import Tweaks"].firstMatch.tap()
+        app.buttons["Import Tweak"].firstMatch.tap()
 
         let filenameStem = (filename as NSString).deletingPathExtension
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", filenameStem)).firstMatch

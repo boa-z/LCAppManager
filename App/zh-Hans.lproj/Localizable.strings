@@ -168,6 +168,11 @@
 "LiveContainer declined the change. Check the current settings and try again." = "LiveContainer 拒绝了这项更改。请检查当前设置后重试。";
 "OK" = "好";
 "Enter the name of new folder" = "输入新文件夹的名称";
+"Enter New Name" = "输入新名称";
+"Import Tweak" = "导入模块";
+"New folder" = "新建文件夹";
+"This is the global folder. All tweaks put here will be injected to all guest apps. Create a new folder if you use app-specific tweaks." = "这是全局文件夹，这里的全部模块会被加载到所有App中。要为App单独加载模块，请新建文件夹。";
+"This is the app-specific folder. Set the tweak folder and the guest app will pick them up recursively." = "这是App专用文件夹。将App的模块文件夹设置为本文件夹，则App在启动时会递归地加载。";
 "Move" = "移动";
 "Cancel" = "取消";
 "Uninstall" = "卸载";

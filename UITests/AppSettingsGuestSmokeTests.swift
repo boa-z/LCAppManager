@@ -493,6 +493,7 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
 
     @MainActor
     func testLockAndHideLiveInAppSettings() throws {
+        continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_APP_SETTINGS_HOST"] != nil)
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
@@ -503,8 +504,15 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
         } else {
             host.activate()
         }
+        XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 10), host.debugDescription)
         let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 10), host.debugDescription)
+        if !card.isHittable {
+            let search = host.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 5), host.debugDescription)
+            search.tap()
+            search.typeText(fixture)
+        }
+        XCTAssertTrue(card.waitForExistence(timeout: 5), host.debugDescription)
         card.press(forDuration: 1)
         XCTAssertFalse(host.buttons["Lock App"].exists)
         XCTAssertFalse(host.buttons["Hide App"].exists)

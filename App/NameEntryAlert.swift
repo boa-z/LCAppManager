@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
 
-struct NewContainerView: UIViewControllerRepresentable {
+struct NameEntryAlert: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
     @Binding var name: String
-    let create: () -> Void
+    let title: String
+    let fieldIdentifier: String
+    let confirm: () -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
         UIViewController()
@@ -18,19 +20,18 @@ struct NewContainerView: UIViewControllerRepresentable {
             visible = presented
         }
 
-        let alert = UIAlertController(title: String(localized: "Enter the name of new folder"),
-                                      message: nil, preferredStyle: .alert)
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.addTextField { field in
             field.text = name
             field.clearButtonMode = .always
-            field.accessibilityIdentifier = "container-name"
+            field.accessibilityIdentifier = fieldIdentifier
         }
         guard let field = alert.textFields?.first else { return }
         let confirm = UIAlertAction(title: String(localized: "OK"), style: .default) { [weak field] _ in
             isPresented = false
             guard let text = field?.text, Self.isValid(text) else { return }
             name = text
-            create()
+            self.confirm()
         }
         confirm.isEnabled = Self.isValid(name)
         field.addAction(UIAction { [weak field, weak confirm] _ in

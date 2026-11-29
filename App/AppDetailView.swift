@@ -64,7 +64,9 @@ struct AppDetailView: View {
             }
         }
         .background {
-            NewContainerView(isPresented: $showsNewContainer, name: $newContainerName, create: createContainer)
+            NameEntryAlert(isPresented: $showsNewContainer, name: $newContainerName,
+                           title: String(localized: "Enter the name of new folder"),
+                           fieldIdentifier: "container-name", confirm: createContainer)
                 .allowsHitTesting(false)
         }
         .navigationTitle(app.name)
