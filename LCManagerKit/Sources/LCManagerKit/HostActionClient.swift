@@ -1466,7 +1466,7 @@ public struct HostActionClient: Sendable {
         if manualLink { fields["manualLink"] = true }
         fields["associatedBundleIDs"] = associatedBundleIdentifiers
         if protectedLaunch {
-            guard canLaunchProtectedApps else { return .refused(nil) }
+            guard canLaunchProtectedApps || (manualLink && canOpenManualGuestLinks) else { return .refused(nil) }
             fields["expectedHidden"] = app.isHidden
             fields["expectedLocked"] = app.isLocked
         }

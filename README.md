@@ -6,7 +6,7 @@ Tap **Run** on an app card to switch Guests from LCAppManager. On an updated Hos
 
 The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
 
-On a compatible Host, **Open Link** is a separate button in the Apps toolbar. On LiveContainer+SideStore, the adjacent leading control opens the bundled SideStore using LiveContainer’s classic launch. Other Hosts show **Help**, which opens the LiveContainer FAQ in a Safari sheet. Pull down to refresh the app list. **Host Diagnostics** is available from Settings.
+On a compatible Host, **Open Link** is a separate button in the Apps toolbar. Primary and secondary instances can resolve links for local and shared Guests visible to that instance. On LiveContainer+SideStore, the adjacent leading control opens the bundled SideStore using LiveContainer’s classic launch. Other Hosts show **Help**, which opens the LiveContainer FAQ in a Safari sheet. Pull down to refresh the app list. **Host Diagnostics** is available from Settings.
 
 On a primary Host with in-place installation, choose **Add → Install IPA File** to select an `.ipa` or `.tipa` from Files and confirm in LCAppManager. LiveContainer’s installer handles duplicate copies and signing and refreshes My Apps when it finishes. The original file stays in Files. Cases that require native review use **Review in LiveContainer**.
 

@@ -123,8 +123,10 @@ final class OpenLinkGuestSmokeTests: XCTestCase {
     @MainActor
     private func openManager(_ environment: [String: String]) throws -> XCUIApplication {
         let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_OPEN_LINK_HOST"]))
-        let guest = try XCTUnwrap(environment["LCM_OPEN_LINK_MANAGER"])
-        host.launchArguments = ["-selected", guest]
+        if environment["LCM_OPEN_LINK_USE_STAGED_SELECTION"] != "1" {
+            let guest = try XCTUnwrap(environment["LCM_OPEN_LINK_MANAGER"])
+            host.launchArguments = ["-selected", guest]
+        }
         host.launch()
         return host
     }
