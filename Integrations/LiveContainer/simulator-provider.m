@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 static BOOL fixtureProtectionSession;
+static BOOL fixtureProtectionSettingsAuthorized;
 
 @interface NSUserDefaults (LCManagerSimulatorCatalog)
 + (NSData *)lcVisibleAppCatalogV1;
@@ -178,7 +179,7 @@ static BOOL fixtureProtectionSession;
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:[suite stringByAppendingString:@".Shared"]];
     return LCMWorkspaceRequest(request, defaults, shared, [root stringByAppendingPathComponent:@"Home"], YES,
-                               [root stringByAppendingPathComponent:@"Group"]);
+                               [root stringByAppendingPathComponent:@"Group"], fixtureProtectionSettingsAuthorized);
 }
 
 + (NSDictionary *)lcManagerDataCleanupV1:(NSData *)request {
@@ -308,8 +309,21 @@ static BOOL fixtureProtectionSession;
     if (![request[@"operation"] isEqual:@"listActive"]) {
         fixtureProtectionSession = ![request[@"operation"] isEqual:@"close"];
     }
-    completion(LCMProtectedAppsRequest(request, fixtureProtectionSession, [root stringByAppendingPathComponent:@"Home"],
-                                      [root stringByAppendingPathComponent:@"Group"], nil));
+    NSData *result = LCMProtectedAppsRequest(request, fixtureProtectionSession, [root stringByAppendingPathComponent:@"Home"],
+                                            [root stringByAppendingPathComponent:@"Group"], nil);
+    if (result && ([request[@"operation"] isEqual:@"list"] || [request[@"operation"] isEqual:@"unlock"])) {
+        static dispatch_once_t observer;
+        dispatch_once(&observer, ^{
+            [NSNotificationCenter.defaultCenter addObserverForName:@"UIApplicationDidEnterBackgroundNotification"
+                                                            object:nil queue:NSOperationQueue.mainQueue
+                                                        usingBlock:^(__unused NSNotification *notification) {
+                fixtureProtectionSession = NO;
+                fixtureProtectionSettingsAuthorized = NO;
+            }];
+        });
+        fixtureProtectionSettingsAuthorized = YES;
+    }
+    completion(result);
 }
 
 + (NSData *)lcManagerProtectedLaunchPreferencesV1:(NSData *)request {

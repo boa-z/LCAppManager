@@ -100,9 +100,14 @@ struct LCAppManagerApp: App {
             tab = .apps
         }
         .task { reloadHostPreferences() }
+        .onChange(of: tab) { selected in
+            if selected == .settings { reloadHostPreferences() }
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 reloadHostPreferences()
+            } else if phase == .background {
+                hostPreferences?["canEditStrictHiding"] = false
             }
         }
     }

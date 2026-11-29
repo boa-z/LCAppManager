@@ -883,7 +883,7 @@ static void TestUninstall(NSURL *privateRoot, NSURL *sharedRoot, NSURL *home, NS
 
 static id Workspace(NSString *request, NSUserDefaults *defaults, NSURL *home, BOOL primary) {
     NSData *response = LCMWorkspaceRequest([request dataUsingEncoding:NSUTF8StringEncoding],
-                                            defaults, nil, home.path, primary, nil);
+                                            defaults, nil, home.path, primary, nil, NO);
     return response ? [NSJSONSerialization JSONObjectWithData:response options:0 error:NULL] : nil;
 }
 
@@ -1437,7 +1437,7 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
     NSString *suite = [@"LCM.Interface.Shared." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NSDictionary *(^request)(NSString *) = ^NSDictionary *(NSString *json) {
-        NSData *data = LCMWorkspaceRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared, nil, YES, nil);
+        NSData *data = LCMWorkspaceRequest([json dataUsingEncoding:NSUTF8StringEncoding], host, shared, nil, YES, nil, NO);
         return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     };
     NSDictionary *initial = request(@"{\"operation\":\"preferences\"}");
@@ -1460,11 +1460,21 @@ static void TestInterfacePreferences(NSUserDefaults *host) {
     NSDictionary *disabled = request(@"{\"operation\":\"setPreference\",\"preference\":\"dontSignNewApps\",\"value\":false}");
     Check([disabled[@"dontSignNewApps"] isEqual:@NO] && ![shared boolForKey:@"LCDontSignApp"],
           @"The installer preference did not reset");
-    NSData *unshared = LCMWorkspacePreferences(@{@"operation": @"preferences"}, host, nil);
+    NSString *strict = @"{\"operation\":\"setPreference\",\"preference\":\"strictHiding\",\"value\":true}";
+    NSData *strictRequest = [strict dataUsingEncoding:NSUTF8StringEncoding];
+    Check([initial[@"canEditStrictHiding"] isEqual:@NO] && [initial[@"strictHiding"] isEqual:@NO] &&
+          !request(strict) && !LCMWorkspaceRequest(strictRequest, host, shared, nil, NO, nil, YES) &&
+          ![shared boolForKey:@"LCStrictHiding"], @"Strict Hiding accepted an unauthorized write");
+    NSData *authorized = LCMWorkspaceRequest(strictRequest, host, shared, nil, YES, nil, YES);
+    NSDictionary *authorizedValues = authorized ? [NSJSONSerialization JSONObjectWithData:authorized options:0 error:NULL] : nil;
+    Check([authorizedValues[@"canEditStrictHiding"] isEqual:@YES] &&
+          [authorizedValues[@"strictHiding"] isEqual:@YES] && [shared boolForKey:@"LCStrictHiding"],
+          @"Authorized Strict Hiding did not persist in shared defaults");
+    NSData *unshared = LCMWorkspacePreferences(@{@"operation": @"preferences"}, host, nil, NO);
     NSDictionary *unsharedValues = [NSJSONSerialization JSONObjectWithData:unshared options:0 error:NULL];
     Check(unsharedValues && !unsharedValues[@"dontSignNewApps"] &&
           !LCMWorkspacePreferences(@{@"operation": @"setPreference", @"preference": @"dontSignNewApps", @"value": @YES},
-                                   host, nil),
+                                   host, nil, NO),
           @"The installer preference was exposed without shared defaults");
     [shared removePersistentDomainForName:suite];
 }
@@ -1481,12 +1491,12 @@ static void TestProtectedApps(NSURL *home, NSURL *group, NSUserDefaults *shared)
     [shared setBool:NO forKey:@"LCStrictHiding"];
     NSDictionary *(^presentation)(BOOL) = ^NSDictionary *(BOOL primary) {
         NSData *data = LCMWorkspaceRequest([@"{\"operation\":\"hiddenAppPresentation\"}"
-            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, primary, group.path);
+            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, primary, group.path, NO);
         return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     };
     NSDictionary *(^lockedPresentation)(void) = ^NSDictionary *{
         NSData *data = LCMWorkspaceRequest([@"{\"operation\":\"lockedAppPresentation\"}"
-            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, YES, group.path);
+            dataUsingEncoding:NSUTF8StringEncoding], shared, shared, home.path, YES, group.path, NO);
         return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
     };
     NSDictionary *baseline = presentation(YES);
@@ -1591,7 +1601,7 @@ static void TestTweakImport(NSUserDefaults *defaults, NSURL *home) {
     id (^import)(NSURL *, NSString *, BOOL) = ^id(NSURL *url, NSString *name, BOOL primary) {
         NSData *request = [NSJSONSerialization dataWithJSONObject:@{@"operation": @"importTweak",
             @"name": name, @"source": url.path, @"path": @[@"Guest Tweaks.disabled"]} options:0 error:NULL];
-        return LCMWorkspaceRequest(request, defaults, defaults, home.path, primary, nil);
+        return LCMWorkspaceRequest(request, defaults, defaults, home.path, primary, nil, NO);
     };
     Check(import(library, @"Sample.dylib", NO) == nil, @"Secondary Host accepted a tweak import");
     Check(import(library, @"TweakLoader.dylib", YES) == nil, @"Imported over the reserved loader name");
@@ -2045,7 +2055,7 @@ static void TestWorkspace(NSUserDefaults *defaults, NSURL *home) {
     NSUserDefaults *shared = [[NSUserDefaults alloc] initWithSuiteName:suite];
     id (^developer)(NSDictionary *, NSUserDefaults *) = ^id(NSDictionary *request, NSUserDefaults *domain) {
         NSData *body = [NSJSONSerialization dataWithJSONObject:request options:0 error:NULL];
-        NSData *reply = LCMWorkspaceRequest(body, defaults, domain, home.path, YES, nil);
+        NSData *reply = LCMWorkspaceRequest(body, defaults, domain, home.path, YES, nil, NO);
         return reply ? [NSJSONSerialization JSONObjectWithData:reply options:0 error:NULL] : nil;
     };
     NSDictionary *settings = @{@"loadTweaksToSelf": @"LCLoadTweaksToSelf", @"ignoreJITOnLaunch": @"LCIgnoreJITOnLaunch",

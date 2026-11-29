@@ -166,7 +166,8 @@ static NSData *LCMMultitaskSettingsRequest(NSData *data, NSUserDefaults *host, N
                               @"dockWidth": @(width >= 20 && width <= 120 ? width : 80)});
 }
 
-static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *defaults, NSUserDefaults *shared) {
+static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *defaults, NSUserDefaults *shared,
+                                      BOOL canEditStrictHiding) {
     NSDictionary *keys = @{@"frameShortcutIcons": @"LCFrameShortcutIcons",
                             @"switchWithoutAsking": @"LCSwitchAppWithoutAsking",
                             @"openWebPageWithoutAsking": @"LCOpenWebPageWithoutAsking"};
@@ -178,7 +179,8 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
     if ([request[@"operation"] isEqual:@"setPreference"]) {
         id preference = request[@"preference"];
         id value = request[@"value"];
-        if (![preference isKindOfClass:NSString.class] || !LCMWorkspaceBoolean(value)) {
+        if (![preference isKindOfClass:NSString.class] || !LCMWorkspaceBoolean(value) ||
+            ([preference isEqual:@"strictHiding"] && !canEditStrictHiding)) {
             return nil;
         }
         if (keys[preference]) {
@@ -198,6 +200,7 @@ static NSData *LCMWorkspacePreferences(NSDictionary *request, NSUserDefaults *de
         values[@"dynamicColors"] = @(dynamicColors);
         values[@"darkModeIcon"] = @([shared boolForKey:@"darkModeIcon"]);
         values[@"strictHiding"] = @([shared boolForKey:@"LCStrictHiding"]);
+        values[@"canEditStrictHiding"] = @(canEditStrictHiding);
         values[@"dontSignNewApps"] = @([shared boolForKey:@"LCDontSignApp"]);
     }
     return LCMWorkspaceJSON(values);
@@ -233,7 +236,7 @@ static NSData *LCMDeveloperSettings(NSDictionary *request, NSUserDefaults *defau
 }
 
 static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUserDefaults *shared,
-                                   NSString *home, BOOL primary, NSString *group) {
+                                   NSString *home, BOOL primary, NSString *group, BOOL protectionSettingsAuthorized) {
     if (![data isKindOfClass:NSData.class] || data.length > 8192) {
         return nil;
     }
@@ -243,7 +246,7 @@ static NSData *LCMWorkspaceRequest(NSData *data, NSUserDefaults *defaults, NSUse
     }
     id operation = request[@"operation"];
     if ([operation isEqual:@"preferences"] || [operation isEqual:@"setPreference"]) {
-        return LCMWorkspacePreferences(request, defaults, shared);
+        return LCMWorkspacePreferences(request, defaults, shared, primary && protectionSettingsAuthorized);
     }
     if ([operation isEqual:@"developerSettings"] || [operation isEqual:@"setDeveloperPreference"] ||
         [operation isEqual:@"resetSymbolOffsets"]) {

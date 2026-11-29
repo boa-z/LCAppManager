@@ -1,0 +1,37 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -46,5 +46,6 @@
+ static BOOL lcmAppSigning;
+ static LAContext *lcmProtectionContext;
+ static BOOL lcmProtectionAuthorized;
++static BOOL lcmProtectionSettingsAuthorized;
+ static NSDictionary *lcmNewlyLockedAppSettings;
+ static NSUInteger lcmProtectionGeneration;
+@@ -854,6 +855,9 @@
+     if (isLiveProcess || ![lcGuestAppId isEqualToString:@"com.boa-z.LCAppManager"]) {
+         return nil;
+     }
++    BOOL settingsAuthorized = NSThread.isMainThread && lcmProtectionSettingsAuthorized &&
++        UIApplication.sharedApplication.applicationState != UIApplicationStateBackground;
+     return LCMWorkspaceRequest(request, lcUserDefaults, lcSharedDefaults, lcmHostHome,
+-                               [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], lcAppGroupPath);
++                               [lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"], lcAppGroupPath,
++                               settingsAuthorized);
+ }
+@@ -934,6 +938,7 @@
+         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                         object:nil queue:NSOperationQueue.mainQueue
+                                                     usingBlock:^(NSNotification *notification) {
++            lcmProtectionSettingsAuthorized = NO;
+             LCMCloseProtectionSession();
+         }];
+     });
+@@ -982,6 +987,7 @@
+         }
+         NSData *result = LCMProtectedAppsRequest(request, authorized && !lcmActiveInstallID,
+                                                 lcmHostHome, lcAppGroupPath, lcSharedDefaults);
++        if (result && authorized && (unlock || [operation isEqual:@"list"])) lcmProtectionSettingsAuthorized = YES;
+         if (unlock && result && LCMMatchesNewlyLockedSettings(request)) lcmNewlyLockedAppSettings = nil;
+         completion(result);
+     };

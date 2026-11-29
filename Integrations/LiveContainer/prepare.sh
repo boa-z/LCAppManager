@@ -113,6 +113,7 @@ cp "$integration/LCStandaloneJITDebugger.swift" "$output/LiveContainerSwiftUI/Ut
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply --unidiff-zero "$integration/native-window-debugger-scene.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/secondary-host-install-links.patch"
     GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/app-sort.patch"
+    GIT_CEILING_DIRECTORIES="$(dirname "$output")" git apply "$integration/strict-hiding-settings.patch"
 )
 grep -Fq 'lcVisibleAppCatalogV1' "$output/LiveContainer/LCBootstrap.m"
 grep -Fq 'lcManagerAppListV1' "$output/LiveContainer/LCBootstrap.m"

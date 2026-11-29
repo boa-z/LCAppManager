@@ -93,7 +93,7 @@ struct SettingsView: View {
                     } footer: {
                         Text("By default, LiveContainer asks you how to open a URL. Enable this to automatically open URL in current app.")
                     }
-                    if values?[HostPreference.strictHiding.rawValue] != nil {
+                    if values?["canEditStrictHiding"] == true, values?[HostPreference.strictHiding.rawValue] != nil {
                         Section {
                             preference(.strictHiding, title: "Strict Hiding")
                         } footer: {

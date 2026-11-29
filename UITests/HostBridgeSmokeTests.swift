@@ -366,13 +366,52 @@ final class HostBridgeSmokeTests: XCTestCase {
     func testStrictHidingUsesTheAppCountToAuthenticate() throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
-        let app = XCUIApplication()
-        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
-        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let host = environment["LCM_STRICT_HIDING_HOST"]
+        try XCTSkipUnless(host != nil || environment["LCM_BRIDGE_DYLIB"] != nil)
+        let app: XCUIApplication
+        if let host {
+            app = XCUIApplication(bundleIdentifier: host)
+            let guest = try XCTUnwrap(environment["LCM_STRICT_HIDING_GUEST"])
+            app.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        } else {
+            app = XCUIApplication()
+            app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+            app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        }
         app.launch()
+        XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 10), app.debugDescription)
 
         let strict = app.switches["host-preference-strictHiding"]
+        let signingPreference = app.switches["host-preference-dontSignNewApps"]
+        app.tabBars.buttons["Settings"].tap()
+        for _ in 0..<6 where !signingPreference.isHittable { app.swipeUp() }
+        XCTAssertTrue(signingPreference.isHittable, app.debugDescription)
+        XCTAssertFalse(strict.exists, app.debugDescription)
+        app.tabBars.buttons["Apps"].tap()
+
+        let count = app.staticTexts["protected-app-count"]
+        for _ in 0..<8 where !count.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(count.isHittable, app.debugDescription)
+        count.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        let placeholder = app.buttons["Unlock Hidden Apps"].firstMatch
+        if environment["LCM_STRICT_HIDING_CANCEL_AUTH"] == "1" {
+            let authentication = XCUIApplication(bundleIdentifier: "com.apple.LocalAuthenticationUIService")
+            let cancel = authentication.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10), authentication.debugDescription)
+            cancel.tap()
+            let concealed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: placeholder)
+            XCTAssertEqual(XCTWaiter.wait(for: [concealed], timeout: 8), .completed)
+            app.tabBars.buttons["Settings"].tap()
+            for _ in 0..<6 where !signingPreference.isHittable { app.swipeUp() }
+            XCTAssertTrue(signingPreference.isHittable, app.debugDescription)
+            XCTAssertFalse(strict.exists, app.debugDescription)
+            return
+        }
+        XCTAssertTrue(placeholder.waitForNonExistence(timeout: 8), app.debugDescription)
+        let hidden = app.staticTexts["Hidden Apps"]
+        XCTAssertTrue(hidden.waitForExistence(timeout: 8), app.debugDescription)
         app.tabBars.buttons["Settings"].tap()
         for _ in 0..<6 where !strict.isHittable { app.swipeUp() }
         XCTAssertTrue(strict.isHittable, app.debugDescription)
@@ -382,7 +421,6 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(strict.value as? String, "1")
         app.tabBars.buttons["Apps"].tap()
 
-        let count = app.staticTexts["protected-app-count"]
         for _ in 0..<8 where !count.isHittable {
             app.swipeUp()
         }
@@ -390,7 +428,6 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Hidden Apps"].exists)
         XCTAssertFalse(app.buttons["Unlock Hidden Apps"].firstMatch.exists)
         count.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        let hidden = app.staticTexts["Hidden Apps"]
         XCTAssertTrue(hidden.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertFalse(app.buttons["Conceal Protected Apps"].exists)
         for _ in 0..<4 where !count.isHittable { app.swipeUp() }
@@ -407,11 +444,17 @@ final class HostBridgeSmokeTests: XCTestCase {
         }
         XCTAssertEqual(strict.value as? String, "0")
         app.tabBars.buttons["Apps"].tap()
-        let placeholder = app.buttons["Unlock Hidden Apps"].firstMatch
         for _ in 0..<5 where !placeholder.isHittable {
             app.swipeUp()
         }
         XCTAssertTrue(placeholder.isHittable, app.debugDescription)
+        app.tabBars.buttons["Settings"].tap()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        for _ in 0..<6 where !signingPreference.isHittable { app.swipeUp() }
+        XCTAssertTrue(signingPreference.isHittable, app.debugDescription)
+        XCTAssertFalse(strict.exists, app.debugDescription)
     }
 
     @MainActor
