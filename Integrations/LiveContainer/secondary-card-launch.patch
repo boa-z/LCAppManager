@@ -1,0 +1,24 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index 670eb8f..d1cacba 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -1347,13 +1347,18 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+         return;
+     }
+     if (@available(iOS 16.0, *)) {
+-        if ([lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"]) {
++        if (lcAppUrlScheme.length) {
+             id request = [data isKindOfClass:NSData.class] && data.length <= 8192
+                 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+             if (![request isKindOfClass:NSDictionary.class]) {
+                 completion(@{@"state": @"failed"});
+                 return;
+             }
++            if (![lcAppUrlScheme.lowercaseString isEqualToString:@"livecontainer"] &&
++                (request[@"openURL"] || request[@"manualLink"] || request[@"associatedBundleIDs"])) {
++                completion(@{@"state": @"classic"});
++                return;
++            }
+             NSNumber *mode = request[@"multitaskOverride"];
+             if (mode && CFGetTypeID((__bridge CFTypeRef)mode) != CFBooleanGetTypeID()) {
+                 completion(@{@"state": @"failed"});

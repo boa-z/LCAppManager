@@ -11,8 +11,12 @@ final class ClassicGuestSmokeTests: XCTestCase {
         host.launch()
 
         let toolbar = host.navigationBars["My Apps"]
-        let openLink = toolbar.buttons["open-guest-link"]
-        XCTAssertTrue(openLink.waitForExistence(timeout: 12), host.debugDescription)
+        let isSecondary = environment["LCM_CLASSIC_RETURN_SECONDARY"] == "1"
+        let managerControl = toolbar.buttons[isSecondary ? "apps-help" : "open-guest-link"]
+        XCTAssertTrue(managerControl.waitForExistence(timeout: 12), host.debugDescription)
+        if isSecondary {
+            XCTAssertTrue(host.staticTexts["Manage apps in the primary LiveContainer"].exists)
+        }
         let run = host.buttons["Run \(fixture)"]
         if !run.isHittable {
             let search = host.searchFields.firstMatch
@@ -23,7 +27,7 @@ final class ClassicGuestSmokeTests: XCTestCase {
         run.tap()
         let guestReady = host.staticTexts["Classic Guest Ready"]
         XCTAssertTrue(guestReady.waitForExistence(timeout: 15), host.debugDescription)
-        XCTAssertFalse(openLink.exists)
+        XCTAssertFalse(managerControl.exists)
 
         let returnButton = host.buttons["Return to LCAppManager"]
         returnButton.tap()
@@ -31,12 +35,12 @@ final class ClassicGuestSmokeTests: XCTestCase {
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8), host.debugDescription)
         confirmation.buttons["Cancel"].tap()
         XCTAssertTrue(guestReady.exists)
-        XCTAssertFalse(openLink.exists)
+        XCTAssertFalse(managerControl.exists)
 
         returnButton.tap()
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8), host.debugDescription)
         confirmation.buttons["OK"].tap()
-        XCTAssertTrue(openLink.waitForExistence(timeout: 15), host.debugDescription)
+        XCTAssertTrue(managerControl.waitForExistence(timeout: 15), host.debugDescription)
         XCTAssertFalse(guestReady.exists)
     }
 }
