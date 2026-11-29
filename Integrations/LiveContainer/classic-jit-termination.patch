@@ -1,0 +1,26 @@
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -23,6 +23,14 @@ final class LCManagerMultitask: NSObject {
+     private static var launchInProgress = false
+     private static var classicJIT: ClassicJIT?
+     private static var classicJITTask: Task<Void, Never>?
++    private static let terminationObserver = NotificationCenter.default.addObserver(
++        forName: UIApplication.willTerminateNotification, object: nil, queue: .main
++    ) { _ in
++        MainActor.assumeIsolated {
++            guard let request = classicJIT, !request.defaults.bool(forKey: "LCKeepSelectedWhenQuit") else { return }
++            _ = finishClassicJIT(ticket: request.ticket, run: false)
++        }
++    }
+
+     @objc static var isStartingGuest: Bool { launchInProgress || classicJIT != nil }
+
+@@ -32,6 +40,7 @@ final class LCManagerMultitask: NSObject {
+         guard let request = classicJIT, request.ticket == ticket, classicJITTask == nil,
+               request.validate(request.container), request.defaults.object(forKey: "selected") == nil,
+               let hostBundle = UserDefaults.lcMainBundle() else { return false }
++        _ = terminationObserver
+         request.defaults.set(request.container, forKey: "selectedContainer")
+         request.defaults.set(request.openURL, forKey: "launchAppUrlScheme")
+         request.defaults.set(request.directory, forKey: "selected")

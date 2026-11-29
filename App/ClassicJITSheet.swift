@@ -15,6 +15,7 @@ struct ClassicJITSheet: View {
                     .padding(.vertical)
                 Text(verbatim: log)
                     .font(.system(size: 12).monospaced())
+                    .fixedSize(horizontal: false, vertical: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
@@ -36,7 +37,7 @@ struct ClassicJITSheet: View {
                         log += message + "\n"
                     }
                     if !started {
-                        log = "LiveContainer could not prepare the selected app for JIT."
+                        log = NSLocalizedString("LiveContainer could not prepare the selected app for JIT.", comment: "")
                     }
                 }
             }

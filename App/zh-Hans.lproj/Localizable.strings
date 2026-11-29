@@ -82,6 +82,10 @@
 "JIT Launch Script" = "JIT启动脚本";
 "Script Loaded" = "已选择脚本";
 "No file selected" = "未选择文件";
+"Waiting for JIT" = "等待JIT";
+"Please use your favorite way to enable JIT for current LiveContainer." = "请为LiveContainer启用JIT。";
+"Run without JIT" = "不带JIT启动";
+"LiveContainer could not prepare the selected app for JIT." = "LiveContainer 无法为所选 App 准备 JIT 启动。";
 "Select" = "选择";
 "Default" = "默认";
 "32-bit emulator" = "32位模拟器";
