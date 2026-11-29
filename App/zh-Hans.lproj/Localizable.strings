@@ -96,6 +96,7 @@
 "Hidden Apps" = "隐藏App";
 "Hide app in app settings." = "在App设置中可隐藏App";
 "Press the Plus Button to Install Apps." = "点击加号按钮安装App";
+"Convert Apps to Shared Apps to Use Them in LiveContainer2" = "将App转换为共享App以在LiveContainer2中使用";
 "%lld App in total" = "共%lld个App";
 "%lld Apps in total" = "共%lld个App";
 "Unlock Hidden Apps" = "解锁隐藏App";

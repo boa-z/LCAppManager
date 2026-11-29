@@ -686,9 +686,14 @@ struct AppsView: View {
     }
 
     private func appCount(_ count: Int) -> some View {
-        let text: LocalizedStringKey = count == 0 && query.isEmpty
-            ? "Press the Plus Button to Install Apps."
-            : count == 1 ? "\(count) App in total" : "\(count) Apps in total"
+        let text: LocalizedStringKey
+        if count == 0 && query.isEmpty {
+            text = HostActionClient().multipleInstances()?.primary == false
+                ? "Convert Apps to Shared Apps to Use Them in LiveContainer2"
+                : "Press the Plus Button to Install Apps."
+        } else {
+            text = count == 1 ? "\(count) App in total" : "\(count) Apps in total"
+        }
         return Text(text)
             .foregroundStyle(.gray)
             .accessibilityIdentifier("protected-app-count")
