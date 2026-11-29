@@ -228,6 +228,7 @@ final class HostBridgeSmokeTests: XCTestCase {
 
     @MainActor
     func testProtectionManagementRestoresPublicCatalog() throws {
+        continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
         let app = XCUIApplication()
@@ -346,6 +347,13 @@ final class HostBridgeSmokeTests: XCTestCase {
         for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         for _ in 0..<4 where !toggle.isHittable { app.swipeDown() }
         XCTAssertTrue(toggle.isHittable, app.debugDescription)
+        let window = app.windows.firstMatch
+        for _ in 0..<3 where toggle.frame.midY > window.frame.minY + window.frame.height * 0.8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.73)).press(
+                forDuration: 0.1,
+                thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            )
+        }
         let control = toggle.switches.firstMatch
         if control.isHittable {
             control.tap()
