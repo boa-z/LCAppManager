@@ -2,7 +2,9 @@
 
 Independent SwiftUI Guest IPA for LiveContainer. **My Apps** uses LiveContainer-style app cards with separate details and Run controls, search, sorting, and refresh. The tab bar opens **Sources**, **Apps**, **Tweaks**, and **Settings**. LCAppManager owns these screens and a compatible Host supplies catalog, switch, and workspace operations.
 
-Tap **Run** on an app card in classic mode to switch Guests from LCAppManager. LiveContainer handles its normal switch confirmation and the **Switch App Without Asking** preference. The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
+Tap **Run** on an app card to switch Guests from LCAppManager. On the updated primary Host on iOS 16 or later, an idle classic launch uses LiveContainer’s signing and restart flow directly. LiveContainer still asks before a classic launch would close active multitask windows. A switch requested by a Guest link follows LiveContainer’s **Switch App Without Asking** preference. To return from a classic Guest using a shortcut, copy the Manager card’s **Add to Home Screen → Copy Launch URL** and open that link from Shortcuts.
+
+The Host must have the updated Bridge and load TweakLoader. Apps with the same install folder in both storage scopes remain visible, but direct switching rejects them because the native route identifies the folder by name alone.
 
 On a compatible Host, **Open Link** is a separate button in the Apps toolbar. On LiveContainer+SideStore, the adjacent leading control opens the bundled SideStore using LiveContainer’s classic launch. Other Hosts show **Help**, which opens the LiveContainer FAQ in a Safari sheet. Pull down to refresh the app list. **Host Diagnostics** is available from Settings.
 

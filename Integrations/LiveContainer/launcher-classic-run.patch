@@ -1,0 +1,176 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index ef3741c..670eb8f 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -95,7 +95,7 @@ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory contain
+                   shared:(BOOL)shared hostDocuments:(NSURL *)hostDocuments defaultMultitask:(BOOL)defaultMultitask
+            multitaskOverride:(NSNumber *)multitaskOverride
+                   nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
+-           restartConfirmed:(BOOL)restartConfirmed
++           restartConfirmed:(BOOL)restartConfirmed launcherRun:(BOOL)launcherRun
+                  openURL:(NSString *)openURL
+                 validate:(BOOL (^)(NSString *))validate
+            debuggerGuest:(NSDictionary *(^)(NSString *, BOOL))debuggerGuest progress:(void (^)(double))progress
+@@ -1397,6 +1397,7 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                     nativeMode:[(lcSharedDefaults ?: lcUserDefaults) integerForKey:@"LCMultitaskMode"] == 1
+                     canOpenNative:[request[@"nativeWindow"] isEqual:@YES]
+                     authorizedProtection:protectedLaunch restartConfirmed:[restartConfirmed boolValue]
++                    launcherRun:![request[@"manualLink"] isEqual:@YES]
+                     openURL:LCMLaunchRequestLink(request).absoluteString
+                     validate:^BOOL(NSString *container) {
+                         if (lcmActiveInstallID || lcmAppSigning || (protectedLaunch && (!LCMHasProtectionSession() ||
+diff --git a/LiveContainerSwiftUI/Models/LCAppModel.swift b/LiveContainerSwiftUI/Models/LCAppModel.swift
+index 70bc6c7..13517d5 100644
+--- a/LiveContainerSwiftUI/Models/LCAppModel.swift
++++ b/LiveContainerSwiftUI/Models/LCAppModel.swift
+@@ -339,11 +339,8 @@ class LCAppModel: ObservableObject, Hashable {
+         } else if multitask, #available(iOS 16.0, *) {
+             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName())
+         } else {
+-            if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {
+-                let fileContents = "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE".data(using: .utf8)
+-                let fileURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("preloadLibraries.txt")
+-                try fileContents?.write(to: fileURL)
+-            }
++            let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
++            try Self.prepareClassicPreload(bundle: URL(fileURLWithPath: appInfo.bundlePath()), library: library)
+             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+         }
+         
+@@ -354,6 +351,13 @@ class LCAppModel: ObservableObject, Hashable {
+             isAppRunning = false
+         }
+     }
++
++    static func prepareClassicPreload(bundle: URL, library: URL) throws {
++        guard #available(iOS 26.0, *) else { return }
++        let framework = bundle.appendingPathComponent("Frameworks/MetalANGLE.framework/MetalANGLE")
++        guard FileManager.default.fileExists(atPath: framework.path) else { return }
++        try Data(framework.path.utf8).write(to: library.appendingPathComponent("preloadLibraries.txt"))
++    }
+     
+     func forceResign() async throws {
+         if isAppRunning {
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index 0c66217..b2f5752 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -80,11 +80,11 @@ final class LCManagerMultitask: NSObject {
+         return !run
+     }
+ 
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:restartConfirmed:openURL:validate:debuggerGuest:progress:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:restartConfirmed:launcherRun:openURL:validate:debuggerGuest:progress:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, multitaskOverride: NSNumber?,
+                        nativeMode: Bool, canOpenNative: Bool,
+-                       authorizedProtection: Bool, restartConfirmed: Bool, openURL: String?,
++                       authorizedProtection: Bool, restartConfirmed: Bool, launcherRun: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
+                        debuggerGuest: @escaping (String, Bool) -> NSDictionary?,
+                        progress: ((Double) -> Void)?,
+@@ -92,14 +92,15 @@ final class LCManagerMultitask: NSObject {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+                canOpenNative: canOpenNative, authorizedProtection: authorizedProtection, restartConfirmed: restartConfirmed,
+-               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate, debuggerGuest: debuggerGuest,
++               launcherRun: launcherRun, multitaskOverride: multitaskOverride?.boolValue, openURL: openURL,
++               validate: validate, debuggerGuest: debuggerGuest,
+                progress: progress, completion: completion)
+     }
+ 
+     private static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                                hostDocuments: URL, defaultMultitask: Bool, nativeMode: Bool, canOpenNative: Bool,
+                                authorizedProtection: Bool, restartConfirmed: Bool = false,
+-                               multitaskOverride: Bool?, openURL: String?,
++                               launcherRun: Bool, multitaskOverride: Bool?, openURL: String?,
+                                validate: @escaping (String) -> Bool,
+                                debuggerGuest: @escaping (String, Bool) -> NSDictionary?,
+                                progress: ((Double) -> Void)?,
+@@ -137,33 +138,57 @@ final class LCManagerMultitask: NSObject {
+                 }
+                 return
+             }
+-            #if !targetEnvironment(simulator) || LCM_SIMULATE_CLASSIC_JIT
+-            if app.isJITNeeded || app.is32bit,
+-               let container = requestedContainer ?? app.dataUUID,
+-               let defaults = UserDefaults.lc(),
+-               LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil {
+-                launchInProgress = true
+-                Task { @MainActor in
+-                    defer { launchInProgress = false }
+-                    do {
+-                        try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
+-                                                                 signingProgress: progress)
+-                        guard validate(container), LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
+-                            completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
+-                            return
+-                        }
++            #if targetEnvironment(simulator) && !LCM_SIMULATE_CLASSIC_JIT
++            let needsJIT = false
++            #else
++            let needsJIT = app.isJITNeeded || app.is32bit
++            #endif
++            guard needsJIT || launcherRun, let container = requestedContainer ?? app.dataUUID,
++                  let defaults = UserDefaults.lc(),
++                  LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
++                completion(["state": "classic"])
++                return
++            }
++            launchInProgress = true
++            Task { @MainActor in
++                defer { launchInProgress = false }
++                do {
++                    try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks,
++                                                             signingProgress: progress)
++                    guard validate(container), LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else {
++                        completion(["state": "failed", "message": "The app or data container changed while preparing to launch."])
++                        return
++                    }
++                    if needsJIT {
+                         let request = ClassicJIT(app: app, directory: directory, container: container, openURL: openURL,
+                                                  defaults: defaults, validate: validate)
+                         classicJIT = request
+                         completion(["state": "classicJIT", "ticket": request.ticket])
+-                    } catch {
+-                        completion(["state": "failed", "message": error.localizedDescription])
++                        return
+                     }
++                    guard defaults.object(forKey: "selected") == nil else {
++                        completion(["state": "failed", "message": "LiveContainer is already starting an app."])
++                        return
++                    }
++                    let library = hostDocuments.deletingLastPathComponent().appendingPathComponent("Library", isDirectory: true)
++                    try LCAppModel.prepareClassicPreload(bundle: bundle, library: library)
++                    defaults.set(container, forKey: "selectedContainer")
++                    defaults.set(openURL, forKey: "launchAppUrlScheme")
++                    defaults.set(directory, forKey: "selected")
++                    defaults.synchronize()
++                    if LCSharedUtils.launchToGuestApp(withClassicMode: app.defaultClassicMode) {
++                        completion(["state": "opened"])
++                    } else {
++                        defaults.removeObject(forKey: "selected")
++                        defaults.removeObject(forKey: "selectedContainer")
++                        defaults.removeObject(forKey: "launchAppUrlScheme")
++                        defaults.synchronize()
++                        completion(["state": "failed"])
++                    }
++                } catch {
++                    completion(["state": "failed", "message": error.localizedDescription])
+                 }
+-                return
+             }
+-            #endif
+-            completion(["state": "classic"])
+         }
+         if let container = requestedContainer ?? app.dataUUID,
+            app.containers.contains(where: { $0.folderName == container }) {
+@@ -291,7 +316,7 @@ final class LCManagerMultitask: NSObject {
+                         launch(bundle: bundle, directory: directory, container: container, shared: shared,
+                                hostDocuments: hostDocuments, defaultMultitask: false,
+                                nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
+-                               multitaskOverride: true, openURL: nil, validate: validate, debuggerGuest: debuggerGuest,
++                               launcherRun: false, multitaskOverride: true, openURL: nil, validate: validate, debuggerGuest: debuggerGuest,
+                                progress: nil) { result in
+                             if let message = result["message"] as? String {
+                                 print("Failed to restart \(directory): \(message)")
