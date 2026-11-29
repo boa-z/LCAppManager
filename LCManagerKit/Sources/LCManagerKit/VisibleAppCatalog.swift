@@ -27,6 +27,7 @@ struct VisibleAppCatalog: Decodable {
         let installationDate: Date?
         let isHidden: Bool?
         let isLocked: Bool?
+        let multitask: Int?
     }
 
     static func decode(_ data: Data, mode: Mode = .visible) throws(HostError) -> [LCManagedApp] {
@@ -69,7 +70,8 @@ struct VisibleAppCatalog: Decodable {
                     containerIDs.contains($0) ? $0 : nil
                 }, remark: entry.remark, needsJIT: entry.isJITNeeded ?? false, is32Bit: entry.is32bit ?? false,
                 lastLaunched: entry.lastLaunched, installationDate: entry.installationDate,
-                isHidden: entry.isHidden ?? false, isLocked: entry.isLocked ?? false
+                isHidden: entry.isHidden ?? false, isLocked: entry.isLocked ?? false,
+                multitask: entry.multitask.flatMap(HostLaunchPreferences.Multitask.init(rawValue:))
             ))
         }
         return apps

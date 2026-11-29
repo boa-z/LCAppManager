@@ -689,16 +689,9 @@ struct AppsView: View {
                         if app.bundleIdentifier != Bundle.main.bundleIdentifier,
                            canRun,
                            let alternate = host.alternateLaunchUsesMultitask(for: app) {
-                            Button {
+                            alternateLaunchButton(multitask: alternate) {
                                 run(app, multitaskOverride: alternate)
-                            } label: {
-                                if alternate {
-                                    Label("Multitask", systemImage: "macwindow.badge.plus")
-                                } else {
-                                    Label("Run", systemImage: "play.fill")
-                                }
                             }
-                            .disabled(installFraction != nil || launchInProgress)
                         }
                         if !isProtected {
                             homeScreenMenu(for: app)
@@ -723,15 +716,17 @@ struct AppsView: View {
     }
 
     private func lockedPreviewCard(_ app: LCManagedApp) -> some View {
-        AppArtworkLoader(app: app) { image, tint in
+        let host = HostActionClient()
+        let canRun = app.bundleIdentifier != Bundle.main.bundleIdentifier && host.canLaunchProtectedApps
+        return AppArtworkLoader(app: app) { image, tint in
             HStack(spacing: 10) {
                 appLabel(app, image: image, tint: tint)
                     .onTapGesture(count: 2) { openProtection(for: app) }
                     .accessibilityRemoveTraits(.isButton)
                     .accessibilityAction(named: Text("Settings")) { openProtection(for: app) }
-                if HostActionClient().canLaunchProtectedApps {
+                if canRun {
                     Button {
-                        openProtection(for: app, launch: true)
+                        openProtection(for: app, action: .run(multitask: nil))
                     } label: {
                         runLabel(for: app.id, tint: tint)
                     }
@@ -746,12 +741,30 @@ struct AppsView: View {
             .disabled(updatingProtection || launchInProgress || closingProtection)
         }
         .contextMenu {
-            Button {
-                openProtection(for: app)
-            } label: {
-                Label("Settings", systemImage: "gear")
+            Section(app.id.relativeBundleDirectory) {
+                if canRun, let alternate = host.alternateLaunchUsesMultitask(for: app, lockedPreview: true) {
+                    alternateLaunchButton(multitask: alternate) {
+                        openProtection(for: app, action: .run(multitask: alternate))
+                    }
+                }
+                Button {
+                    openProtection(for: app)
+                } label: {
+                    Label("Settings", systemImage: "gear")
+                }
             }
         }
+    }
+
+    private func alternateLaunchButton(multitask: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if multitask {
+                Label("Multitask", systemImage: "macwindow.badge.plus")
+            } else {
+                Label("Run", systemImage: "play.fill")
+            }
+        }
+        .disabled(installFraction != nil || launchInProgress || updatingProtection || closingProtection)
     }
 
     @ViewBuilder
@@ -851,14 +864,19 @@ struct AppsView: View {
         openProtection()
     }
 
-    private func openProtection(for app: LCManagedApp? = nil, launch: Bool = false) {
+    private enum ProtectedCardAction {
+        case settings
+        case run(multitask: Bool?)
+    }
+
+    private func openProtection(for app: LCManagedApp? = nil, action: ProtectedCardAction = .settings) {
         guard !updatingProtection, !closingProtection, isSelected else { return }
         if let session = protectionSessionID {
             guard protectedApps != nil, app != nil || protectionTarget != nil else { return }
             Task {
                 let apps = await HostActionClient().protectedApps(authenticate: false)
                 guard protectionSessionID == session else { return }
-                await acceptProtection(apps, target: app, launch: launch)
+                await acceptProtection(apps, target: app, action: action)
             }
             return
         }
@@ -868,11 +886,11 @@ struct AppsView: View {
         Task {
             let apps = await HostActionClient().protectedApps()
             guard protectionSessionID == session else { return }
-            await acceptProtection(apps, target: app, launch: launch)
+            await acceptProtection(apps, target: app, action: action)
         }
     }
 
-    private func acceptProtection(_ apps: [LCManagedApp]?, target app: LCManagedApp?, launch: Bool) async {
+    private func acceptProtection(_ apps: [LCManagedApp]?, target app: LCManagedApp?, action: ProtectedCardAction) async {
         guard let apps else {
             closeProtection()
             return
@@ -887,9 +905,10 @@ struct AppsView: View {
                 return
             }
             protectedApps = [authorized]
-            if launch {
-                run(authorized)
-            } else {
+            switch action {
+            case .run(let multitask):
+                run(authorized, multitaskOverride: multitask)
+            case .settings:
                 openAppDetails(authorized)
             }
         } else {

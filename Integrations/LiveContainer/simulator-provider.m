@@ -115,10 +115,29 @@ static BOOL fixtureProtectionSettingsAuthorized;
     return @(route != nil);
 }
 
-+ (void)lcManagerLaunchWithProgressV1:(__unused NSData *)request progress:(void (^)(double))progress
++ (void)lcManagerLaunchInModeV1:(NSData *)request completion:(void (^)(NSDictionary *))completion {
+    const char *path = getenv("LCM_BRIDGE_FIXTURE");
+    NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+    if (!path || !fixtureProtectionSession || ![fields[@"expectedLocked"] isEqual:@YES] ||
+        CFGetTypeID((__bridge CFTypeRef)(fields[@"multitaskOverride"] ?: NSNull.null)) != CFBooleanGetTypeID()) {
+        completion(@{@"state": @"failed"});
+        return;
+    }
+    NSString *record = [[NSString stringWithUTF8String:path] stringByAppendingPathComponent:@"protected-launch-mode.txt"];
+    BOOL saved = [[fields[@"multitaskOverride"] stringValue] writeToFile:record atomically:YES
+                                                               encoding:NSUTF8StringEncoding error:NULL];
+    completion(@{@"state": saved ? @"classic" : @"failed"});
+}
+
++ (void)lcManagerLaunchWithProgressV1:(NSData *)request progress:(void (^)(double))progress
                           completion:(void (^)(NSDictionary *))completion {
     if (!getenv("LCM_BRIDGE_SIGNING_PROGRESS")) {
-        completion(@{@"state": @"classic"});
+        NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:request options:0 error:NULL];
+        if (fields[@"multitaskOverride"] && [fields[@"expectedLocked"] isEqual:@YES]) {
+            [self lcManagerLaunchInModeV1:request completion:completion];
+        } else {
+            completion(@{@"state": @"classic"});
+        }
         return;
     }
     progress(0.42);

@@ -14,11 +14,13 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
     public let installationDate: Date?
     public let isHidden: Bool
     public let isLocked: Bool
+    let multitask: HostLaunchPreferences.Multitask?
 
     public init(id: LCAppID, name: String, bundleIdentifier: String, version: String,
                 containers: [LCAppContainer] = [], defaultContainerID: String? = nil,
                 remark: String? = nil, needsJIT: Bool = false, is32Bit: Bool = false,
-                lastLaunched: Date? = nil, installationDate: Date? = nil, isHidden: Bool = false, isLocked: Bool = false) {
+                lastLaunched: Date? = nil, installationDate: Date? = nil, isHidden: Bool = false, isLocked: Bool = false,
+                multitask: HostLaunchPreferences.Multitask? = nil) {
         self.id = id
         self.name = name
         self.bundleIdentifier = bundleIdentifier
@@ -32,5 +34,6 @@ public struct LCManagedApp: Identifiable, Hashable, Sendable {
         self.installationDate = installationDate
         self.isHidden = isHidden
         self.isLocked = isLocked
+        self.multitask = multitask
     }
 }

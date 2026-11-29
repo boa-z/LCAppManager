@@ -24,7 +24,16 @@ final class ClassicGuestSmokeTests: XCTestCase {
             search.typeText("\(fixture)\n")
         }
         XCTAssertTrue(run.waitForExistence(timeout: 8), host.debugDescription)
-        run.tap()
+        if environment["LCM_CLASSIC_RETURN_LOCKED_ALTERNATE"] == "1" {
+            let name = host.staticTexts[fixture].firstMatch
+            XCTAssertTrue(name.isHittable, host.debugDescription)
+            name.press(forDuration: 1)
+            let alternate = host.buttons["Run"].firstMatch
+            XCTAssertTrue(alternate.waitForExistence(timeout: 5), host.debugDescription)
+            alternate.tap()
+        } else {
+            run.tap()
+        }
         let guestReady = host.staticTexts["Classic Guest Ready"]
         XCTAssertTrue(guestReady.waitForExistence(timeout: 15), host.debugDescription)
         XCTAssertFalse(managerControl.exists)

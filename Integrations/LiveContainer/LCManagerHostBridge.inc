@@ -142,6 +142,14 @@ static NSDictionary *LCMAppEntryWithProtection(int descriptor, NSString *directo
         entry[@"isHidden"] = @([metadata[@"isHidden"] boolValue]);
         entry[@"isLocked"] = @([metadata[@"isLocked"] boolValue]);
     }
+    if (allowProtected && [entry[@"isLocked"] boolValue] && ![entry[@"isHidden"] boolValue]) {
+        id multitask = metadata[@"MultitaskSpecified"] ?: @0;
+        if ([multitask isKindOfClass:NSNumber.class] &&
+            CFGetTypeID((__bridge CFTypeRef)multitask) == CFNumberGetTypeID() &&
+            [@[@0, @1, @2] containsObject:multitask]) {
+            entry[@"multitask"] = multitask;
+        }
+    }
     for (NSString *key in @[@"isJITNeeded", @"is32bit"]) {
         id value = metadata[key];
         if ([value isKindOfClass:NSNumber.class]) {

@@ -1433,16 +1433,21 @@ public struct HostActionClient: Sendable {
     }
 
     @MainActor
-    public func alternateLaunchUsesMultitask(for app: LCManagedApp) -> Bool? {
+    public func alternateLaunchUsesMultitask(for app: LCManagedApp, lockedPreview: Bool = false) -> Bool? {
         #if os(iOS)
         guard #available(iOS 16, *),
               bridgeMethod(named: "lcManagerLaunchInModeV1:completion:", resultType: "v",
                            argumentTypes: ["@", "@?"]) != nil else { return nil }
-        let preferences = app.isLocked || app.isHidden
-            ? protectedLaunchPreferences(for: app, includeLanguages: false)
-            : launchPreferences(for: app, includeLanguages: false)
-        guard let preferences else { return nil }
-        switch preferences.multitask {
+        let mode: HostLaunchPreferences.Multitask?
+        if lockedPreview {
+            mode = app.multitask
+        } else if app.isLocked || app.isHidden {
+            mode = protectedLaunchPreferences(for: app, includeLanguages: false)?.multitask
+        } else {
+            mode = launchPreferences(for: app, includeLanguages: false)?.multitask
+        }
+        guard let mode else { return nil }
+        switch mode {
         case .enabled: return false
         case .disabled: return true
         case .automatic: return multitaskSettings()?[.autoLaunch].map { !$0 }

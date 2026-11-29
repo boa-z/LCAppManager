@@ -529,16 +529,19 @@ static void TestAppListPresentation(NSURL *home, NSURL *group, NSURL *privateRoo
     Check([[presentation valueForKey:@"directory"] isEqual:expected] &&
           [[presentation.firstObject objectForKey:@"scope"] isEqual:@"private"], @"App list changed native enumeration order");
     NSDictionary *preview = presentation[[expected indexOfObject:@"Locked.app"]];
-    Check([preview[@"isLocked"] isEqual:@YES] && !preview[@"containers"] && !preview[@"defaultContainerID"],
+    Check([preview[@"isLocked"] isEqual:@YES] && [preview[@"multitask"] isEqual:@0] &&
+          !preview[@"containers"] && !preview[@"defaultContainerID"],
           @"App list exposed a locked container");
     NSURL *reader = [privateRoot URLByAppendingPathComponent:@"Reader.app/LCAppInfo.plist"];
     NSDictionary *original = [NSDictionary dictionaryWithContentsOfURL:reader];
     NSMutableDictionary *metadata = [original mutableCopy];
     metadata[@"isLocked"] = @YES;
+    metadata[@"MultitaskSpecified"] = @2;
     Check([metadata writeToURL:reader error:NULL], @"Could not lock the first card");
     NSArray *locked = readApps(LCMCatalogAppList);
     Check([[locked valueForKey:@"directory"] isEqual:expected] &&
-          [[locked.firstObject objectForKey:@"isLocked"] isEqual:@YES] && readApps(LCMCatalogVisible).count == 1,
+          [[locked.firstObject objectForKey:@"isLocked"] isEqual:@YES] &&
+          [[locked.firstObject objectForKey:@"multitask"] isEqual:@2] && readApps(LCMCatalogVisible).count == 1,
           @"Locking changed app list order or exposed a protected entry in the ordinary catalog");
     Check([original writeToURL:reader error:NULL], @"Could not restore app list fixtures");
 }

@@ -227,6 +227,54 @@ final class HostBridgeSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testLockedCardAlternateRunUsesAuthenticatedLaunch() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
+        let root = URL(fileURLWithPath: fixture)
+        let metadata = root.appendingPathComponent("Home/Documents/Applications/Launch & Read.app/LCAppInfo.plist")
+        let original = try Data(contentsOf: metadata)
+        defer { try? original.write(to: metadata, options: .atomic) }
+        var settings = try XCTUnwrap(PropertyListSerialization.propertyList(from: original, format: nil) as? [String: Any])
+        settings["isLocked"] = true
+        settings["MultitaskSpecified"] = 2
+        try PropertyListSerialization.data(fromPropertyList: settings, format: .binary, options: 0)
+            .write(to: metadata, options: .atomic)
+
+        let route = root.appendingPathComponent("protected-launch.txt")
+        let mode = root.appendingPathComponent("protected-launch-mode.txt")
+        for file in [route, mode] where FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+        defer {
+            try? FileManager.default.removeItem(at: route)
+            try? FileManager.default.removeItem(at: mode)
+        }
+        app.launch()
+        let card = app.staticTexts["Launch & Read"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<4 where !card.isHittable { app.swipeUp() }
+        XCTAssertTrue(card.isHittable, app.debugDescription)
+        card.press(forDuration: 1)
+        let run = app.buttons["Run"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Daily"].exists)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mode.path))
+        run.tap()
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            FileManager.default.fileExists(atPath: route.path)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 6), .completed)
+        XCTAssertEqual(try String(contentsOf: mode, encoding: .utf8), "0")
+        let launch = URLComponents(string: try String(contentsOf: route, encoding: .utf8))
+        XCTAssertEqual(launch?.queryItems?.first(where: { $0.name == "bundle-name" })?.value, "Launch & Read.app")
+    }
+
+    @MainActor
     func testProtectionManagementRestoresPublicCatalog() throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
