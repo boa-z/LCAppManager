@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-    printf 'Usage: bash %s <LiveContainer.xcarchive> <output directory>\n' "$0" >&2
+if [ "$#" -ne 2 ] && [ "$#" -ne 3 ]; then
+    printf 'Usage: bash %s <LiveContainer.xcarchive> <output directory> [matching upstream LiveContainer+SideStore.ipa]\n' "$0" >&2
     exit 2
 fi
 
@@ -36,10 +36,47 @@ if codesign -dv "$app/LiveContainer" &>/dev/null; then
 fi
 
 ditto "$applications" "$staging/Payload"
-mv "$staging/Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework" "$staging/"
-(cd "$staging" && zip -qry LiveContainer-Bridge.ipa Payload -x '._*' '*/._*' '.DS_Store' '*/.DS_Store' '__MACOSX/*')
-ipa="$staging/LiveContainer-Bridge.ipa"
+packaged="$staging/Payload/LiveContainer.app"
+name=LiveContainer-Bridge.ipa
+if [ "$#" -eq 3 ]; then
+    test -f "$packaged/Frameworks/SideStoreSupport.framework/SideStoreSupport"
+    source_version=$(/usr/libexec/PlistBuddy -c 'Print :LCVersionInfo' "$app/Info.plist")
+    upstream=$(sed -nE 's/.*upstream\/([0-9a-f]{12}), bridge\/[0-9a-f]+.*/\1/p' <<< "$source_version")
+    donor_root=Payload/LiveContainer.app
+    donor="$staging/upstream/$donor_root"
+    components=(
+        Frameworks/SideStoreApp.framework
+        PlugIns/LiveWidgetExtension.appex
+        Intents.intentdefinition
+        ViewApp.intentdefinition
+        Metadata.appintents
+        Settings.bundle/Root.plist
+    )
+    ditto -x -k "$3" "$staging/upstream"
+    donor_version=$(/usr/libexec/PlistBuddy -c 'Print :LCVersionInfo' "$donor/Info.plist")
+    if [[ -z "$upstream" || "$donor_version" != *"/${upstream:0:7})" ]]; then
+        printf 'Use a SideStore IPA from the same upstream LiveContainer revision as the bridge archive.\n' >&2
+        exit 1
+    fi
+    for component in "${components[@]}"; do
+        ditto "$donor/$component" "$packaged/$component"
+    done
+    test -x "$packaged/Frameworks/SideStoreApp.framework/SideStore"
+    test -x "$packaged/PlugIns/LiveWidgetExtension.appex/LiveWidgetExtension"
+    for key in ALTAppGroups CFBundleURLTypes INIntentsSupported NSUserActivityTypes; do
+        value=$(plutil -extract "$key" xml1 -o - "$donor/Info.plist")
+        plutil -replace "$key" -xml "$value" "$packaged/Info.plist"
+    done
+    plutil -lint "$packaged/Info.plist" "$packaged/Frameworks/SideStoreApp.framework/LCAppInfo.plist"
+    name=LiveContainer-Bridge+SideStore.ipa
+else
+    mv "$packaged/Frameworks/SideStoreSupport.framework" "$staging/"
+fi
+
+(cd "$staging" && zip -qry "$name" Payload -x '._*' '*/._*' '.DS_Store' '*/.DS_Store' '__MACOSX/*')
+ipa="$staging/$name"
 unzip -tq "$ipa"
-unzip -p "$ipa" Payload/LiveContainer.app/Info.plist | cmp "$app/Info.plist" -
-mv "$ipa" "$output/LiveContainer-Bridge.ipa"
-printf 'Unsigned arm64 Host IPA: %s\n' "$output/LiveContainer-Bridge.ipa"
+unzip -p "$ipa" Payload/LiveContainer.app/Info.plist | cmp "$packaged/Info.plist" -
+unzip -p "$ipa" Payload/LiveContainer.app/LiveContainer | cmp "$app/LiveContainer" -
+mv "$ipa" "$output/$name"
+printf 'Unsigned arm64 Host IPA: %s\n' "$output/$name"
