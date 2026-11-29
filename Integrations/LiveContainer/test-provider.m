@@ -2360,12 +2360,18 @@ int main(int argc, char *argv[]) {
         Check(LCMGuestLaunchURL(firstShared, home.path, group.path, @"livecontainer2", NO) &&
               [emptyShared isEqual:[NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata]],
               @"Generating a shared launch URL created a container");
-        int sharedDataLock = LCMOpenDataRoot(home.path, group.path, @"shared", YES);
-        Check(sharedDataLock >= 0 && flock(sharedDataLock, LOCK_EX | LOCK_NB) == 0 &&
+        int sharedAppLock = open(firstSharedMetadata.URLByDeletingLastPathComponent.fileSystemRepresentation,
+                                 O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
+        Check(sharedAppLock >= 0 && flock(sharedAppLock, LOCK_EX | LOCK_NB) == 0 &&
               !LCMGuestSwitchURL(firstShared, home.path, group.path, @"livecontainer2") &&
               [emptyShared isEqual:[NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata]],
               @"First shared launch ignored the container allocation lock");
-        close(sharedDataLock);
+        MakeApp(sharedRoot, @"Another Shared Launch", @{@"LCPatchRevision": @6});
+        NSData *anotherShared = [@"{\"scope\":\"shared\",\"directory\":\"Another Shared Launch.app\",\"bundleIdentifier\":\"test.reader\"}"
+                                 dataUsingEncoding:NSUTF8StringEncoding];
+        Check(LCMGuestSwitchURL(anotherShared, home.path, group.path, @"livecontainer2"),
+              @"An unrelated shared app was blocked by the allocation lock");
+        close(sharedAppLock);
         NSURL *firstSharedRoute = LCMGuestSwitchURL(firstShared, home.path, group.path, @"livecontainer2");
         NSDictionary *firstSharedBinding = [NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata];
         NSString *firstSharedID = firstSharedBinding[@"LCDataUUID"];

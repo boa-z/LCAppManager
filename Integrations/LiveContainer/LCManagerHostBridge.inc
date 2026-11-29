@@ -1294,9 +1294,12 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
             if (dataRoot < 0) {
                 return NO;
             }
-            BOOL created = flock(dataRoot, LOCK_EX | LOCK_NB) == 0 &&
-                [original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")] &&
-                LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"], identity);
+            BOOL created = NO;
+            if (flock(directory, LOCK_EX | LOCK_NB) == 0) {
+                created = [original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")] &&
+                    LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"], identity);
+                flock(directory, LOCK_UN);
+            }
             close(dataRoot);
             return created;
         }
