@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     let host: any LCHostClient
+    let isSecondaryHost: Bool
     @Binding var values: [String: Bool]?
     @Binding var storeSigningResult: HostActionClient.StoreCertificateResult?
     let switchMode: () -> Void
@@ -48,7 +49,7 @@ struct SettingsView: View {
                         Text("Open the original interface once, or turn off the default to restore it on future launches.")
                     }
                 }
-                if multipleInstances?.primary != false {
+                if !isSecondaryHost {
                     signingSection
                 }
                 if let multipleInstances {
@@ -129,9 +130,9 @@ struct SettingsView: View {
                         Button("Clear Notifications") { failed = !actions.clearHostNotifications() }
                     }
                 }
-                if (hasStorageManagement && multipleInstances?.primary != false) || hasDataManagement {
+                if (hasStorageManagement && !isSecondaryHost) || hasDataManagement {
                     Section {
-                        if hasStorageManagement && multipleInstances?.primary != false {
+                        if hasStorageManagement && !isSecondaryHost {
                             NavigationLink("Storage Management") { StorageManagementView() }
                         }
                         if hasDataManagement {

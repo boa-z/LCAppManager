@@ -9,6 +9,7 @@ struct AppsView: View {
     @Binding var redirectedURL: URL?
     let strictHiding: Bool?
     let isSelected: Bool
+    let isSecondaryHost: Bool
     let switchMode: () -> Void
     @State private var snapshot: AppRepository.Snapshot?
     @State private var query = ""
@@ -34,6 +35,7 @@ struct AppsView: View {
     @State private var showsCustomSort = false
     @State private var showsOpenLink = false
     @State private var invalidOpenLink = false
+    @State private var showsPrimaryHostNotice = false
     @State private var browserAddress: GuestLinkBrowser.Address?
     @State private var pendingBrowserLink: GuestLinkBrowser.Link?
     @State private var failedSwitch = false
@@ -173,6 +175,11 @@ struct AppsView: View {
                             .multilineTextAlignment(.center)
                     } else {
                         appsSection(snapshot)
+                        if isSecondaryHost && snapshot.host.connection == .connected {
+                            Text("Manage apps in the primary LiveContainer")
+                                .foregroundStyle(.gray)
+                                .padding()
+                        }
                     }
                 } else {
                     ProgressView("Checking host…")
@@ -190,7 +197,9 @@ struct AppsView: View {
         }
         .task(id: sourceInstallURL) {
             if sourceInstallURL != nil {
-                if !showsInstall && !showsFilePicker && !isStagingInstall && installFraction == nil &&
+                if isSecondaryHost {
+                    showsPrimaryHostNotice = true
+                } else if !showsInstall && !showsFilePicker && !isStagingInstall && installFraction == nil &&
                     !localInstallReady && !showsInstallChoices && !needsHostReview {
                     presentedInstallURL = sourceInstallURL
                     showsInstall = true
@@ -200,7 +209,7 @@ struct AppsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                if snapshot?.host.connection == .connected && HostActionClient().isAvailable {
+                if !isSecondaryHost && snapshot?.host.connection == .connected && HostActionClient().isAvailable {
                     Menu {
                         if HostActionClient().canInstallLocalArchive {
                             Button {
@@ -300,6 +309,11 @@ struct AppsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("The input url is invalid. Please check and try again")
+        }
+        .alert("Error", isPresented: $showsPrimaryHostNotice) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Manage apps in the primary LiveContainer")
         }
         .fullScreenCover(item: $browserAddress, onDismiss: followBrowserLink) { address in
             GuestLinkBrowser(address: address) { link in
@@ -688,7 +702,7 @@ struct AppsView: View {
     private func appCount(_ count: Int) -> some View {
         let text: LocalizedStringKey
         if count == 0 && query.isEmpty {
-            text = HostActionClient().multipleInstances()?.primary == false
+            text = isSecondaryHost
                 ? "Convert Apps to Shared Apps to Use Them in LiveContainer2"
                 : "Press the Plus Button to Install Apps."
         } else {
@@ -1190,6 +1204,10 @@ struct AppsView: View {
         guard isSelected, !launchInProgress, let url = redirectedURL else { return }
         redirectedURL = nil
         let actions = HostActionClient()
+        if isSecondaryHost && (url.isFileURL || actions.matchesSourceLink(url) || actions.matchesInstallLink(url)) {
+            showsPrimaryHostNotice = true
+            return
+        }
         if actions.dispatchLauncherURL(url) { return }
         if actions.canInstallLocalArchive, let archive = incomingArchiveURL(url) {
             guard !isStagingInstall, installFraction == nil, !localInstallReady, !showsInstallChoices, !needsHostReview else { return }
@@ -1209,7 +1227,7 @@ struct AppsView: View {
 
     private func incomingArchiveURL(_ url: URL) -> URL? {
         if url.isFileURL { return url }
-        guard url.scheme?.lowercased() == "livecontainer", url.host?.lowercased() == "install",
+        guard HostActionClient().matchesInstallLink(url),
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let address = items.first(where: { $0.name == "url" })?.value, address.utf8.count <= 8192 else { return nil }
         return URL(string: address)

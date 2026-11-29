@@ -16,6 +16,7 @@ struct LCAppManagerApp: App {
     @State private var storeSigningResult: HostActionClient.StoreCertificateResult?
     @State private var artworkRevision = 0
     @Environment(\.scenePhase) private var scenePhase
+    private let isSecondaryHost = HostActionClient().isSecondaryHost
 
     init() {
         _isDemo = State(initialValue: CommandLine.arguments.contains("--demo"))
@@ -41,23 +42,26 @@ struct LCAppManagerApp: App {
     private var tabs: some View {
         TabView(selection: $tab) {
             let host: any LCHostClient = isDemo ? MockHostClient() : LiveContainerHostClient()
-            SourcesView(repository: AppRepository(host: LiveContainerHostClient()), install: { url in
-                isDemo = false
-                sourceInstallURL = url
-                tab = .apps
-            }, isSelected: tab == .sources, sourceLink: $sourceLink)
-            .tabItem { Label("Sources", systemImage: "books.vertical") }
-            .tag(Tab.sources)
+            if !isSecondaryHost {
+                SourcesView(repository: AppRepository(host: LiveContainerHostClient()), install: { url in
+                    isDemo = false
+                    sourceInstallURL = url
+                    tab = .apps
+                }, isSelected: tab == .sources, sourceLink: $sourceLink)
+                .tabItem { Label("Sources", systemImage: "books.vertical") }
+                .tag(Tab.sources)
+            }
 
             AppsView(repository: AppRepository(host: host), sourceInstallURL: $sourceInstallURL, redirectedURL: $redirectedURL,
-                     strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue], isSelected: tab == .apps) {
+                     strictHiding: hostPreferences?[HostPreference.strictHiding.rawValue], isSelected: tab == .apps,
+                     isSecondaryHost: isSecondaryHost) {
                 isDemo.toggle()
             }
             .id(isDemo)
             .tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }
             .tag(Tab.apps)
 
-            if HostActionClient().canManageTweaks != false {
+            if !isSecondaryHost && HostActionClient().canManageTweaks != false {
                 NavigationView {
                     TweaksView(path: [], title: "Tweaks")
                 }
@@ -66,7 +70,8 @@ struct LCAppManagerApp: App {
                 .tag(Tab.tweaks)
             }
 
-            SettingsView(host: host, values: $hostPreferences, storeSigningResult: $storeSigningResult, switchMode: {
+            SettingsView(host: host, isSecondaryHost: isSecondaryHost, values: $hostPreferences,
+                         storeSigningResult: $storeSigningResult, switchMode: {
                 isDemo.toggle()
             }, artworkDidChange: {
                 artworkRevision += 1
@@ -78,7 +83,7 @@ struct LCAppManagerApp: App {
         .environment(\.hostInterface, HostInterfaceOptions(preferences: hostPreferences, artworkRevision: artworkRevision))
         .onOpenURL { url in
             guard !isDemo else { return }
-            if HostActionClient().matchesSourceLink(url) {
+            if !isSecondaryHost && HostActionClient().matchesSourceLink(url) {
                 sourceLink = url
                 tab = .sources
                 return

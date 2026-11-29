@@ -2,6 +2,43 @@ import XCTest
 
 final class MultipleLiveContainersGuestSmokeTests: XCTestCase {
     @MainActor
+    func testSecondaryHostUsesNativeTabsAndRejectsInstallLinks() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_SECONDARY_HOST"] != nil)
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Opening URLs requires iOS 16.4.") }
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_SECONDARY_HOST"]))
+        let guest = try XCTUnwrap(environment["LCM_MULTIPLE_GUEST"])
+        let scheme = try XCTUnwrap(environment["LCM_SECONDARY_SCHEME"])
+        host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let apps = host.navigationBars["My Apps"]
+        XCTAssertTrue(apps.waitForExistence(timeout: 10), host.debugDescription)
+        XCTAssertEqual(host.staticTexts["connection-message"].label, "Connected to LiveContainer")
+        XCTAssertFalse(apps.buttons["Add"].exists)
+        let tabs = host.tabBars
+        XCTAssertTrue(tabs.buttons["Apps"].exists)
+        XCTAssertTrue(tabs.buttons["Settings"].exists)
+        XCTAssertFalse(tabs.buttons["Sources"].exists)
+        XCTAssertFalse(tabs.buttons["Tweaks"].exists)
+        XCTAssertTrue(host.staticTexts["Manage apps in the primary LiveContainer"].exists)
+
+        for route in ["install", "source"] {
+            var link = URLComponents()
+            link.scheme = scheme
+            link.host = route
+            link.queryItems = [URLQueryItem(name: "url", value: "https://fixture.invalid/test.ipa")]
+            host.open(try XCTUnwrap(link.url))
+            let alert = host.alerts["Error"]
+            XCTAssertTrue(alert.staticTexts["Manage apps in the primary LiveContainer"].waitForExistence(timeout: 8),
+                          host.debugDescription)
+            alert.buttons["OK"].tap()
+            XCTAssertTrue(apps.exists)
+        }
+    }
+
+    @MainActor
     func testPriorityAndInstallationOptionsPersistInHost() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_MULTIPLE_HOST"] != nil)

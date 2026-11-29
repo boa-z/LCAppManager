@@ -10,16 +10,36 @@ public struct HostActionClient: Sendable {
 
     @MainActor
     public func matchesSourceLink(_ url: URL) -> Bool {
-        guard url.host?.lowercased() == "source", let scheme = url.scheme?.lowercased() else { return false }
-        if scheme == "livecontainer" { return true }
+        matchesHostLink(url, route: "source")
+    }
+
+    @MainActor
+    public func matchesInstallLink(_ url: URL) -> Bool {
+        matchesHostLink(url, route: "install")
+    }
+
+    @MainActor
+    public var isSecondaryHost: Bool {
+        hostScheme.map { $0 != "livecontainer" } ?? false
+    }
+
+    @MainActor
+    private func matchesHostLink(_ url: URL, route: String) -> Bool {
+        guard url.host?.lowercased() == route, let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "livecontainer" || scheme == hostScheme
+    }
+
+    @MainActor
+    private var hostScheme: String? {
         #if os(iOS)
-        guard let (method, selector) = bridgeMethod(named: "lcAppUrlScheme", argumentTypes: []) else { return false }
+        guard let (method, selector) = bridgeMethod(named: "lcAppUrlScheme", argumentTypes: []) else { return nil }
         typealias ReadScheme = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
         let readScheme = unsafeBitCast(method_getImplementation(method), to: ReadScheme.self)
-        let current = readScheme(UserDefaults.self, selector)?.takeUnretainedValue() as? String
-        return current?.lowercased() == scheme
+        guard let current = readScheme(UserDefaults.self, selector)?.takeUnretainedValue() as? String,
+              !current.isEmpty else { return nil }
+        return current.lowercased()
         #else
-        return false
+        return nil
         #endif
     }
 
