@@ -12,7 +12,7 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
  static Class LCMHostAppInfoClass(void) {
      Class source = NSClassFromString(@"LCAppInfo");
      if (!source) {
-@@ -1165,6 +1169,49 @@
+@@ -1165,6 +1169,51 @@
      return LCMSourceSubscriptions(lcUserDefaults, request);
  }
  
@@ -22,8 +22,10 @@ diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
 +    NSURL *bundle = [lcMainBundle.privateFrameworksURL URLByAppendingPathComponent:@"SideStoreApp.framework"
 +                                                                      isDirectory:YES];
 +    if (!bundle) return nil;
-+    NSString *executable = [NSBundle bundleWithURL:bundle].executablePath;
-+    if (!executable.length || ![NSFileManager.defaultManager isExecutableFileAtPath:executable] ||
++    NSURL *executable = [NSBundle bundleWithURL:bundle].executableURL;
++    NSNumber *isRegularFile = nil;
++    if (![executable getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil] ||
++        !isRegularFile.boolValue ||
 +        ![NSFileManager.defaultManager fileExistsAtPath:
 +            [bundle URLByAppendingPathComponent:@"LCAppInfo.plist"].path]) return nil;
 +    if ([operation isEqual:@"probe"]) return @{};

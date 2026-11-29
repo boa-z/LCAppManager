@@ -6,10 +6,14 @@ final class OpenLinkGuestSmokeTests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BUILT_IN_SIDESTORE_RECEIPT"] != nil)
         let receipt = try XCTUnwrap(environment["LCM_BUILT_IN_SIDESTORE_RECEIPT"])
-        let host = try openManager(environment)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_OPEN_LINK_HOST"]))
+        host.launch()
         let toolbar = host.navigationBars["My Apps"]
         let store = toolbar.buttons["apps-built-in-sidestore"]
-        XCTAssertTrue(store.waitForExistence(timeout: 10), host.debugDescription)
+        guard store.waitForExistence(timeout: 10) else {
+            XCTFail(host.debugDescription)
+            return
+        }
         XCTAssertFalse(toolbar.buttons["apps-help"].exists)
         store.tap()
         XCTAssertTrue(host.staticTexts[receipt].waitForExistence(timeout: 15), host.debugDescription)
