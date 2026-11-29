@@ -6,8 +6,9 @@ enum LCStandaloneJITDebugger: String {
 
     var schemeURL: URL? { URL(string: "\(rawValue)://") }
 
-    func requestURL(hostIdentifier: String, appName: String?, pid: Int? = nil, script: String?) -> URL? {
-        guard !hostIdentifier.isEmpty, pid.map({ $0 > 0 }) != false else { return nil }
+    func requestURL(hostIdentifier: String, appName: String?, pid: Int? = nil, script: String?,
+                    inContainer: Bool = false) -> URL? {
+        guard !hostIdentifier.isEmpty, pid.map({ $0 > 0 }) != false, !inContainer || pid != nil else { return nil }
         var components = URLComponents()
         components.scheme = rawValue
         var query: [URLQueryItem]
@@ -25,7 +26,10 @@ enum LCStandaloneJITDebugger: String {
         }
         if let pid {
             query.append(URLQueryItem(name: "pid", value: String(pid)))
-            if self == .stos { query.append(URLQueryItem(name: "forcePID", value: "true")) }
+            if self == .stos {
+                query.append(URLQueryItem(name: "forcePID", value: "true"))
+                if inContainer { query.append(URLQueryItem(name: "relaunchApp", value: "false")) }
+            }
         }
         if let script, !script.isEmpty {
             query.append(URLQueryItem(name: self == .stik ? "script-data" : "script", value: script))

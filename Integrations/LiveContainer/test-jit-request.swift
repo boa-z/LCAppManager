@@ -28,9 +28,22 @@ struct JITRequestTest {
             }
             let classicQuery = Dictionary(uniqueKeysWithValues: (classicComponents.queryItems ?? []).map { ($0.name, $0.value) })
             precondition(classicQuery["pid"] == nil && classicQuery["forcePID"] == nil)
+            precondition(query["relaunchApp"] == nil && classicQuery["relaunchApp"] == nil)
             precondition(classicQuery[debugger == .stik ? "bundle-id" : "bundleId"] == host)
             precondition(classicQuery[debugger == .stik ? "script-data" : "script"] == script)
             precondition(classicComponents.percentEncodedQuery?.contains("+") == false)
+
+            let guest = debugger.requestURL(hostIdentifier: host, appName: appName, pid: 71, script: script,
+                                            inContainer: true)
+            guard let guest, let guestComponents = URLComponents(url: guest, resolvingAgainstBaseURL: false) else {
+                fatalError("Expected a valid debugger Guest route")
+            }
+            let guestQuery = Dictionary(uniqueKeysWithValues: (guestComponents.queryItems ?? []).map { ($0.name, $0.value) })
+            precondition(guestQuery["pid"] == "71")
+            precondition(guestQuery["relaunchApp"] == (debugger == .stos ? "false" : nil))
+            precondition(guestQuery[debugger == .stik ? "script-data" : "script"] == script)
+            precondition(debugger.requestURL(hostIdentifier: host, appName: appName, script: script,
+                                             inContainer: true) == nil)
         }
     }
 }

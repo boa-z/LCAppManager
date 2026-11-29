@@ -1,0 +1,261 @@
+diff --git a/LiveContainer/LCBootstrap.m b/LiveContainer/LCBootstrap.m
+index c7b4aa6..516881c 100644
+--- a/LiveContainer/LCBootstrap.m
++++ b/LiveContainer/LCBootstrap.m
+@@ -96,7 +96,8 @@ + (void)launchWithBundle:(NSURL *)bundle directory:(NSString *)directory contain
+                   nativeMode:(BOOL)nativeMode canOpenNative:(BOOL)canOpenNative authorizedProtection:(BOOL)authorizedProtection
+            restartConfirmed:(BOOL)restartConfirmed
+                  openURL:(NSString *)openURL
+-                validate:(BOOL (^)(NSString *))validate progress:(void (^)(double))progress
++                validate:(BOOL (^)(NSString *))validate
++           debuggerGuest:(NSDictionary *(^)(NSString *, BOOL))debuggerGuest progress:(void (^)(double))progress
+               completion:(void (^)(NSDictionary *))completion;
+ @end
+
+@@ -283,6 +284,40 @@ @protocol LCMFLEXManager <NSObject>
+ - (void)showExplorer;
+ @end
+
++static NSDictionary *LCMFindDebuggerGuest(NSString *scheme) {
++    if (![scheme isEqual:@"stikjit"] && ![scheme isEqual:@"stosdebug"]) return nil;
++    NSURL *privateRoot = LCMApplicationsRoot(lcmHostHome, @"Documents");
++    NSURL *sharedRoot = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
++    if ([sharedRoot.path isEqual:privateRoot.path]) sharedRoot = nil;
++    NSMutableArray *matches = [NSMutableArray array];
++    if (!LCMAppendApps(privateRoot, @"private", matches, LCMCatalogVisible, scheme) ||
++        !LCMAppendApps(sharedRoot, @"shared", matches, LCMCatalogVisible, scheme)) return nil;
++    NSDictionary *match = matches.firstObject;
++    if (!match) return nil;
++    NSURL *root = [match[@"scope"] isEqual:@"shared"] ? sharedRoot : privateRoot;
++    NSMutableDictionary *result = [match mutableCopy];
++    result[@"bundleURL"] = [root URLByAppendingPathComponent:match[@"directory"] isDirectory:YES];
++    return result;
++}
++
++static NSDictionary *LCMMultitaskDebuggerGuest(NSString *scheme, BOOL prepare) {
++    if (lcmActiveInstallID || lcmAppSigning) return nil;
++    NSDictionary *match = LCMFindDebuggerGuest(scheme);
++    if (!match) return nil;
++    NSMutableDictionary *selection = [@{@"scope": match[@"scope"], @"directory": match[@"directory"],
++                                        @"bundleIdentifier": match[@"bundleIdentifier"]} mutableCopy];
++    selection[@"container"] = match[@"defaultContainerID"];
++    NSData *data = [NSJSONSerialization dataWithJSONObject:selection options:0 error:NULL];
++    if (!LCMGuestLaunchURL(data, lcmHostHome, lcAppGroupPath, lcAppUrlScheme, prepare)) return nil;
++    if (prepare && !selection[@"container"]) {
++        NSDictionary *updated = LCMFindDebuggerGuest(scheme);
++        if (![updated[@"bundleURL"] isEqual:match[@"bundleURL"]] ||
++            ![updated[@"bundleIdentifier"] isEqual:match[@"bundleIdentifier"]]) return nil;
++        match = updated;
++    }
++    return match[@"defaultContainerID"] ? match : nil;
++}
++
+ @implementation NSUserDefaults(LiveContainer)
+ + (instancetype)lcUserDefaults {
+     return lcUserDefaults;
+@@ -1260,6 +1295,8 @@ +(void)lcManagerLaunchWithProgressV1:(NSData *)data progress:(void (^)(double))p
+                         NSData *selection = [NSJSONSerialization dataWithJSONObject:target options:0 error:NULL];
+                         return LCMGuestLaunchURLWithProtection(selection, lcmHostHome, lcAppGroupPath, lcAppUrlScheme,
+                                                                NO, protectedLaunch) != nil;
++                    } debuggerGuest:^NSDictionary *(NSString *scheme, BOOL prepare) {
++                        return LCMMultitaskDebuggerGuest(scheme, prepare);
+                     } progress:progress completion:completion];
+                 return;
+             }
+@@ -1284,14 +1321,7 @@ +(NSNumber *)lcManagerStartClassicJITV1:(NSString *)ticket log:(void (^)(NSStrin
+         ![ticket isKindOfClass:NSString.class] || ticket.length != 36 || !log) return @NO;
+     Class<LCMMultitaskLaunch> launcher = NSClassFromString(@"LCManagerMultitask");
+     return @([launcher startClassicJIT:ticket debuggerGuest:^NSDictionary *(NSString *scheme) {
+-        if (![scheme isEqual:@"stikjit"] && ![scheme isEqual:@"stosdebug"]) return nil;
+-        NSURL *privateRoot = LCMApplicationsRoot(lcmHostHome, @"Documents");
+-        NSURL *sharedRoot = LCMApplicationsRoot(lcAppGroupPath, @"LiveContainer");
+-        if ([sharedRoot.path isEqual:privateRoot.path]) sharedRoot = nil;
+-        NSMutableArray *matches = [NSMutableArray array];
+-        if (!LCMAppendApps(privateRoot, @"private", matches, LCMCatalogVisible, scheme) ||
+-            !LCMAppendApps(sharedRoot, @"shared", matches, LCMCatalogVisible, scheme)) return nil;
+-        return matches.firstObject;
++        return LCMFindDebuggerGuest(scheme);
+     } log:log]);
+ }
+
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index 2cd5168..d911aaa 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -21,6 +21,7 @@ final class LCManagerMultitask: NSObject {
+     }
+
+     private static var launchInProgress = false
++    private static var debuggerLaunchInProgress = false
+     private static var classicJIT: ClassicJIT?
+     private static var classicJITTask: Task<Void, Never>?
+     private static let terminationObserver = NotificationCenter.default.addObserver(
+@@ -32,7 +33,7 @@ final class LCManagerMultitask: NSObject {
+         }
+     }
+
+-    @objc static var isStartingGuest: Bool { launchInProgress || classicJIT != nil }
++    @objc static var isStartingGuest: Bool { launchInProgress || debuggerLaunchInProgress || classicJIT != nil }
+
+     @objc(startClassicJIT:debuggerGuest:log:)
+     static func startClassicJIT(ticket: String, debuggerGuest: @escaping (String) -> NSDictionary?,
+@@ -79,18 +80,19 @@ final class LCManagerMultitask: NSObject {
+         return !run
+     }
+
+-    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:restartConfirmed:openURL:validate:progress:completion:)
++    @objc(launchWithBundle:directory:container:shared:hostDocuments:defaultMultitask:multitaskOverride:nativeMode:canOpenNative:authorizedProtection:restartConfirmed:openURL:validate:debuggerGuest:progress:completion:)
+     static func launch(bundle: URL, directory: String, container requestedContainer: String?, shared: Bool,
+                        hostDocuments: URL, defaultMultitask: Bool, multitaskOverride: NSNumber?,
+                        nativeMode: Bool, canOpenNative: Bool,
+                        authorizedProtection: Bool, restartConfirmed: Bool, openURL: String?,
+                        validate: @escaping (String) -> Bool,
++                       debuggerGuest: @escaping (String, Bool) -> NSDictionary?,
+                        progress: ((Double) -> Void)?,
+                        completion: @escaping (NSDictionary) -> Void) {
+         launch(bundle: bundle, directory: directory, container: requestedContainer, shared: shared,
+                hostDocuments: hostDocuments, defaultMultitask: defaultMultitask, nativeMode: nativeMode,
+                canOpenNative: canOpenNative, authorizedProtection: authorizedProtection, restartConfirmed: restartConfirmed,
+-               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate,
++               multitaskOverride: multitaskOverride?.boolValue, openURL: openURL, validate: validate, debuggerGuest: debuggerGuest,
+                progress: progress, completion: completion)
+     }
+
+@@ -99,6 +101,7 @@ final class LCManagerMultitask: NSObject {
+                                authorizedProtection: Bool, restartConfirmed: Bool = false,
+                                multitaskOverride: Bool?, openURL: String?,
+                                validate: @escaping (String) -> Bool,
++                               debuggerGuest: @escaping (String, Bool) -> NSDictionary?,
+                                progress: ((Double) -> Void)?,
+                                completion: @escaping (NSDictionary) -> Void) {
+         guard !isStartingGuest else {
+@@ -209,21 +212,32 @@ final class LCManagerMultitask: NSObject {
+             launchClassic()
+             return
+         }
+-        let debugger: LCStandaloneJITDebugger?
+-        #if targetEnvironment(simulator)
++        let debugger: (kind: LCStandaloneJITDebugger, inContainer: Bool)?
++        #if targetEnvironment(simulator) && !LCM_SIMULATE_MULTITASK_JIT
+         debugger = nil
+         #else
+         if app.isJITNeeded || app.is32bit {
+             let hostSettings = UserDefaults.lcShared() ?? UserDefaults.lc()
+             guard #available(iOS 17.4, *),
+                   let backend = hostSettings?.integer(forKey: "LCJITEnablerType"),
+-                  let selected = JITEnablerType(rawValue: backend)?.standaloneDebugger,
+-                  let scheme = selected.schemeURL, UIApplication.shared.canOpenURL(scheme),
++                  let selected = JITEnablerType(rawValue: backend),
+                   UserDefaults.lcMainBundle()?.bundleIdentifier?.isEmpty == false else {
+                 launchClassic()
+                 return
+             }
+-            debugger = selected
++            switch selected {
++            case .StikJITLC:
++                debugger = (.stik, true)
++            case .StosDebugLC:
++                debugger = (.stos, true)
++            default:
++                guard let standalone = selected.standaloneDebugger, let scheme = standalone.schemeURL,
++                      UIApplication.shared.canOpenURL(scheme) else {
++                    launchClassic()
++                    return
++                }
++                debugger = (standalone, false)
++            }
+         } else {
+             debugger = nil
+         }
+@@ -250,8 +264,14 @@ final class LCManagerMultitask: NSObject {
+                     { pid in
+                         guard validate(container),
+                               let hostIdentifier = UserDefaults.lcMainBundle()?.bundleIdentifier,
+-                              let url = debugger.requestURL(hostIdentifier: hostIdentifier, appName: app.displayName(),
+-                                                            pid: pid, script: app.jitLaunchScriptJs) else { return false }
++                              let url = debugger.kind.requestURL(hostIdentifier: hostIdentifier, appName: app.displayName(),
++                                                                 pid: pid, script: app.jitLaunchScriptJs,
++                                                                 inContainer: debugger.inContainer) else { return false }
++                        if debugger.inContainer {
++                            return await launchDebuggerGuest(url, hostDocuments: hostDocuments, resolve: debuggerGuest) {
++                                validate(container)
++                            }
++                        }
+                         return await UIApplication.shared.open(url)
+                     }
+                 }
+@@ -270,7 +290,8 @@ final class LCManagerMultitask: NSObject {
+                         launch(bundle: bundle, directory: directory, container: container, shared: shared,
+                                hostDocuments: hostDocuments, defaultMultitask: false,
+                                nativeMode: false, canOpenNative: false, authorizedProtection: authorizedProtection,
+-                               multitaskOverride: true, openURL: nil, validate: validate, progress: nil) { result in
++                               multitaskOverride: true, openURL: nil, validate: validate, debuggerGuest: debuggerGuest,
++                               progress: nil) { result in
+                             if let message = result["message"] as? String {
+                                 print("Failed to restart \(directory): \(message)")
+                             }
+@@ -280,16 +301,62 @@ final class LCManagerMultitask: NSObject {
+                     completion(["state": "failed"])
+                     return
+                 }
++                app.lastLaunched = Date()
++                app.save()
+                 if let requestJIT, !(await requestJIT(pid.intValue)) {
+                     completion(["state": "failed", "message": "The guest window opened, but LiveContainer could not send its process to the JIT debugger."])
+                     return
+                 }
+-                app.lastLaunched = Date()
+-                app.save()
+                 completion(["state": "opened"])
+             } catch {
+                 completion(["state": "failed", "message": error.localizedDescription])
+             }
+         }
+     }
++
++    private static func launchDebuggerGuest(_ url: URL, hostDocuments: URL,
++                                            resolve: (String, Bool) -> NSDictionary?,
++                                            validateTarget: () -> Bool) async -> Bool {
++        guard !debuggerLaunchInProgress, classicJIT == nil, validateTarget(),
++              let scheme = url.scheme, let guest = resolve(scheme, true),
++              let bundle = guest["bundleURL"] as? URL,
++              let directory = guest["directory"] as? String, let container = guest["defaultContainerID"] as? String,
++              let app = LCAppInfo(bundlePath: bundle.path), !app.isLocked, !app.isHidden,
++              !app.isJITNeeded, !app.is32bit else { return false }
++        let link = url.absoluteString
++        if #available(iOS 16.1, *),
++           LCManagerNativeWindow.ticket(directory: directory, container: container, openURL: link) != nil {
++            return true
++        }
++        if MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: container, launchURL: link) {
++            return true
++        }
++        app.relativeBundlePath = directory
++        app.isShared = guest["scope"] as? String == "shared"
++        debuggerLaunchInProgress = true
++        defer { debuggerLaunchInProgress = false }
++        if let owner = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) {
++            guard app.isShared else { return false }
++            return await LCUtils.openHostRunningContainer(owner, openURL: link)
++        }
++        let globalTweaks = hostDocuments.appendingPathComponent("Tweaks", isDirectory: true)
++        let appTweaks = app.isShared ? bundle.deletingLastPathComponent().deletingLastPathComponent()
++            .appendingPathComponent("Tweaks", isDirectory: true) : globalTweaks
++        do {
++            try await LCAppModel(appInfo: app).signApp(appTweakRoot: appTweaks, globalTweakRoot: globalTweaks)
++            guard validateTarget(), let current = resolve(scheme, false),
++                  current["bundleURL"] as? URL == bundle,
++                  current["bundleIdentifier"] as? String == guest["bundleIdentifier"] as? String,
++                  current["defaultContainerID"] as? String == container,
++                  LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else { return false }
++            let pid = try await LCUtils.launchVirtualMultitaskGuestApp(
++                app.displayName(), bundleId: directory, dataUUID: container, appInfo: app, launchURL: link, onRestart: nil)
++            guard let pid, pid.intValue > 0 else { return false }
++            app.lastLaunched = Date()
++            app.save()
++            return true
++        } catch {
++            return false
++        }
++    }
+ }

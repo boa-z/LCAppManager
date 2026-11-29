@@ -94,4 +94,41 @@ final class MultitaskGuestSmokeTests: XCTestCase {
         XCTAssertFalse(host.alerts.firstMatch.exists, host.debugDescription)
         XCTAssertEqual(host.state, .runningForeground)
     }
+
+    @MainActor
+    func testVirtualWindowDispatchesJITToDebuggerGuest() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_MULTITASK_JIT_RECEIPT"] != nil)
+        let bundleID = try XCTUnwrap(environment["LCM_MULTITASK_HOST"])
+        let host = XCUIApplication(bundleIdentifier: bundleID)
+        let target = try XCTUnwrap(environment["LCM_MULTITASK_APP"])
+        let manager = try XCTUnwrap(environment["LCM_MULTITASK_JIT_MANAGER"])
+        let receipt = try XCTUnwrap(environment["LCM_MULTITASK_JIT_RECEIPT"])
+        let script = try XCTUnwrap(environment["LCM_MULTITASK_JIT_SCRIPT"])
+        let usesStos = environment["LCM_MULTITASK_JIT_STOS"] == "1"
+        host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let run = host.buttons["Run \(target)"]
+        XCTAssertTrue(run.waitForExistence(timeout: 10), host.debugDescription)
+        run.tap()
+        let received = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? String(contentsOfFile: receipt, encoding: .utf8))?.isEmpty == false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 20), .completed, host.debugDescription)
+        let rawURL = try String(contentsOfFile: receipt, encoding: .utf8)
+        let route = try XCTUnwrap(URLComponents(string: rawURL))
+        XCTAssertEqual(route.scheme, usesStos ? "stosdebug" : "stikjit")
+        XCTAssertEqual(route.host, usesStos ? "enableJIT" : "enable-jit")
+        let query = try XCTUnwrap(route.queryItems)
+        XCTAssertEqual(query.first { $0.name == (usesStos ? "bundleId" : "bundle-id") }?.value, bundleID)
+        XCTAssertEqual(query.first { $0.name == (usesStos ? "script" : "script-data") }?.value, script)
+        if usesStos {
+            XCTAssertEqual(query.first { $0.name == "relaunchApp" }?.value, "false")
+            XCTAssertEqual(query.first { $0.name == "forcePID" }?.value, "true")
+        }
+        XCTAssertGreaterThan(Int(query.first { $0.name == "pid" }?.value ?? "") ?? 0, 0)
+        XCTAssertEqual(host.state, .runningForeground)
+        XCTAssertFalse(host.alerts.firstMatch.exists, host.debugDescription)
+    }
 }
