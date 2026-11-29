@@ -460,7 +460,8 @@ struct AppsView: View {
         }
         .sheet(isPresented: $showsCustomSort) {
             CustomAppSortView(apps: sorted(snapshot.map(appList) ?? [], mode: .custom),
-                              hiddenApps: sorted(sortableHiddenApps, mode: .custom)) { apps in
+                              hiddenApps: sorted(sortableHiddenApps, mode: .custom),
+                              selectedContainer: selectedContainer(for:)) { apps in
                 setSort(.custom, orderedApps: apps)
             }
         }

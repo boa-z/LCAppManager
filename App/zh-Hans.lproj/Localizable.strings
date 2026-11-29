@@ -196,4 +196,6 @@
 "Run App" = "启动App";
 "Some apps are running in multitask mode. Running this app will terminate those apps. Continue?" = "有一些App正在以多任务模式运行，启动此App会终止这些App，要继续吗？";
 "Install App" = "安装App";
+"Data folder not created yet" = "数据文件夹未创建";
+"This will reset the custom sort order to alphabetical order." = "这将重置排序顺序为升序。";
 "This web page can be opened in \"%@\",  continue?" = "此页面可以在“%@”中打开，要继续吗？";

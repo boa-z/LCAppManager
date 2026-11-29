@@ -8,11 +8,14 @@ struct CustomAppSortView: View {
     @ScaledMetric(relativeTo: .caption2) private var containerSize = 10.0
     @State private var apps: [LCManagedApp]
     @State private var hiddenApps: [LCManagedApp]
+    let selectedContainer: (LCManagedApp) -> LCAppContainer?
     let save: ([LCManagedApp]) -> Void
 
-    init(apps: [LCManagedApp], hiddenApps: [LCManagedApp], save: @escaping ([LCManagedApp]) -> Void) {
+    init(apps: [LCManagedApp], hiddenApps: [LCManagedApp],
+         selectedContainer: @escaping (LCManagedApp) -> LCAppContainer?, save: @escaping ([LCManagedApp]) -> Void) {
         _apps = State(initialValue: apps)
         _hiddenApps = State(initialValue: hiddenApps)
+        self.selectedContainer = selectedContainer
         self.save = save
     }
 
@@ -34,7 +37,9 @@ struct CustomAppSortView: View {
                     }
                         .foregroundStyle(.orange)
                 } footer: {
-                    Text("Reset restores alphabetical order. Tap Done to save.")
+                    Text("This will reset the custom sort order to alphabetical order.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Custom")
@@ -58,7 +63,7 @@ struct CustomAppSortView: View {
     private func row(_ app: LCManagedApp) -> some View {
         HStack {
             AppArtworkLoader(app: app) { image, _ in
-                AppArtworkView(image: image)
+                AppArtworkView(image: image, size: 60)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(app.name)
@@ -66,7 +71,7 @@ struct CustomAppSortView: View {
                 Text("\(app.version) - \(app.bundleIdentifier)")
                     .font(.system(size: versionSize))
                     .foregroundStyle(.secondary)
-                Text(app.containers.first { $0.id == app.defaultContainerID }?.name ?? String(localized: "No Data Folder"))
+                Text(selectedContainer(app)?.name ?? String(localized: "Data folder not created yet"))
                     .font(.system(size: containerSize))
                     .foregroundStyle(.secondary)
             }
