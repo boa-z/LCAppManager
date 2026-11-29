@@ -562,9 +562,13 @@ final class HostBridgeSmokeTests: XCTestCase {
     func testTweaksAndSettingsUseHostBridge() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
+        let fixture = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        let notificationsMarker = URL(fileURLWithPath: fixture).appendingPathComponent("notifications-cleared.txt")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: notificationsMarker.path))
+        defer { try? FileManager.default.removeItem(at: notificationsMarker) }
         let app = XCUIApplication()
         app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = try XCTUnwrap(environment["LCM_BRIDGE_DYLIB"])
-        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
+        app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = fixture
         app.launch()
 
         app.descendants(matching: .any).matching(identifier: "Tweaks").firstMatch.tap()
@@ -578,15 +582,29 @@ final class HostBridgeSmokeTests: XCTestCase {
 
         app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
         let preference = app.switches["host-preference-switchWithoutAsking"]
-        XCTAssertTrue(preference.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !preference.isHittable || preference.frame.midY > app.frame.maxY - 125 {
+            app.swipeUp()
+        }
+        XCTAssertTrue(preference.isHittable)
         let original = try XCTUnwrap(preference.value as? String)
-        let control = preference.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
+        let control = preference.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
         control.tap()
         let changed = NSPredicate(format: "value != %@", original)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: changed, object: preference)], timeout: 5), .completed)
         control.tap()
         let restored = NSPredicate(format: "value == %@", original)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: preference)], timeout: 5), .completed)
+
+        let clear = app.buttons["Clear Notifications"]
+        for _ in 0..<4 where !clear.isHittable { app.swipeUp() }
+        XCTAssertTrue(clear.isHittable)
+        clear.tap()
+        let notified = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            FileManager.default.fileExists(atPath: notificationsMarker.path)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [notified], timeout: 5), .completed)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
     @MainActor
@@ -954,6 +972,7 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
         app.launch()
         app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Multitask Mode allows you")).firstMatch.exists)
         app.buttons["Multitask"].tap()
         let autoLaunch = app.switches["host-multitask-autoLaunch"]
         XCTAssertTrue(autoLaunch.waitForExistence(timeout: 5))

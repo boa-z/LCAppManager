@@ -17,7 +17,6 @@ struct SettingsView: View {
     @State private var multipleInstances: HostMultipleInstances?
     @State private var jitSettings: HostJITSettings?
     @State private var canClearNotifications = false
-    @State private var confirmsNotificationsCleanup = false
     @State private var emulator: HostEmulatorPreference?
     @State private var launcher: (enabled: Bool, canEnable: Bool)?
     @State private var confirmsOriginalLauncher = false
@@ -59,8 +58,10 @@ struct SettingsView: View {
                                 MultipleLiveContainersView(settings: multipleInstances)
                             }
                         } else {
-                            Text("This is the second LiveContainer")
-                                .foregroundStyle(.secondary)
+                            NavigationLink("This is the second LiveContainer") {
+                                MultipleLiveContainersView(settings: multipleInstances)
+                            }
+                            .disabled(true)
                             NavigationLink("JITLess Diagnose") { SigningDiagnosticsView() }
                         }
                     } footer: {
@@ -70,6 +71,8 @@ struct SettingsView: View {
                 if hasMultitaskSettings {
                     Section {
                         NavigationLink("Multitask") { MultitaskSettingsView() }
+                    } footer: {
+                        Text("Multitask Mode allows you to open multiple apps at the same time. Convert your apps to Shared Apps to use them in this mode.")
                     }
                 }
                 if let settings = Binding($jitSettings) {
@@ -79,28 +82,32 @@ struct SettingsView: View {
                 if values != nil {
                     if values?[HostPreference.dynamicColors.rawValue] != nil {
                         Section {
-                            preference(.dynamicColors, title: "Dynamic Colors")
+                            preference(.dynamicColors, title: "Dynamic colors")
                             if #available(iOS 18.0, *), values?[HostPreference.darkModeIcon.rawValue] != nil {
-                                preference(.darkModeIcon, title: "Dark App Icons")
+                                preference(.darkModeIcon, title: "Dark Mode Icon")
                             }
                         } header: {
                             Text("Interface")
                         } footer: {
-                            Text("Use app icon colors in the app list.")
+                            Text("Enable dynamic colors for app boxes")
                         }
                     }
-                    Section("Miscellaneous") {
-                        preference(.frameShortcutIcons, title: "Frame Shortcut Icons")
+                    Section {
+                        preference(.frameShortcutIcons, title: "Frame Shortcut Icon")
+                    } header: {
+                        Text("Miscellaneous")
+                    } footer: {
+                        Text("Frame shortcut icons with LiveContainer icon.")
                     }
                     Section {
-                        preference(.switchWithoutAsking, title: "Switch Apps Without Asking")
+                        preference(.switchWithoutAsking, title: "Switch App Without Asking")
                     } footer: {
-                        Text("Switch to another Guest without showing the LiveContainer confirmation.")
+                        Text("By default, LiveContainer asks you before switching app. Enable this to switch app immediately. Any unsaved data will be lost.")
                     }
                     Section {
-                        preference(.openWebPageWithoutAsking, title: "Open Web Pages Without Asking")
+                        preference(.openWebPageWithoutAsking, title: "Always Open URL in Current App")
                     } footer: {
-                        Text("Allow LiveContainer to open web pages sent by a Guest without asking first.")
+                        Text("By default, LiveContainer asks you how to open a URL. Enable this to automatically open URL in current app.")
                     }
                     if values?[HostPreference.strictHiding.rawValue] != nil {
                         Section {
@@ -119,12 +126,12 @@ struct SettingsView: View {
                 }
                 if canClearNotifications {
                     Section {
-                        Button("Clear Notifications") { confirmsNotificationsCleanup = true }
+                        Button("Clear Notifications") { failed = !actions.clearHostNotifications() }
                     }
                 }
-                if hasStorageManagement || hasDataManagement {
+                if (hasStorageManagement && multipleInstances?.primary != false) || hasDataManagement {
                     Section {
-                        if hasStorageManagement {
+                        if hasStorageManagement && multipleInstances?.primary != false {
                             NavigationLink("Storage Management") { StorageManagementView() }
                         }
                         if hasDataManagement {
@@ -163,12 +170,6 @@ struct SettingsView: View {
             .confirmationDialog("Open Original LiveContainer?", isPresented: $confirmsOriginalLauncher, titleVisibility: .visible) {
                 Button("Open Original LiveContainer") { failed = !actions.openOriginalLauncher() }
                 Button("Cancel", role: .cancel) {}
-            }
-            .alert("Clear Notifications?", isPresented: $confirmsNotificationsCleanup) {
-                Button("Clear", role: .destructive) { failed = !actions.clearHostNotifications() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Remove delivered and scheduled notifications from LiveContainer and reset its badge.")
             }
             .sheet(isPresented: $showsDiagnostics) {
                 if let hostInfo {

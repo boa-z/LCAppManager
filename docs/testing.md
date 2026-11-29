@@ -23,6 +23,8 @@ xcodebuild -project LCAppManager.xcodeproj -scheme LCAppManager \
 
 The UI test runner targets iOS 17 or later. The simulator suite covers explicit demo mode, switching back to host mode, UI search, details, refresh, diagnostics, default disconnection and an environment-only host hint. The package suite covers name/identifier filtering and uses disposable temporary directories for filesystem checks. Malformed app metadata in a fixture is left opaque to the diagnostics probe.
 
+The settings bridge smoke test taps **Clear Notifications** once and checks that the simulated Host receives the command without a confirmation dialog. The fixture records the request without clearing real notifications. Verify badge and notification removal with disposable notifications on a signed Host.
+
 For a manual Simulator run, open **Host diagnostics → Browse Sample Apps**, or enable `--demo` in the shared scheme's Run arguments. Search for `example.atlas`, open the private and shared sample copies and compare their versions. Use Refresh and Host diagnostics. Select **Exit Demo Mode** to verify the screen shows **Disconnected** with no sample entries in a standalone simulator.
 
 In demo mode, open **Sort by → Custom**. Move one Atlas Reader copy above the other, save and relaunch. Check that their versions remain in the chosen order. Open **Rearrange**, tap **Reset**, then **Cancel** to keep the saved order. Repeat and tap **Done** to save the alphabetical order. On a matching Host, compare **Last Opened** and **Installation Date** to the native App Info dates. Apps with missing dates follow dated entries.

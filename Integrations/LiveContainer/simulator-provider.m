@@ -30,6 +30,16 @@ static BOOL fixtureProtectionSession;
 @end
 
 @implementation NSUserDefaults (LCManagerSimulatorCatalog)
++ (NSNumber *)lcManagerHostNotificationsV1:(NSString *)operation {
+    const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
+    if (!fixture) return @NO;
+    if ([operation isEqual:@"probe"]) return @YES;
+    if (![operation isEqual:@"clear"]) return @NO;
+    NSString *root = [NSString stringWithUTF8String:fixture];
+    NSString *marker = [root stringByAppendingPathComponent:@"notifications-cleared.txt"];
+    return @([@"clear" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+}
+
 + (NSDictionary *)lcManagerKeychainCleanupV1:(NSData *)request {
     const char *fixture = getenv("LCM_BRIDGE_FIXTURE");
     if (!fixture) {

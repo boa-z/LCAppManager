@@ -18,7 +18,7 @@ struct MultitaskSettingsView: View {
             if let settings {
                 Section {
                     if supportsNativeWindows, settings.mode != nil {
-                        Picker("Multitask Mode", selection: Binding(
+                        Picker("Multitasking Mode", selection: Binding(
                             get: { self.settings?.mode ?? .virtualWindow },
                             set: { accept(actions.setMultitaskMode($0)) }
                         )) {
@@ -27,14 +27,14 @@ struct MultitaskSettingsView: View {
                         }
                         .accessibilityIdentifier("host-multitask-mode")
                     }
-                    toggle(.autoLaunch, title: "Auto Launch in Multitask Mode")
+                    toggle(.autoLaunch, title: "Launch in Multitask Mode by Default")
                     if settings.mode != .nativeWindow {
-                        toggle(.maximized, title: "Launch Multitask Maximized")
+                        toggle(.maximized, title: "Maximized Multitask Window by Default")
                         if settings[.maximized] == true {
-                            toggle(.oneAppOnStage, title: "Only One App on Stage")
+                            toggle(.oneAppOnStage, title: "Single Window Mode")
                         }
-                        toggle(.autoEndPiP, title: "Automatically End Picture in Picture")
-                        toggle(.skipTerminatedScreen, title: "Skip Terminated Screen")
+                        toggle(.autoEndPiP, title: "Automatically End PiP Mode")
+                        toggle(.skipTerminatedScreen, title: "Skip terminated screen")
                         if settings[.skipTerminatedScreen] == true {
                             toggle(.restartTerminatedApp, title: "Restart app automatically after termination")
                         }
@@ -48,15 +48,19 @@ struct MultitaskSettingsView: View {
                             HStack {
                                 Text("Dock Width")
                                 Spacer()
-                                Text("\(Int(width)) px").foregroundStyle(.secondary)
+                                Text("\(Int(width))px")
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
                             }
                             Slider(value: Binding(
                                 get: { self.settings?.dockWidth ?? 80 },
                                 set: { accept(actions.setMultitaskDockWidth($0)) }
-                            ), in: 20...120, step: 1) {
+                            ), in: 20...120) {
                                 Text("Dock Width")
                             }
+                            .tint(.accentColor)
                         }
+                        .padding(.vertical, 4)
                         toggle(.hideCollapsedDock, title: "Hide Collapsed Dock")
                     }
                 }
