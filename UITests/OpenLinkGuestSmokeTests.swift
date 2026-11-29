@@ -75,6 +75,20 @@ final class OpenLinkGuestSmokeTests: XCTestCase {
         let host = try openManager(environment)
         let link = try XCTUnwrap(environment["LCM_OPEN_LINK_GUEST_URL"])
         submit(link, in: host)
+        if environment["LCM_OPEN_LINK_CANCEL_AUTH"] == "1" {
+            let authentication = XCUIApplication(bundleIdentifier: "com.apple.LocalAuthenticationUIService")
+            let cancel = authentication.buttons["Cancel"].firstMatch
+            guard cancel.waitForExistence(timeout: 10) else {
+                XCTFail(authentication.debugDescription)
+                return
+            }
+            cancel.tap()
+            let openLink = host.navigationBars["My Apps"].buttons["open-guest-link"]
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: openLink)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, host.debugDescription)
+            XCTAssertFalse(host.staticTexts["received-fixture-url"].exists)
+            return
+        }
         expectReceipt(link, in: host)
     }
 
