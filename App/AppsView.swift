@@ -509,7 +509,7 @@ struct AppsView: View {
         let protectedMatches = protectedApps.map {
             sortMode.sort(AppRepository.filter($0, query: query), customOrder: customOrder)
         }
-        if apps.isEmpty && protectedMatches?.isEmpty != false {
+        if snapshot.host.connection != .connected && apps.isEmpty && protectedMatches?.isEmpty != false {
             Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No apps available." : "No matching apps.")
                 .foregroundStyle(.secondary)
         }
@@ -527,10 +527,8 @@ struct AppsView: View {
         if supportsProtection {
             let previewIDs = Set(catalog.filter(\.isLocked).map(\.id))
             protectionSection(publicCount: apps.count, matches: protectedMatches?.filter { !previewIDs.contains($0.id) })
-        } else if !apps.isEmpty {
-            Text("Apps: \(apps.count)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        } else if snapshot.host.connection == .connected || !apps.isEmpty {
+            appCount(apps.count)
         }
         if snapshot.host.connection == .connected && !HostActionClient().canSwitchGuest {
             Text("Opening apps requires the LiveContainer Guest switching bridge.")
@@ -659,13 +657,19 @@ struct AppsView: View {
     @ViewBuilder
     private func protectionSection(publicCount: Int, matches: [LCManagedApp]?) -> some View {
         if let matches, protectionTarget == nil {
-            protectedRows("Hidden Apps", apps: matches.filter(\.isHidden))
-            protectedRows("Locked Apps", apps: matches.filter { !$0.isHidden })
-            if protectedApps?.isEmpty == true && publicCount > 0 {
-                Text("No hidden or locked apps.").foregroundStyle(.secondary)
+            let hasHiddenApps = protectedApps?.contains(where: \.isHidden) == true
+            if strictHiding == true || hasHiddenApps {
+                protectedRows("Hidden Apps", apps: matches.filter(\.isHidden))
+                if !hasHiddenApps {
+                    Text("Hide app in app settings.").foregroundStyle(.gray)
+                }
             }
-            Button("Conceal Protected Apps", action: closeProtection)
+            let locked = matches.filter { !$0.isHidden }
+            if !locked.isEmpty {
+                protectedRows("Locked Apps", apps: locked)
+            }
             appCount(publicCount + matches.count)
+                .accessibilityAction(named: Text("Conceal Protected Apps"), closeProtection)
         } else if let hiddenPlaceholderCount {
             if strictHiding != true && hiddenPlaceholderCount > 0 {
                 hiddenAppPlaceholders(count: hiddenPlaceholderCount)
@@ -673,9 +677,6 @@ struct AppsView: View {
             appCount(publicCount)
                 .onTapGesture(count: 3, perform: showProtectedApps)
                 .accessibilityAction(named: Text("Protected Apps"), showProtectedApps)
-            if protectionTarget != nil && protectedApps != nil {
-                Button("Conceal Protected Apps", action: closeProtection)
-            }
         } else {
             Button(action: showProtectedApps) {
                 Label("Protected Apps", systemImage: "lock.shield")
@@ -685,25 +686,24 @@ struct AppsView: View {
     }
 
     private func appCount(_ count: Int) -> some View {
-        Text("Apps: \(count)")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+        let text: LocalizedStringKey = count == 0 && query.isEmpty
+            ? "Press the Plus Button to Install Apps."
+            : count == 1 ? "\(count) App in total" : "\(count) Apps in total"
+        return Text(text)
+            .foregroundStyle(.gray)
             .accessibilityIdentifier("protected-app-count")
     }
 
-    @ViewBuilder
     private func protectedRows(_ title: LocalizedStringKey, apps: [LCManagedApp]) -> some View {
-        if !apps.isEmpty {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text(title)
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(apps) { app in
-                    protectedCard(app)
-                }
+        LazyVStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            ForEach(apps) { app in
+                protectedCard(app)
             }
-            .privacySensitive()
         }
+        .privacySensitive()
     }
 
     private func protectedCard(_ app: LCManagedApp) -> some View {
@@ -712,25 +712,27 @@ struct AppsView: View {
     }
 
     private func hiddenAppPlaceholders(count: Int) -> some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 8) {
             Text("Hidden Apps")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             ForEach(0..<count, id: \.self) { _ in
                 Button(action: showProtectedApps) {
-                    HStack(spacing: 12) {
+                    HStack {
                         RoundedRectangle(cornerRadius: 12)
                             .frame(width: 60, height: 60)
-                        VStack(alignment: .leading, spacing: 6) {
-                            RoundedRectangle(cornerRadius: 4).frame(width: 95, height: 14)
-                            RoundedRectangle(cornerRadius: 4).frame(width: 125, height: 10)
+                        VStack(alignment: .leading, spacing: 5) {
+                            RoundedRectangle(cornerRadius: 4).frame(width: 100, height: 16)
+                            RoundedRectangle(cornerRadius: 4).frame(width: 150, height: 12)
+                            RoundedRectangle(cornerRadius: 4).frame(width: 120, height: 8)
                         }
-                        Spacer(minLength: 0)
-                        Capsule().frame(width: 40, height: 28)
+                        Spacer()
+                        Capsule().frame(width: 70, height: 32)
                     }
-                    .foregroundStyle(.secondary.opacity(0.25))
-                    .padding(12)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                    .foregroundStyle(.gray.opacity(0.3))
+                    .padding()
+                    .frame(height: 88)
+                    .background(.gray.opacity(0.1), in: RoundedRectangle(cornerRadius: 22))
                     .accessibilityHidden(true)
                 }
                 .buttonStyle(.plain)

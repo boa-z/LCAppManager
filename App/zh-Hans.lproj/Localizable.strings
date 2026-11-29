@@ -93,6 +93,14 @@
 "LiveContainer will try to acquire JIT permission before launching the app.\nAn JavaScript file passed to StikDebug when JIT launching the app." = "在启动App前LiveContainer会尝试获取JIT权限。\n在带JIT启动时传递给StikDebug的脚本";
 "Lock App" = "锁定App";
 "Hide App" = "隐藏App";
+"Hidden Apps" = "隐藏App";
+"Hide app in app settings." = "在App设置中可隐藏App";
+"Press the Plus Button to Install Apps." = "点击加号按钮安装App";
+"%lld App in total" = "共%lld个App";
+"%lld Apps in total" = "共%lld个App";
+"Unlock Hidden Apps" = "解锁隐藏App";
+"Protected Apps" = "受保护的App";
+"Conceal Protected Apps" = "收起受保护的App";
 "To completely hide apps, enable Strict Hiding mode in settings." = "要完全隐藏App，请在设置中启用严格隐藏模式。";
 "No" = "否";
 "Yes" = "是";

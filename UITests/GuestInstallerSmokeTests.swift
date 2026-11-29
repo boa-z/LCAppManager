@@ -108,7 +108,7 @@ final class GuestInstallerSmokeTests: XCTestCase {
         let app = host.buttons.containing(NSPredicate(format: "identifier CONTAINS %@", "app-Private-\(directory)")).firstMatch
         XCTAssertTrue(app.exists)
         XCTAssertFalse(app.label.contains("Private · \(version)"))
-        let count = host.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Apps: ")).firstMatch.label
+        let count = host.staticTexts["protected-app-count"].label
 
         host.navigationBars["My Apps"].buttons["Add"].tap()
         host.buttons["Install IPA File"].tap()
@@ -133,6 +133,6 @@ final class GuestInstallerSmokeTests: XCTestCase {
         let expectedVersion = NSPredicate(format: "label CONTAINS %@", "Private · \(version)")
         let updated = XCTNSPredicateExpectation(predicate: expectedVersion, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 15), .completed)
-        XCTAssertTrue(host.staticTexts[count].exists)
+        XCTAssertEqual(host.staticTexts["protected-app-count"].label, count)
     }
 }

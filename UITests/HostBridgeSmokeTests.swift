@@ -250,7 +250,8 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hidden Apps"].exists, app.debugDescription)
         XCTAssertTrue(protection.isHittable, app.debugDescription)
         protection.tap()
-        let target = app.descendants(matching: .any)["protected-app-Private-Launch & Read.app"].firstMatch
+        let target = app.staticTexts.matching(identifier: "protected-app-Private-Launch & Read.app")
+            .matching(NSPredicate(format: "label == %@", "Launch & Read")).firstMatch
         for _ in 0..<3 where !target.isHittable {
             app.swipeUp()
         }
@@ -270,6 +271,8 @@ final class HostBridgeSmokeTests: XCTestCase {
         XCTAssertEqual(route?.queryItems?.first(where: { $0.name == "container-folder-name" })?.value, "daily")
         XCTAssertFalse(card.exists)
 
+        for _ in 0..<5 where !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.isHittable, app.debugDescription)
         target.press(forDuration: 1)
         XCTAssertFalse(app.buttons["Lock App"].exists)
         XCTAssertFalse(app.buttons["Hide App"].exists)
@@ -329,11 +332,8 @@ final class HostBridgeSmokeTests: XCTestCase {
         toggleSetting("app-lock", in: app)
         app.navigationBars.buttons["My Apps"].tap()
         XCTAssertTrue(target.waitForNonExistence(timeout: 6), app.debugDescription)
-        let conceal = app.buttons["Conceal Protected Apps"]
-        for _ in 0..<3 where !conceal.isHittable {
-            app.swipeUp()
-        }
-        conceal.tap()
+        app.tabBars.buttons["Settings"].tap()
+        app.tabBars.buttons["Apps"].tap()
         for _ in 0..<6 where !card.isHittable {
             app.swipeDown()
         }
@@ -356,6 +356,7 @@ final class HostBridgeSmokeTests: XCTestCase {
 
     @MainActor
     func testStrictHidingUsesTheAppCountToAuthenticate() throws {
+        continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_BRIDGE_DYLIB"] != nil)
         let app = XCUIApplication()
@@ -363,33 +364,38 @@ final class HostBridgeSmokeTests: XCTestCase {
         app.launchEnvironment["LCM_BRIDGE_FIXTURE"] = try XCTUnwrap(environment["LCM_BRIDGE_FIXTURE"])
         app.launch()
 
-        app.tabBars.buttons["Settings"].tap()
         let strict = app.switches["host-preference-strictHiding"]
-        XCTAssertTrue(strict.waitForExistence(timeout: 8), app.debugDescription)
-        let switchTarget = strict.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        app.tabBars.buttons["Settings"].tap()
+        for _ in 0..<6 where !strict.isHittable { app.swipeUp() }
+        XCTAssertTrue(strict.isHittable, app.debugDescription)
         if strict.value as? String != "1" {
-            switchTarget.tap()
+            toggleSetting("host-preference-strictHiding", in: app)
         }
         XCTAssertEqual(strict.value as? String, "1")
         app.tabBars.buttons["Apps"].tap()
 
         let count = app.staticTexts["protected-app-count"]
-        for _ in 0..<5 where !count.isHittable {
+        for _ in 0..<8 where !count.isHittable {
             app.swipeUp()
         }
         XCTAssertTrue(count.isHittable, app.debugDescription)
         XCTAssertFalse(app.staticTexts["Hidden Apps"].exists)
         XCTAssertFalse(app.buttons["Unlock Hidden Apps"].firstMatch.exists)
         count.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-        XCTAssertTrue(app.buttons["Conceal Protected Apps"].waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["Hidden Apps"].exists)
+        let hidden = app.staticTexts["Hidden Apps"]
+        XCTAssertTrue(hidden.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.buttons["Conceal Protected Apps"].exists)
+        for _ in 0..<4 where !count.isHittable { app.swipeUp() }
+        count.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(hidden.exists, app.debugDescription)
         app.tabBars.buttons["Settings"].tap()
         app.tabBars.buttons["Apps"].tap()
-        XCTAssertFalse(app.buttons["Conceal Protected Apps"].exists)
-        XCTAssertFalse(app.staticTexts["Hidden Apps"].exists)
+        XCTAssertFalse(hidden.exists)
         app.tabBars.buttons["Settings"].tap()
+        for _ in 0..<6 where !strict.isHittable { app.swipeUp() }
+        XCTAssertTrue(strict.isHittable, app.debugDescription)
         if strict.value as? String == "1" {
-            switchTarget.tap()
+            toggleSetting("host-preference-strictHiding", in: app)
         }
         XCTAssertEqual(strict.value as? String, "0")
         app.tabBars.buttons["Apps"].tap()

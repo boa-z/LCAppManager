@@ -633,6 +633,79 @@ final class AppSettingsGuestSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCancellingAuthenticationKeepsHiddenAppConcealed() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_APP_SETTINGS_CANCEL_AUTH"] == "1")
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
+        let guest = try XCTUnwrap(environment["LCM_APP_SETTINGS_GUEST"])
+        host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
+        let placeholder = host.buttons["Unlock Hidden Apps"].firstMatch
+        reveal(placeholder, in: host)
+        XCTAssertFalse(card.exists)
+        placeholder.tap()
+        let authentication = XCUIApplication(bundleIdentifier: "com.apple.LocalAuthenticationUIService")
+        let cancel = authentication.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8), authentication.debugDescription)
+        cancel.tap()
+        let retry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: placeholder)
+        XCTAssertEqual(XCTWaiter.wait(for: [retry], timeout: 8), .completed)
+        XCTAssertFalse(card.exists)
+    }
+
+    @MainActor
+    func testUnhideAndUnlockRestoreTheAppToMyApps() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["LCM_RESTORE_HIDDEN_DIRECTORY"] != nil)
+        let host = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_APP_SETTINGS_HOST"]))
+        let fixture = try XCTUnwrap(environment["LCM_APP_SETTINGS_FIXTURE"])
+        let guest = try XCTUnwrap(environment["LCM_APP_SETTINGS_GUEST"])
+        let directory = try XCTUnwrap(environment["LCM_RESTORE_HIDDEN_DIRECTORY"])
+        host.launchArguments = ["-selected", guest, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        host.launch()
+
+        let card = host.staticTexts.matching(NSPredicate(format: "label == %@", fixture)).firstMatch
+        let placeholder = host.buttons["Unlock Hidden Apps"].firstMatch
+        reveal(placeholder, in: host)
+        XCTAssertFalse(card.exists)
+        placeholder.tap()
+        reveal(card, in: host)
+        card.press(forDuration: 1)
+        host.buttons["Settings"].firstMatch.tap()
+        let hide = host.switches["app-hide"]
+        reveal(hide, in: host)
+        XCTAssertEqual(hide.value as? String, "1")
+        bringSwitchAboveTabBar(hide, in: host)
+        tapSwitch(hide)
+        XCTAssertTrue(host.navigationBars["My Apps"].waitForExistence(timeout: 8))
+
+        host.tabBars.buttons["Settings"].tap()
+        host.tabBars.buttons["Apps"].tap()
+        let lockedRun = host.buttons["run-locked-Private-\(directory)"]
+        for _ in 0..<6 where !lockedRun.isHittable { host.swipeDown() }
+        XCTAssertTrue(lockedRun.isHittable, host.debugDescription)
+        card.press(forDuration: 1)
+        host.buttons["Settings"].firstMatch.tap()
+        let lock = host.switches["app-lock"]
+        reveal(lock, in: host)
+        XCTAssertEqual(lock.value as? String, "1")
+        XCTAssertEqual(hide.value as? String, "0")
+        bringSwitchAboveTabBar(lock, in: host)
+        tapSwitch(lock)
+        expectSwitchValue(lock, "0")
+        XCTAssertFalse(hide.exists)
+        XCTAssertTrue(host.navigationBars[fixture].exists)
+        host.navigationBars.buttons["My Apps"].tap()
+        XCTAssertTrue(host.buttons["run-Private-\(directory)"].waitForExistence(timeout: 8))
+        XCTAssertFalse(lockedRun.exists)
+    }
+
+    @MainActor
     func testAppSettingsUseSimplifiedChineseLabels() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless(environment["LCM_APP_SETTINGS_ZH_HANS"] == "1")
