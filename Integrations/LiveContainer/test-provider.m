@@ -2352,6 +2352,33 @@ int main(int argc, char *argv[]) {
               !LCMGuestLaunchURL(visible, home.path, group.path, @"livecontainer2", NO) &&
               !LCMGuestLaunchURL(locked, home.path, group.path, @"livecontainer2", NO),
               @"Copied launch URL mutated storage or bypassed visibility or scope checks");
+        MakeApp(sharedRoot, @"First Shared Launch", @{@"LCPatchRevision": @6});
+        NSData *firstShared = [@"{\"scope\":\"shared\",\"directory\":\"First Shared Launch.app\",\"bundleIdentifier\":\"test.reader\"}"
+                               dataUsingEncoding:NSUTF8StringEncoding];
+        NSURL *firstSharedMetadata = [sharedRoot URLByAppendingPathComponent:@"First Shared Launch.app/LCAppInfo.plist"];
+        NSDictionary *emptyShared = [NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata];
+        Check(LCMGuestLaunchURL(firstShared, home.path, group.path, @"livecontainer2", NO) &&
+              [emptyShared isEqual:[NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata]],
+              @"Generating a shared launch URL created a container");
+        int sharedDataLock = LCMOpenDataRoot(home.path, group.path, @"shared", YES);
+        Check(sharedDataLock >= 0 && flock(sharedDataLock, LOCK_EX | LOCK_NB) == 0 &&
+              !LCMGuestSwitchURL(firstShared, home.path, group.path, @"livecontainer2") &&
+              [emptyShared isEqual:[NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata]],
+              @"First shared launch ignored the container allocation lock");
+        close(sharedDataLock);
+        NSURL *firstSharedRoute = LCMGuestSwitchURL(firstShared, home.path, group.path, @"livecontainer2");
+        NSDictionary *firstSharedBinding = [NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata];
+        NSString *firstSharedID = firstSharedBinding[@"LCDataUUID"];
+        NSURL *firstSharedData = [group URLByAppendingPathComponent:@"LiveContainer/Data/Application"];
+        NSDictionary *firstSharedContainer = firstSharedID ? [NSDictionary dictionaryWithContentsOfURL:
+            [[firstSharedData URLByAppendingPathComponent:firstSharedID] URLByAppendingPathComponent:@"LCContainerInfo.plist"]] : nil;
+        Check([firstSharedRoute.scheme isEqual:@"livecontainer2"] &&
+              [[NSUUID alloc] initWithUUIDString:firstSharedID ?: @""] &&
+              [[firstSharedBinding[@"LCContainers"] valueForKey:@"folderName"] isEqual:@[firstSharedID]] &&
+              [firstSharedContainer[@"appIdentifier"] isEqual:@"test.reader"] &&
+              LCMGuestSwitchURL(firstShared, home.path, group.path, @"livecontainer2") &&
+              [firstSharedBinding isEqual:[NSDictionary dictionaryWithContentsOfURL:firstSharedMetadata]],
+              @"Secondary launch did not create and reuse a single shared default container");
         MakeApp(privateRoot, @"Launch & Read", @{
             @"LCPatchRevision": @6, @"LCDataUUID": @"daily",
             @"LCContainers": @[@{@"folderName": @"daily", @"name": @"Daily"},

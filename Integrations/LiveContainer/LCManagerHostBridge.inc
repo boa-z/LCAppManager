@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1293,7 +1294,9 @@ static BOOL LCMUpdateAppSettings(int directory, NSDictionary *request, NSString 
             if (dataRoot < 0) {
                 return NO;
             }
-            BOOL created = LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"], identity);
+            BOOL created = flock(dataRoot, LOCK_EX | LOCK_NB) == 0 &&
+                [original isEqual:LCMReadPlist(directory, "LCAppInfo.plist")] &&
+                LCMCreateContainer(directory, dataRoot, original, records, name, entry[@"bundleIdentifier"], identity);
             close(dataRoot);
             return created;
         }
@@ -1625,9 +1628,6 @@ static NSURL *LCMGuestLaunchURLWithProtection(NSData *data, NSString *hostHome, 
             }
             [queryItems addObject:[NSURLQueryItem queryItemWithName:@"container-folder-name" value:identity]];
         } else if (prepareContainer && [app[@"containers"] count] == 0) {
-            if ([scope isEqual:@"shared"] && ![scheme.lowercaseString isEqual:@"livecontainer"]) {
-                return nil;
-            }
             NSMutableDictionary *prepare = [request mutableCopy];
             prepare[@"operation"] = @"prepareFirstContainer";
             prepare[@"expectedContainers"] = @[];
