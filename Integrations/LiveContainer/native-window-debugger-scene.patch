@@ -1,0 +1,159 @@
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+index 2e79486..19cd3e4 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
++++ b/LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m
+@@ -35 +35,2 @@ - (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundl
+-    [MultitaskDockManager.shared.windowHostingView addSubview:self.view];
++    MultitaskDockManager *dock = MultitaskDockManager.shared;
++    rootVC = [dock presentationRootWithPreferred:rootVC];
+@@ -36,0 +38 @@ - (instancetype)initWindowName:(NSString *)windowName bundleId:(NSString *)bundl
++    [dock.windowHostingView addSubview:self.view];
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+index d911aaa..0c66217 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerMultitask.swift
+@@ -263,2 +263,2 @@ final class LCManagerMultitask: NSObject {
+-                let requestJIT: ((Int) async -> Bool)? = debugger.map { debugger in
+-                    { pid in
++                let requestJIT: ((Int, UIViewController?) async -> Bool)? = debugger.map { debugger in
++                    { pid, rootController in
+@@ -271 +271,2 @@ final class LCManagerMultitask: NSObject {
+-                            return await launchDebuggerGuest(url, hostDocuments: hostDocuments, resolve: debuggerGuest) {
++                            return await launchDebuggerGuest(url, hostDocuments: hostDocuments, rootController: rootController,
++                                                           resolve: debuggerGuest) {
+@@ -306 +307 @@ final class LCManagerMultitask: NSObject {
+-                if let requestJIT, !(await requestJIT(pid.intValue)) {
++                if let requestJIT, !(await requestJIT(pid.intValue, nil)) {
+@@ -317,0 +319 @@ final class LCManagerMultitask: NSObject {
++                                            rootController: UIViewController?,
+@@ -351 +353,2 @@ final class LCManagerMultitask: NSObject {
+-                  LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil else { return false }
++                  LCSharedUtils.getContainerUsingLCScheme(withFolderName: container) == nil,
++                  rootController == nil || rootController?.viewIfLoaded?.window != nil else { return false }
+@@ -353 +356,2 @@ final class LCManagerMultitask: NSObject {
+-                app.displayName(), bundleId: directory, dataUUID: container, appInfo: app, launchURL: link, onRestart: nil)
++                app.displayName(), bundleId: directory, dataUUID: container, appInfo: app, launchURL: link,
++                rootController: rootController, onRestart: nil)
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+index c593200..26dc681 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/LCManagerNativeWindow.swift
+@@ -16 +16,2 @@ final class LCManagerNativeWindow: NSObject {
+-        var requestJIT: ((Int) async -> Bool)?
++        var requestJIT: ((Int, UIViewController?) async -> Bool)?
++        var pendingJITPID: Int32?
+@@ -21 +22 @@ final class LCManagerNativeWindow: NSObject {
+-             requestJIT: ((Int) async -> Bool)?,
++             requestJIT: ((Int, UIViewController?) async -> Bool)?,
+@@ -35,0 +37 @@ final class LCManagerNativeWindow: NSObject {
++        private let didAttach: () -> Void
+@@ -38 +40 @@ final class LCManagerNativeWindow: NSObject {
+-        init(ticket: String, title: String) {
++        init(ticket: String, title: String, didAttach: @escaping () -> Void) {
+@@ -40,0 +43 @@ final class LCManagerNativeWindow: NSObject {
++            self.didAttach = didAttach
+@@ -53,0 +57 @@ final class LCManagerNativeWindow: NSObject {
++                didAttach()
+@@ -82 +86 @@ final class LCManagerNativeWindow: NSObject {
+-                        requestJIT: ((Int) async -> Bool)?,
++                        requestJIT: ((Int, UIViewController?) async -> Bool)?,
+@@ -95,0 +100,13 @@ final class LCManagerNativeWindow: NSObject {
++        let dispatchJIT: () -> Void = { [weak window] in
++            Task { @MainActor in
++                guard let window, windows[ticket] === window,
++                      let request = window.requestJIT, let pid = window.pendingJITPID,
++                      window.controller?.pid == pid,
++                      let root = window.attachment?.window?.rootViewController else { return }
++                window.requestJIT = nil
++                window.pendingJITPID = nil
++                if !(await request(Int(pid), root)), windows[ticket] === window {
++                    status("The guest window opened, but LiveContainer could not send its process to the JIT debugger.")
++                }
++            }
++        }
+@@ -110,8 +127,3 @@ final class LCManagerNativeWindow: NSObject {
+-                if error == nil, let requestJIT = window.requestJIT {
+-                    window.requestJIT = nil
+-                    Task { @MainActor in
+-                        guard windows[ticket] === window, pid > 0, window.controller?.pid == pid else { return }
+-                        if !(await requestJIT(Int(pid))), windows[ticket] === window {
+-                            status("The guest window opened, but LiveContainer could not send its process to the JIT debugger.")
+-                        }
+-                    }
++                if error == nil, pid > 0, window.requestJIT != nil {
++                    window.pendingJITPID = pid
++                    dispatchJIT()
+@@ -132 +144 @@ final class LCManagerNativeWindow: NSObject {
+-        let attachment = SceneAttachment(ticket: ticket, title: window.title)
++        let attachment = SceneAttachment(ticket: ticket, title: window.title, didAttach: dispatchJIT)
+diff --git a/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift b/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
+index 48b484c..7cf3650 100644
+--- a/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
++++ b/LiveContainerSwiftUI/MultitaskSupport/MultitaskDockView.swift
+@@ -273 +273,11 @@ class AppInfoProvider {
+-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
++        windowHostingView.window ?? (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
++    }
++
++    @objc public func presentationRoot(preferred root: UIViewController) -> UIViewController {
++        if let mountedRoot = windowHostingView.window?.rootViewController {
++            return mountedRoot
++        }
++        root.loadViewIfNeeded()
++        windowHostingView.frame = root.view.bounds
++        root.view.addSubview(windowHostingView)
++        return root
+@@ -289 +299,3 @@ class AppInfoProvider {
+-        keyWindow!.rootViewController!.view.subviews.first!.addSubview(self.windowHostingView)
++        if let root = keyWindow?.rootViewController, let content = root.viewIfLoaded?.subviews.first {
++            content.addSubview(windowHostingView)
++        }
+@@ -592 +604 @@ class AppInfoProvider {
+-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
++        guard let windowScene = keyWindow?.windowScene else {
+@@ -779,2 +791 @@ class AppInfoProvider {
+-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+-              let keyWindow = windowScene.windows.first else { return }
++        guard let keyWindow else { return }
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.h b/LiveContainerSwiftUI/Utilities/LCUtils.h
+index 6d802d7..235bee8 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.h
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.h
+@@ -48,0 +49,7 @@ uint32_t dyld_get_sdk_version(const struct mach_header* mh);
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            launchURL:(NSString * _Nullable)launchURL rootController:(UIViewController * _Nullable)rootController
++                            onRestart:(void (^)(void))onRestart
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler
++    NS_SWIFT_UI_ACTOR NS_SWIFT_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:launchURL:rootController:onRestart:completion:))
++    NS_SWIFT_ASYNC_NAME(launchVirtualMultitaskGuestApp(_:bundleId:dataUUID:appInfo:launchURL:rootController:onRestart:)) API_AVAILABLE(ios(16.0));
+diff --git a/LiveContainerSwiftUI/Utilities/LCUtils.m b/LiveContainerSwiftUI/Utilities/LCUtils.m
+index 7ac1b93..8951105 100644
+--- a/LiveContainerSwiftUI/Utilities/LCUtils.m
++++ b/LiveContainerSwiftUI/Utilities/LCUtils.m
+@@ -105,5 +105,16 @@ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSStrin
+-    UIViewController *rootVC = nil;
+-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+-        if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:UIWindowScene.class]) {
+-            rootVC = ((UIWindowScene *)scene).keyWindow.rootViewController;
+-            if (rootVC) break;
++    [self launchVirtualMultitaskGuestApp:displayName bundleId:bundleId dataUUID:dataUUID appInfo:appInfo
++                              launchURL:launchURL rootController:nil onRestart:onRestart completionHandler:completionHandler];
++}
++
+++ (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSString *)bundleId
++                             dataUUID:(NSString *)dataUUID appInfo:(LCAppInfo *)appInfo
++                            launchURL:(NSString *)launchURL rootController:(UIViewController *)rootController
++                            onRestart:(void (^)(void))onRestart
++                    completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
++    UIViewController *rootVC = rootController;
++    if (!rootVC) {
++        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
++            if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:UIWindowScene.class]) {
++                rootVC = ((UIWindowScene *)scene).keyWindow.rootViewController;
++                if (rootVC) break;
++            }
+@@ -125 +136,2 @@ + (void)launchVirtualMultitaskGuestApp:(NSString *)displayName bundleId:(NSStrin
+-    launcher.view.center = rootVC.view.center;
++    UIView *content = launcher.view.superview;
++    launcher.view.center = CGPointMake(CGRectGetMidX(content.bounds), CGRectGetMidY(content.bounds));

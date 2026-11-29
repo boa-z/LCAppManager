@@ -63,8 +63,10 @@ struct AppDetailView: View {
                 statisticsSection
             }
         }
-        .modifier(NewDataFolderPresentation(isPresented: $showsNewContainer, name: $newContainerName,
-                                            create: createContainer))
+        .background {
+            NewContainerView(isPresented: $showsNewContainer, name: $newContainerName, create: createContainer)
+                .allowsHitTesting(false)
+        }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isSaving || updatingProtection)
@@ -328,27 +330,6 @@ struct AppDetailView: View {
             await reload()
             isSaving = false
             saveFailed = !saved
-        }
-    }
-}
-
-private struct NewDataFolderPresentation: ViewModifier {
-    @Binding var isPresented: Bool
-    @Binding var name: String
-    let create: () -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 16, *) {
-            content.alert("Enter the name of new folder", isPresented: $isPresented) {
-                TextField("", text: $name).accessibilityIdentifier("container-name")
-                Button("OK", action: create)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf16.count > 1024)
-                Button("Cancel", role: .cancel) {}
-            }
-        } else {
-            content.sheet(isPresented: $isPresented) {
-                NewContainerView(name: $name, create: create)
-            }
         }
     }
 }

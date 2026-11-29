@@ -106,6 +106,15 @@ final class MultitaskGuestSmokeTests: XCTestCase {
         let receipt = try XCTUnwrap(environment["LCM_MULTITASK_JIT_RECEIPT"])
         let script = try XCTUnwrap(environment["LCM_MULTITASK_JIT_SCRIPT"])
         let usesStos = environment["LCM_MULTITASK_JIT_STOS"] == "1"
+        let receiptFolder = URL(fileURLWithPath: receipt).deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: receiptFolder.path) else {
+            XCTFail("Resolve the debugger fixture’s receipt directory again after installing the Simulator Host.")
+            return
+        }
+        guard (try? String(contentsOfFile: receipt, encoding: .utf8))?.isEmpty != false else {
+            XCTFail("Clear the old debugger fixture receipt before running this test.")
+            return
+        }
         host.launchArguments = ["-selected", manager, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         host.launch()
 
@@ -115,7 +124,10 @@ final class MultitaskGuestSmokeTests: XCTestCase {
         let received = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (try? String(contentsOfFile: receipt, encoding: .utf8))?.isEmpty == false
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 20), .completed, host.debugDescription)
+        guard XCTWaiter.wait(for: [received], timeout: 20) == .completed else {
+            XCTFail("The debugger did not write a receipt. \(host.debugDescription)")
+            return
+        }
         let rawURL = try String(contentsOfFile: receipt, encoding: .utf8)
         let route = try XCTUnwrap(URLComponents(string: rawURL))
         XCTAssertEqual(route.scheme, usesStos ? "stosdebug" : "stikjit")
