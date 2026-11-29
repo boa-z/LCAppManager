@@ -15,6 +15,7 @@ struct AppsView: View {
     @State private var refreshRequest: UUID?
     @State private var showsHost = false
     @State private var showsInstall = false
+    @State private var presentedInstallURL: URL?
     @State private var showsFilePicker = false
     @State private var isFilePickerOnScreen = false
     @State private var pickedArchive: URL?
@@ -189,11 +190,12 @@ struct AppsView: View {
         }
         .task(id: sourceInstallURL) {
             if sourceInstallURL != nil {
-                if isStagingInstall || installFraction != nil || localInstallReady || showsInstallChoices || needsHostReview {
-                    sourceInstallURL = nil
-                } else {
+                if !showsInstall && !showsFilePicker && !isStagingInstall && installFraction == nil &&
+                    !localInstallReady && !showsInstallChoices && !needsHostReview {
+                    presentedInstallURL = sourceInstallURL
                     showsInstall = true
                 }
+                sourceInstallURL = nil
             }
         }
         .toolbar {
@@ -346,7 +348,7 @@ struct AppsView: View {
             }
         }
         .sheet(isPresented: $showsInstall, onDismiss: downloadSheetDidDismiss) {
-            InstallURLView(initialURL: sourceInstallURL) { file in
+            InstallURLView(initialURL: presentedInstallURL) { file in
                 downloadedArchive = file
             }
         }
@@ -434,14 +436,15 @@ struct AppsView: View {
 
     @MainActor
     private func downloadSheetDidDismiss() {
-        sourceInstallURL = nil
+        let wasRequested = presentedInstallURL != nil
+        presentedInstallURL = nil
         guard let file = downloadedArchive else { return }
         downloadedArchive = nil
-        stageArchive(file, downloaded: true)
+        stageArchive(file, downloaded: true, installImmediately: wasRequested)
     }
 
     @MainActor
-    private func stageArchive(_ url: URL, downloaded: Bool) {
+    private func stageArchive(_ url: URL, downloaded: Bool, installImmediately: Bool = false) {
         isStagingInstall = true
         installError = nil
         installArchiveName = url.lastPathComponent
@@ -454,7 +457,11 @@ struct AppsView: View {
             isStagingInstall = false
             if accepted {
                 if client.canInstallInPlace {
-                    localInstallReady = true
+                    if installImmediately {
+                        installArchive()
+                    } else {
+                        localInstallReady = true
+                    }
                 } else {
                     needsHostReview = true
                 }

@@ -3,7 +3,9 @@ import SwiftUI
 
 struct InstallURLView: View {
     let didDownload: (URL) -> Void
+    private let initialURL: URL?
     @State private var input: String
+    @State private var startedInitialDownload = false
     @State private var rejected = false
     @State private var downloadTask: Task<Void, Never>?
     @State private var activeDownloadDirectory: URL?
@@ -12,6 +14,7 @@ struct InstallURLView: View {
     @Environment(\.dismiss) private var dismiss
 
     init(initialURL: URL?, didDownload: @escaping (URL) -> Void) {
+        self.initialURL = initialURL
         self.didDownload = didDownload
         _input = State(initialValue: initialURL?.absoluteString ?? "")
     }
@@ -39,7 +42,10 @@ struct InstallURLView: View {
                     } else {
                         ProgressView("Downloading IPA…")
                     }
-                    Button("Cancel Download", role: .cancel) { downloadTask?.cancel() }
+                    Button("Cancel Download", role: .cancel) {
+                        downloadTask?.cancel()
+                        if initialURL != nil { dismiss() }
+                    }
                 } else if HostActionClient().canInstallInPlace {
                     Button("Download") { beginDownload() }
                         .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -64,6 +70,11 @@ struct InstallURLView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .task {
+            guard initialURL != nil, !startedInitialDownload, HostActionClient().canInstallInPlace else { return }
+            startedInitialDownload = true
+            beginDownload()
+        }
         .interactiveDismissDisabled(downloadTask != nil)
         .onDisappear { downloadTask?.cancel() }
     }

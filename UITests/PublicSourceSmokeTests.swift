@@ -138,29 +138,30 @@ final class PublicSourceSmokeTests: XCTestCase {
     @MainActor
     func testInlineSourceOpensHostInstall() throws {
         let environment = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(environment["LCM_PUBLIC_SOURCE_HOST"] != nil)
+        try XCTSkipUnless(environment["LCM_SOURCE_INSTALL_URL"] != nil)
         let app = XCUIApplication(bundleIdentifier: try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_HOST"]))
         app.launchArguments = ["-selected", try XCTUnwrap(environment["LCM_PUBLIC_SOURCE_GUEST"]),
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let tab = app.descendants(matching: .any).matching(identifier: "Sources").firstMatch
         tab.tap()
-        let url = "https://apps.altstore.io/"
+        let url = try XCTUnwrap(environment["LCM_SOURCE_INSTALL_URL"])
         let source = app.buttons["source-\(url)"]
         if !source.exists { addSource(url, to: app) }
         XCTAssertTrue(source.waitForExistence(timeout: 30))
-        let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("com.rileytestut.Delta")
-        let install = app.buttons["Install Delta"].firstMatch
+        source.tap()
+        let install = app.buttons["Install Source Install Fixture"].firstMatch
         XCTAssertTrue(install.waitForExistence(timeout: 20))
         install.tap()
-        XCTAssertTrue(app.navigationBars["Install from URL"].waitForExistence(timeout: 10))
-        let input = app.textFields["ipa-url"]
-        let installURL = try XCTUnwrap(URL(string: try XCTUnwrap(input.value as? String)))
-        XCTAssertEqual(installURL.scheme, "https")
-        XCTAssertTrue(app.buttons["Download"].isEnabled)
-        app.buttons["Done"].tap()
+        let choices = app.alerts["Installation"]
+        XCTAssertTrue(choices.buttons["Install as New App"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.alerts["Install IPA?"].exists)
+        let directory = try XCTUnwrap(environment["LCM_SOURCE_INSTALL_DIRECTORY"])
+        XCTAssertTrue(choices.buttons[directory].exists)
+        choices.buttons[directory].tap()
+        let updated = app.buttons.containing(NSPredicate(format: "identifier CONTAINS %@", "app-Private-\(directory)")).firstMatch
+        let version = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Private · 2.0"), object: updated)
+        XCTAssertEqual(XCTWaiter.wait(for: [version], timeout: 20), .completed, app.debugDescription)
     }
 
     @MainActor
@@ -198,7 +199,8 @@ final class PublicSourceSmokeTests: XCTestCase {
         install.tap()
         XCTAssertTrue(app.navigationBars["Install from URL"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["ipa-url"].value as? String, expected)
-        XCTAssertTrue(app.buttons["Download"].isEnabled)
+        XCTAssertTrue(app.staticTexts["The download server returned HTTP 404."].waitForExistence(timeout: 12),
+                      app.debugDescription)
         app.buttons["Done"].tap()
     }
 
