@@ -146,6 +146,27 @@ final class PublicSourceSmokeTests: XCTestCase {
         let tab = app.descendants(matching: .any).matching(identifier: "Sources").firstMatch
         tab.tap()
         let url = try XCTUnwrap(environment["LCM_SOURCE_INSTALL_URL"])
+        let directory = try XCTUnwrap(environment["LCM_SOURCE_INSTALL_DIRECTORY"])
+        if let cancellationURL = environment["LCM_SOURCE_CANCEL_URL"] {
+            let slowSource = app.buttons["source-\(cancellationURL)"]
+            if !slowSource.exists { addSource(cancellationURL, to: app) }
+            slowSource.tap()
+            let install = app.buttons["Install Source Cancel Fixture"]
+            XCTAssertTrue(install.waitForExistence(timeout: 10), app.debugDescription)
+            install.tap()
+            let cancel = app.buttons["Cancel Download"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10), app.debugDescription)
+            cancel.tap()
+            XCTAssertTrue(app.navigationBars["My Apps"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.alerts["Installation"].exists)
+            XCTAssertFalse(app.alerts["Install IPA?"].exists)
+            let original = app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND label BEGINSWITH %@", "app-Private-\(directory)", "1.0 - "
+            )).firstMatch
+            XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+            tab.tap()
+            removeSource(slowSource, from: app)
+        }
         let source = app.buttons["source-\(url)"]
         if !source.exists { addSource(url, to: app) }
         XCTAssertTrue(source.waitForExistence(timeout: 30))
@@ -156,12 +177,12 @@ final class PublicSourceSmokeTests: XCTestCase {
         let choices = app.alerts["Installation"]
         XCTAssertTrue(choices.buttons["Install as New App"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(app.alerts["Install IPA?"].exists)
-        let directory = try XCTUnwrap(environment["LCM_SOURCE_INSTALL_DIRECTORY"])
         XCTAssertTrue(choices.buttons[directory].exists)
         choices.buttons[directory].tap()
-        let updated = app.buttons.containing(NSPredicate(format: "identifier CONTAINS %@", "app-Private-\(directory)")).firstMatch
-        let version = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Private · 2.0"), object: updated)
-        XCTAssertEqual(XCTWaiter.wait(for: [version], timeout: 20), .completed, app.debugDescription)
+        let version = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label BEGINSWITH %@", "app-Private-\(directory)", "2.0 - "
+        )).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 20), app.debugDescription)
     }
 
     @MainActor
