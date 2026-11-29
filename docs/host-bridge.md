@@ -148,7 +148,7 @@ To build the local development checkout directly, open its `LiveContainer.xcodep
 
 ## Default launcher
 
-After importing LCAppManager into the primary development Host and opening it with a bound local container, enable **Open LCAppManager by Default** in Settings. A normal Host launch selects that private Manager copy and container through native bootstrap. Explicit Guest launches, SideStore, the original UI request, pending native install review and saved Host errors retain priority. The Manager renders its own SwiftUI views and uses the Host bridge for app management.
+After importing LCAppManager into the primary development Host and opening it with a bound local container, enable **Open LCAppManager by Default** in the **LCAppManager** section at the bottom of Settings. A normal Host launch selects that private Manager copy and container through native bootstrap. Explicit Guest launches, SideStore, the original UI request, pending native install review and saved Host errors retain priority. The Manager renders its own SwiftUI views and uses the Host bridge for app management.
 
 The Host writes a pending marker before starting the Manager. The Manager clears it once the catalog connects and its scene is active. A subsequent ordinary launch with that marker still set disables the default, restores the original launcher and shows the saved Host error or a recovery message. **Open Original LiveContainer** uses the native `bundle-name=ui` route for one launch. Turning off the toggle clears the default for future launches.
 

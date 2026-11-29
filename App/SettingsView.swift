@@ -32,23 +32,6 @@ struct SettingsView: View {
     private func settingsNavigation(signingSection: SigningSettingsRows) -> some View {
         NavigationView {
             Form {
-                if let launcher {
-                    Section {
-                        if launcher.canEnable || launcher.enabled {
-                            Toggle("Open LCAppManager by Default", isOn: Binding(
-                                get: { self.launcher?.enabled ?? false },
-                                set: { enabled in
-                                    failed = !actions.setDefaultLauncher(enabled)
-                                    self.launcher = actions.launcherSettings()
-                                }
-                            ))
-                            .accessibilityIdentifier("host-default-launcher")
-                        }
-                        Button("Open Original LiveContainer") { confirmsOriginalLauncher = true }
-                    } footer: {
-                        Text("Open the original interface once, or turn off the default to restore it on future launches.")
-                    }
-                }
                 if !isSecondaryHost {
                     signingSection
                 }
@@ -142,18 +125,6 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Section {
-                    Button {
-                        showsDiagnostics = true
-                    } label: {
-                        Label("Host Diagnostics", systemImage: "info.circle")
-                    }
-                    .disabled(hostInfo == nil)
-                } footer: {
-                    if values == nil {
-                        Text("LiveContainer preferences require a compatible Host.")
-                    }
-                }
                 if hostInfo?.connection == .connected {
                     HostAboutSection(version: hostVersion) {
                         developerSettings = actions.developerSettings()
@@ -163,12 +134,41 @@ struct SettingsView: View {
                         HostDeveloperSettingsSection(settings: settings, failed: $failed)
                     }
                 }
+                Section {
+                    Button {
+                        showsDiagnostics = true
+                    } label: {
+                        Label("Host Diagnostics", systemImage: "info.circle")
+                    }
+                    .disabled(hostInfo == nil)
+                    if let launcher {
+                        if launcher.canEnable || launcher.enabled {
+                            Toggle("Open LCAppManager by Default", isOn: Binding(
+                                get: { self.launcher?.enabled ?? false },
+                                set: { enabled in
+                                    failed = !actions.setDefaultLauncher(enabled)
+                                    self.launcher = actions.launcherSettings()
+                                }
+                            ))
+                            .accessibilityIdentifier("host-default-launcher")
+                        }
+                        Button("Open Original LiveContainer") { confirmsOriginalLauncher = true }
+                    }
+                } header: {
+                    Text("LCAppManager")
+                } footer: {
+                    if launcher != nil {
+                        Text("Open the original interface once, or turn off the default to restore it on future launches.")
+                    } else if values == nil {
+                        Text("LiveContainer preferences require a compatible Host.")
+                    }
+                }
             }
             .navigationTitle("Settings")
             .alert("Couldn’t Update Setting", isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             }
-            .confirmationDialog("Open Original LiveContainer?", isPresented: $confirmsOriginalLauncher, titleVisibility: .visible) {
+            .alert("Open Original LiveContainer?", isPresented: $confirmsOriginalLauncher) {
                 Button("Open Original LiveContainer") { failed = !actions.openOriginalLauncher() }
                 Button("Cancel", role: .cancel) {}
             }

@@ -17,6 +17,11 @@ final class HostAboutGuestSmokeTests: XCTestCase {
         settings.tap()
         XCTAssertTrue(host.navigationBars["Settings"].waitForExistence(timeout: 5), host.debugDescription)
 
+        let checksLauncherSection = environment["LCM_ABOUT_LAUNCHER_SECTION"] == "1"
+        let original = host.buttons["Open Original LiveContainer"]
+        if checksLauncherSection {
+            XCTAssertFalse(original.isHittable)
+        }
         let versionRow = host.staticTexts["host-version"]
         for _ in 0..<7 where !versionRow.isHittable { host.swipeUp() }
         XCTAssertTrue(versionRow.exists, host.debugDescription)
@@ -24,6 +29,26 @@ final class HostAboutGuestSmokeTests: XCTestCase {
         for name in ["LiveContainer/LiveContainer", "khanhduytran0", "Huge_Black"] {
             let link = host.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
             XCTAssertTrue(link.exists, host.debugDescription)
+        }
+
+        if checksLauncherSection {
+            continueAfterFailure = false
+            for _ in 0..<7 where !original.isHittable { host.swipeUp() }
+            XCTAssertTrue(original.isHittable, host.debugDescription)
+            let diagnostics = host.buttons["Host Diagnostics"]
+            XCTAssertTrue(diagnostics.isHittable, host.debugDescription)
+            XCTAssertTrue(versionRow.isHittable, host.debugDescription)
+            XCTAssertLessThan(versionRow.frame.minY, diagnostics.frame.minY)
+            XCTAssertLessThan(diagnostics.frame.minY, original.frame.minY)
+            diagnostics.tap()
+            XCTAssertTrue(host.navigationBars["Host diagnostics"].waitForExistence(timeout: 5), host.debugDescription)
+            host.buttons["Done"].tap()
+            original.tap()
+            let confirmation = host.alerts["Open Original LiveContainer?"]
+            XCTAssertTrue(confirmation.waitForExistence(timeout: 5), host.debugDescription)
+            confirmation.buttons["Cancel"].tap()
+            XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5), host.debugDescription)
+            XCTAssertTrue(original.isHittable, host.debugDescription)
         }
 
         if environment["LCM_ABOUT_DEVELOPER_SETTINGS"] == "1" {
